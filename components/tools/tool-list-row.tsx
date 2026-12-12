@@ -3,6 +3,7 @@ import { ArrowRightIcon, type LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
+import { NavigationLinkFeedback } from "@/components/navigation/navigation-link-feedback"
 
 export interface ToolListRowProps {
   href: string
@@ -117,6 +118,7 @@ export function ToolListRow({
           )}
           aria-hidden="true"
         />
+        <NavigationLinkFeedback />
       </Link>
       {trailingAction ? (
         <div className="absolute top-3 right-3 z-10 lg:top-1/2 lg:right-4 lg:-translate-y-1/2">

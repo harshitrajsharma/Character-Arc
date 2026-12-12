@@ -1,12 +1,11 @@
-# Workspace home and navigation — 2026-11-10
+# Workspace home and navigation — updated 2026-12-12
 
 ## Purpose and information architecture
 
 Workspace is the single authenticated starting point for studying and managing
-assessments. Today is no longer a parallel dashboard. The home must make the
-next useful destination visible without requiring a tool submenu: exams,
-subjects and their tests; assessment drafts/published papers; question bank;
-community discovery; personal attempt continuation and results.
+assessments. It answers what the learner can do now, what practice is coming
+up and what they can learn from their latest completed assessment. Study plans
+and the practice library support those decisions.
 
 `/workspace` resolves the authorized personal workspace (or first membership)
 and redirects to the canonical `/workspace/[workspaceSlug]`. Saved `/dashboard`
@@ -16,27 +15,21 @@ continue to work. No workspace ID is inferred from untrusted client state.
 
 ## Home composition
 
-1. Workspace identity and role-eligible New exam / Create assessment commands.
-2. A personal in-progress attempt, when present, with Resume and a timer/screen
-   requirement explanation. It uses the existing attempt; it never starts one.
-   Resume requires write access; read-only members see an access explanation.
-3. Direct Exam Prep, My assessments, Question bank, Community and Attempt history
-   shortcuts, filtered by active tool installation.
-4. Three recently updated exams, each with up to three ordered subject links and
-   a direct Tests link. Tests use the shared `subjectTestsHref` contract and open
-   `?stage=test` within the canonical subject route. All exams/all subjects remain
-   available through explicit links.
-5. Four recently updated assessment papers, routing editable drafts directly to
-   the builder and published/read-only papers to their detail view.
-6. Up to four recent personal attempts with existing shared status/score/action
-   presentation and a full-history link. A pinned active attempt is omitted from
-   the recent list to avoid duplication. Zero scores remain actual zero scores.
-   Review is available only for evaluated results; submitted/abandoned attempts
-   show awaiting-evaluation/not-completed text rather than unavailable links.
-
-The home does not load syllabus trees, question stems, options, solutions,
-assessment blueprints or unrelated Goals & Paths summaries. It is a launchpad,
-not a second copy of the tools' management screens.
+1. Workspace identity and the role-eligible Create assessment command.
+2. One primary next action. A resumable attempt comes first, followed by a test
+   due on the user's local date, a subject from the most recently updated exam,
+   the latest evaluated result or an available published paper. Empty workspaces
+   get setup guidance. Resume opens an existing attempt and requires write
+   access. Read-only members can open the study plan and results.
+3. Coming up shows up to three dated tests in ascending date order. The pinned
+   test is only shown once. A schedule links to the subject's Tests stage via
+   the shared `subjectTestsHref` route helper.
+4. Latest result shows the newest evaluated attempt and links to answer review.
+   Scores of zero display as zero. The complete history remains in Assessments.
+5. Study plans show three recently updated exams with up to three ordered
+   subjects each. The practice library shows four recent papers and links to
+   Question bank, Community and Attempt history. Editable drafts open in the
+   builder. Published and read-only papers open in their detail view.
 
 ## Data and authorization
 
@@ -47,7 +40,9 @@ workspace; subject edges/endpoints are constrained to the same workspace and
 the registered exam-to-subject relation/type. Archived exam states and archived
 blocks are excluded. Attempt reads additionally scope to the current user; a
 separate take-one active lookup prevents an older ongoing test from disappearing
-behind newer completed attempts.
+behind newer completed attempts. Schedule reads use the active exam-prep
+installation, current user, workspace, and the user's configured timezone.
+The home queries summary fields for exams, tests and attempts.
 
 The UI hides creation/edit commands for VIEWER, while canonical destinations
 retain their own server authorization. No mutation, SQL/RPC, schema, registry or
@@ -66,8 +61,11 @@ the workspace error boundary offers a retry without discarding saved data.
   in the collapsed rail. No syllabus trees are fetched for navigation.
   Workspace, Exam Prep and Assessments are direct destinations. Question bank,
   Community and Attempt history are visible in a separate assessment-library
-  group. Other installed tools remain usable in a lower-priority group; Goals &
-  Paths itself is unchanged. Catalog and workspace settings live in the footer.
+  group. Other active tools can appear in the lower-priority group. Goals &
+  Paths is paused and filtered from installed destinations and the catalog.
+  Its route returns not found. The pause also applies to MCP discovery and
+  invocation. Existing data remains available for restoration through
+  `lib/tools/availability.ts`. Catalog and workspace settings live in the footer.
 - Collapsed rail controls have labels/tooltips and the selected destination has
   `aria-current`. Workspace is active on its home only; a subject/tool path does
   not simultaneously mark the Workspace home as selected.
@@ -92,7 +90,17 @@ They were removed, along with the duplicate sidebar workspace-tree component.
 The compatibility route remains; no Goals & Paths tool code or user data was
 deleted.
 
-## Verification
+## Navigation and top-bar motion
+
+Exam Detail has a prefetchable loading state. Its authorized heading renders
+ahead of recommendations and subjects. The server calculates recommendations
+and progress, and the browser receives subject-card summaries. Primary
+workspace links use Next.js partial route prefetching. Breadcrumb labels keep
+their original size through route changes. The day progress highlight sweeps
+across the track, and the caption fades and slides on hover or keyboard focus.
+Reduced-motion preferences disable the animated sweep and caption movement.
+
+## Earlier verification
 
 Focused navigation and render tests cover installed destinations, workspace
 selection/active-route boundaries, direct subject/builder/results links, zero
@@ -130,3 +138,16 @@ QA-driven navigation polish adds direct Question bank, Community and Attempt
 history commands to global search. The clock now shows AM/PM only in 12-hour
 mode, avoiding invalid combinations such as 23:59 PM. Two available exam cards
 share two columns rather than leaving a third desktop column empty.
+
+## Compact exam header and mobile navigation
+
+The exam title, date and detail controls share a compact header with the existing
+countdown. The timer and display controls sit together when space permits and
+wrap on narrow screens. Countdown typography and the Clock and Weeks modes
+use the same components and preference storage.
+
+Below 768px the bottom navigation and More sheet use an inset frosted surface.
+The dock respects device safe areas, retains 44px targets and leaves clearance
+for sticky assessment actions. The surface has an opaque fallback for
+reduced-transparency preferences. The More sheet keeps its dialog semantics,
+keyboard dismissal and focus restoration.

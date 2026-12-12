@@ -17,7 +17,7 @@ type MarkdownBlock =
       type: "list"
       ordered: boolean
       start?: number
-      items: InlineNode[][]
+      items: { children: InlineNode[]; blocks: MarkdownBlock[] }[]
     }
 
 export type MarkdownContentProps = Omit<
@@ -38,6 +38,7 @@ const headingClasses = [
 
 const blockStartPattern =
   /^(?: {0,3}#{1,6}(?:[ \t]+|$)| {0,3}(?:`{3,}|~{3,})| {0,3}(?:[-+*]|\d+[.)])[ \t]+)/
+const listItemPattern = /^( {0,3})([-+*]|(\d+)[.)])([ \t]+)(.*?)[ \t]*$/
 
 function appendText(nodes: InlineNode[], value: string) {
   if (!value) {
@@ -316,31 +317,40 @@ function parseMarkdown(markdown: string): MarkdownBlock[] {
       continue
     }
 
-    const listItem = line.match(/^ {0,3}([-+*]|(\d+)[.)])[ \t]+(.*?)[ \t]*$/)
+    const listItem = line.match(listItemPattern)
 
     if (listItem) {
-      const ordered = Boolean(listItem[2])
-      const items: InlineNode[][] = []
-      const start = ordered ? Number(listItem[2]) : undefined
+      const ordered = Boolean(listItem[3])
+      const items: Extract<MarkdownBlock, { type: "list" }>["items"] = []
+      const start = ordered ? Number(listItem[3]) : undefined
 
       while (cursor < lines.length) {
-        const item = lines[cursor].match(
-          /^ {0,3}([-+*]|(\d+)[.)])[ \t]+(.*?)[ \t]*$/
-        )
+        const item = lines[cursor].match(listItemPattern)
 
-        if (!item || Boolean(item[2]) !== ordered) {
+        if (!item || Boolean(item[3]) !== ordered) {
           break
         }
 
-        items.push(parseInline(item[3]))
+        const indent = " ".repeat(
+          item[1].length + item[2].length + item[4].length
+        )
+        const nestedLines: string[] = []
         cursor++
 
-        while (!lines[cursor]?.trim() && cursor < lines.length) {
-          const nextItem = lines[cursor + 1]?.match(
-            /^ {0,3}([-+*]|(\d+)[.)])[ \t]+(.*?)[ \t]*$/
-          )
+        while (lines[cursor]?.startsWith(indent)) {
+          nestedLines.push(lines[cursor].slice(indent.length))
+          cursor++
+        }
 
-          if (nextItem && Boolean(nextItem[2]) === ordered) {
+        items.push({
+          children: parseInline(item[5]),
+          blocks: parseMarkdown(nestedLines.join("\n")),
+        })
+
+        while (!lines[cursor]?.trim() && cursor < lines.length) {
+          const nextItem = lines[cursor + 1]?.match(listItemPattern)
+
+          if (nextItem && Boolean(nextItem[3]) === ordered) {
             cursor++
           } else {
             break
@@ -458,7 +468,10 @@ function renderBlock(block: MarkdownBlock, index: number) {
           )}
         >
           {block.items.map((item, itemIndex) => (
-            <li key={itemIndex}>{renderInline(item)}</li>
+            <li key={itemIndex}>
+              {renderInline(item.children)}
+              {item.blocks.map(renderBlock)}
+            </li>
           ))}
         </Tag>
       )

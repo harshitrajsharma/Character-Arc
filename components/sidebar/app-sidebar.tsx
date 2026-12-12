@@ -85,7 +85,6 @@ function SidebarDestinations({
             url,
             icon: <BookOpenIcon aria-hidden="true" />,
             current: currentLocation(pathname, url),
-            prefetch: false,
           }
         })
       : []
@@ -113,7 +112,6 @@ function SidebarDestinations({
               ? (currentLocation(pathname, item.url) ??
                 (pathname === assessmentPath ? "page" : "location"))
               : undefined,
-          prefetch: false,
         }))
       : []
   const otherTools =

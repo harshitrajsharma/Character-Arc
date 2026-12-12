@@ -5,7 +5,7 @@ import {
 } from "@/lib/dates/local-date"
 
 import { useMemo, useState } from "react"
-import { GraduationCapIcon, InfoIcon } from "lucide-react"
+import { CalendarDaysIcon, GraduationCapIcon, InfoIcon } from "lucide-react"
 
 import { ExamCountdown } from "@/components/tools/exam-prep/exam-countdown"
 import { ExamDetailsDialogContent } from "@/components/tools/exam-prep/exam-details-dialog"
@@ -54,51 +54,56 @@ export function ExamDetailHeader({
 
   return (
     <>
-      <header className="mb-6 grid gap-6 border-b border-border/80 pb-6 sm:mb-8 sm:pb-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-8">
-        {/* Left Column: Context, Title & Target Date / View Details Meta Row */}
-        <div className="min-w-0 space-y-2">
-          {/* Eyebrow Breadcrumb */}
-          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground sm:text-sm">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-brand-violet-ink">
-              <GraduationCapIcon
-                className="size-4 shrink-0"
-                aria-hidden="true"
-              />
-              Exam prep
+      <header className="grid min-w-0 gap-3 border-b border-border pb-4 sm:gap-4 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-center">
+        <div className="min-w-0">
+          <div className="flex items-start gap-2.5">
+            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-violet-soft text-brand-violet-ink sm:size-10">
+              <GraduationCapIcon className="size-4.5" aria-hidden="true" />
             </span>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-muted-foreground">
+                Exam Prep
+              </p>
+              <h1 className="font-heading text-xl leading-tight font-bold tracking-tight wrap-anywhere text-foreground sm:text-2xl lg:text-3xl">
+                {exam.title}
+              </h1>
+            </div>
           </div>
 
-          <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl lg:text-4xl">
-            {exam.title}
-          </h1>
-
-          <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-muted-foreground sm:text-sm">
-            <span className="font-medium text-foreground">Target Date:</span>
-            <span>
-              {target.date ? formatTargetDate(target.date) : "Not scheduled"}
-            </span>
-
-            <UpdateExamDateDialog
-              workspaceSlug={workspaceSlug}
-              examId={exam.id}
-              expectedStartDate={exam.expectedStartDate}
-              triggerClassName="h-6 w-6"
-            />
-
-            {!target.hasActualDate && (
-              <span className="inline-flex items-center rounded-full border border-brand-amber-line bg-brand-amber-soft px-2 py-0.5 text-[11px] font-medium text-brand-amber-ink">
-                Estimated
-              </span>
-            )}
-
-            <span aria-hidden className="text-muted-foreground/40">
-              /
-            </span>
-
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground sm:text-sm">
+            <div className="inline-flex min-h-11 items-center gap-1.5">
+              {target.date ? (
+                <>
+                  <CalendarDaysIcon
+                    className="size-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <time
+                    dateTime={target.dateTime ?? undefined}
+                    className="font-medium text-foreground"
+                  >
+                    <span className="sr-only">Target date </span>
+                    {formatTargetDate(target.date)}
+                  </time>
+                  {!target.hasActualDate &&
+                  exam.scheduleStatus !== "cancelled" ? (
+                    <span className="rounded-md bg-brand-amber-soft px-1.5 py-0.5 text-[11px] font-medium text-brand-amber-ink">
+                      Estimated
+                    </span>
+                  ) : null}
+                </>
+              ) : null}
+              <UpdateExamDateDialog
+                workspaceSlug={workspaceSlug}
+                examId={exam.id}
+                expectedStartDate={exam.expectedStartDate}
+                triggerClassName="size-11 rounded-full sm:size-9"
+              />
+            </div>
             <button
               type="button"
               onClick={() => setIsDetailsOpen(true)}
-              className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-brand-violet-ink underline-offset-4 transition-colors hover:underline focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg px-2 font-semibold text-brand-violet-ink transition-colors outline-none hover:bg-brand-violet-soft focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9"
             >
               <InfoIcon className="size-3.5" aria-hidden="true" />
               View details
@@ -106,8 +111,7 @@ export function ExamDetailHeader({
           </div>
         </div>
 
-        {/* Right Column: Clean Hero Monospace Timer & View Switcher Toolbar */}
-        <div className="min-w-0 border-t border-border/50 pt-5 sm:pt-6 lg:border-t-0 lg:pt-0">
+        <div className="min-w-0 border-t border-border pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-5">
           <ExamCountdown
             expectedStartDate={exam.expectedStartDate}
             officialStartAt={exam.officialStartAt}

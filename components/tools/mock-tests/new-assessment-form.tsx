@@ -310,7 +310,7 @@ export function NewAssessmentForm({
       </fieldset>
       <div
         data-assessment-create-actions
-        className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background p-3 shadow-sm sm:p-4 md:bottom-3"
+        className="sticky bottom-(--mobile-nav-clearance) z-30 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-background p-3 shadow-sm sm:p-4 md:bottom-3"
       >
         <div className="hidden min-w-0 flex-col gap-0.5 sm:flex">
           <p className="text-sm font-medium">Next: add questions</p>

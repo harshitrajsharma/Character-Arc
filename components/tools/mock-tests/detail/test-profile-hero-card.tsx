@@ -10,6 +10,7 @@ import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import type { CommunityPaperDetailView } from "@/lib/tools/definitions/mock-tests/repository"
 import { PAPER_TYPES } from "../assessment-paper-types"
 import { RichContent } from "../editor/rich-content"
+import { AssessmentInstructionContent } from "../editor/assessment-instruction-content"
 import { AssessmentPanel } from "./assessment-panel"
 
 /** Public discovery/acquisition; workspace permissions and attempt state live elsewhere. */
@@ -51,9 +52,14 @@ export function TestProfileHeroCard({
         >
           {paper.title}
         </h1>
-        {paper.summary || paper.instructions ? (
+        {paper.summary ? (
           <RichContent
-            html={paper.summary || paper.instructions || ""}
+            html={paper.summary}
+            className="max-w-3xl text-sm text-muted-foreground"
+          />
+        ) : paper.instructions ? (
+          <AssessmentInstructionContent
+            content={paper.instructions}
             className="max-w-3xl text-sm text-muted-foreground"
           />
         ) : null}

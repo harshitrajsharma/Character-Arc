@@ -23,6 +23,31 @@ try {
   await page.getByRole("button", { name: "Sign in", exact: true }).click()
   await page.waitForURL((url) => url.pathname === home)
   await page.getByRole("heading", { name: "Workspace", exact: true }).waitFor()
+  const dayProgress = page.locator(
+    '[role="progressbar"][aria-label="Current day progress"]'
+  )
+  const sweep = dayProgress.locator(".day-progress-sweep")
+  await sweep.waitFor()
+  assert.equal(
+    await sweep.evaluate((element) => getComputedStyle(element).animationName),
+    "day-progress-sweep"
+  )
+  const label = dayProgress.getByText("Current day progress", { exact: true })
+  assert.equal(
+    await label.evaluate((element) => getComputedStyle(element).opacity),
+    "0"
+  )
+  await dayProgress.hover()
+  await page.waitForFunction(() =>
+    Array.from(
+      document.querySelectorAll('[aria-label="Current day progress"] span')
+    ).some(
+      (element) =>
+        element.textContent === "Current day progress" &&
+        getComputedStyle(element).opacity === "1"
+    )
+  )
+  await page.mouse.move(0, 0)
   await mkdir("scratch", { recursive: true })
 
   const sidebar = page.locator('[data-slot="sidebar"][data-state]').first()
@@ -33,6 +58,17 @@ try {
   await page.getByRole("heading", { name: "Workspace", exact: true }).waitFor()
   assert.equal(await sidebar.getAttribute("data-state"), "expanded")
   await page.screenshot({ path: "scratch/mission-workspace-desktop.png" })
+
+  const sidebarNavigation = page.getByRole("navigation", {
+    name: "Workspace navigation",
+  })
+  await sidebar.locator('[data-slot="sidebar-trigger"]').click()
+  assert.equal(await sidebar.getAttribute("data-state"), "collapsed")
+  await sidebarNavigation
+    .getByRole("link", { name: "Assessments", exact: true })
+    .click()
+  await page.waitForURL((url) => url.pathname === assessments)
+  await sidebar.locator('[data-slot="sidebar-trigger"]').click()
 
   await page.goto(
     `${baseUrl}${workspaceRoutes.mockTests.questions(workspaceSlug)}`
@@ -57,9 +93,6 @@ try {
     "true"
   )
 
-  const sidebarNavigation = page.getByRole("navigation", {
-    name: "Workspace navigation",
-  })
   await page.getByRole("tab", { name: "Community", exact: true }).click()
   await page.waitForURL((url) => url.searchParams.get("tab") === "community")
   const community = sidebarNavigation.getByRole("link", {
@@ -119,6 +152,10 @@ try {
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.goto(`${baseUrl}${home}`)
   await page.getByRole("heading", { name: "Workspace", exact: true }).waitFor()
+  assert.equal(
+    await sweep.evaluate((element) => getComputedStyle(element).display),
+    "none"
+  )
   assert.ok(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth
@@ -129,7 +166,7 @@ try {
   await page.getByRole("navigation", { name: "Assessment library" }).waitFor()
   assert.deepEqual(exceptions, [])
   console.log(
-    "PASS workspace, sidebar persistence, retained breadcrumb, tab history and mobile navigation"
+    "PASS workspace, top-bar motion, sidebar persistence, retained breadcrumb, tab history and mobile navigation"
   )
 } finally {
   await browser.close()

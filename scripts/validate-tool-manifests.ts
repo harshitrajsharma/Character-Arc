@@ -1,7 +1,7 @@
 import { parseToolManifest } from "@/lib/tools/contracts"
 import { listFirstPartyToolManifests } from "@/lib/tools/registry"
 
-const manifests = listFirstPartyToolManifests()
+const manifests = listFirstPartyToolManifests({ includePaused: true })
 
 if (manifests.length === 0) {
   throw new Error("At least one first-party tool manifest must be registered.")

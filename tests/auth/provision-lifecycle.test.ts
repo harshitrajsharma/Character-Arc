@@ -18,11 +18,13 @@ const user = {
   },
 } as User
 const manifests = listFirstPartyToolManifests()
-const definitions = manifests.map((manifest, index) => ({
-  id: `definition-${index}`,
-  key: manifest.tool.key,
-  releases: [{ id: `release-${index}`, version: manifest.release.version }],
-}))
+const definitions = listFirstPartyToolManifests({ includePaused: true }).map(
+  (manifest, index) => ({
+    id: `definition-${index}`,
+    key: manifest.tool.key,
+    releases: [{ id: `release-${index}`, version: manifest.release.version }],
+  })
+)
 function setup(
   options: {
     profileMissing?: boolean
@@ -193,8 +195,11 @@ describe("personal workspace provisioning lifecycle", () => {
     await provisionUserIdentity(state.db, user)
     expect(state.counts().transactions).toBe(1)
     expect(state.profilesCreated()).toBe(1)
-    expect(state.installations.length).toBe(3)
-    for (const [index, manifest] of manifests.entries()) {
+    expect(state.installations.length).toBe(2)
+    for (const manifest of manifests) {
+      const index = definitions.findIndex(
+        (definition) => definition.key === manifest.tool.key
+      )
       const installation = state.installations.find(
         (item) => item.data.toolDefinitionId === `definition-${index}`
       )!
@@ -225,7 +230,7 @@ describe("personal workspace provisioning lifecycle", () => {
       ).toBe(true)
     }
     await provisionUserIdentity(state.db, user)
-    expect(state.installations.length).toBe(3)
+    expect(state.installations.length).toBe(2)
     expect(state.counts().transactions).toBe(1)
   })
   test("permission failures propagate out of workspace creation rather than leaving silent grantless success", async () => {

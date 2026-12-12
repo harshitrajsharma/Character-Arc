@@ -1,6 +1,6 @@
 import { formatNumber } from "@/lib/tools/mock-tests/kind-labels"
 import type { AssessmentOverview } from "@/lib/tools/mock-tests/assessment-overview-model"
-import { RichContent } from "../editor/rich-content"
+import { AssessmentInstructionContent } from "../editor/assessment-instruction-content"
 import { AssessmentPanel } from "./assessment-panel"
 import { AssessmentCoverage } from "./assessment-coverage"
 
@@ -39,8 +39,8 @@ export function AssessmentInstructions({
           Candidate instructions
         </h3>
         {assessment.instructions?.trim() ? (
-          <RichContent
-            html={assessment.instructions}
+          <AssessmentInstructionContent
+            content={assessment.instructions}
             className="text-sm leading-relaxed"
           />
         ) : (

@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation"
 
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { prisma } from "@/lib/prisma"
+import { pausedToolKeys } from "@/lib/tools/availability"
 import {
   readActiveToolInstallation,
   ToolInstallationUnavailableError,
@@ -113,6 +114,11 @@ export const getAppShellData = cache(async () => {
           toolInstallations: {
             where: {
               status: "ACTIVE",
+              toolDefinition: {
+                enabled: true,
+                key: { notIn: [...pausedToolKeys] },
+              },
+              toolRelease: { status: "PUBLISHED" },
             },
             select: {
               id: true,
@@ -153,6 +159,11 @@ export const getAuthorizedActiveToolInstallations = cache(
       where: {
         workspaceId: workspace.id,
         status: "ACTIVE",
+        toolDefinition: {
+          enabled: true,
+          key: { notIn: [...pausedToolKeys] },
+        },
+        toolRelease: { status: "PUBLISHED" },
       },
       select: {
         id: true,
