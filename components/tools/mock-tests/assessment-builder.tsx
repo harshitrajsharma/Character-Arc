@@ -66,7 +66,7 @@ import {
 import { createAttemptAction } from "@/lib/tools/mock-tests/actions/attempt-actions"
 import { formatNumber } from "@/lib/tools/mock-tests/kind-labels"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
-import { RichContent } from "@/components/tools/mock-tests/editor/rich-content"
+import { AssessmentInstructionContent } from "@/components/tools/mock-tests/editor/assessment-instruction-content"
 import { QuestionCard } from "./questions/question-card"
 import { AuthorQuestionPreview } from "./questions/author-question-preview"
 import { QuestionOptions, QuestionSolution } from "./questions/question-view"
@@ -331,7 +331,7 @@ function StudentPaperPreview({
             />
             Instructions
           </p>
-          <RichContent html={instructions} />
+          <AssessmentInstructionContent content={instructions} />
         </div>
       ) : null}
 
@@ -1824,7 +1824,7 @@ export function AssessmentBuilder({
 
       <div
         role="group"
-        className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t border-border bg-background/95 px-4 py-3 backdrop-blur md:bottom-0 lg:hidden"
+        className="fixed inset-x-0 bottom-(--mobile-nav-clearance) z-30 border-t border-border bg-background/95 px-4 py-3 backdrop-blur md:bottom-0 lg:hidden"
         aria-label="Assessment editing actions"
       >
         <div className="mx-auto flex max-w-6xl gap-3 sm:pl-16">

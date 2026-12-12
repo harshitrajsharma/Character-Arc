@@ -17,7 +17,7 @@ import {
   CalculatorIcon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { RichContent } from "@/components/tools/mock-tests/editor/rich-content"
+import { AssessmentInstructionContent } from "@/components/tools/mock-tests/editor/assessment-instruction-content"
 
 interface InstructionsDialogProps {
   isOpen: boolean
@@ -121,16 +121,10 @@ export function InstructionsDialog({
               <span className="font-bold text-blue-700 uppercase tracking-wider text-[11px] block">
                 Paper-Specific Instructions
               </span>
-              {/<[a-z][\s\S]*>/i.test(instructionsText) ? (
-                <RichContent
-                  html={instructionsText}
-                  className="text-xs text-slate-800 leading-relaxed"
-                />
-              ) : (
-                <p className="whitespace-pre-wrap leading-relaxed text-slate-800">
-                  {instructionsText}
-                </p>
-              )}
+              <AssessmentInstructionContent
+                content={instructionsText}
+                className="text-xs leading-relaxed text-slate-800"
+              />
             </div>
           ) : null}
 

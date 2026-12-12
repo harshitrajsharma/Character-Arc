@@ -191,6 +191,70 @@ export function checkSubjectEligibility({
 
 // --- Query Functions ---
 
+async function getExamDashboardChapters(
+  chapterIds: string[],
+  workspaceId: string,
+  installationId: string,
+  chapterHasTopic: string
+) {
+  const [chapters, topicsRels] = await Promise.all([
+    chapterIds.length > 0
+      ? prisma.block.findMany({
+          where: {
+            id: { in: chapterIds },
+            workspaceId,
+            status: "ACTIVE",
+            archivedAt: null,
+            blockType: { key: "exam-prep.chapter" },
+            originToolInstallationId: installationId,
+          },
+          select: {
+            id: true,
+            title: true,
+            properties: true,
+            createdAt: true,
+            updatedAt: true,
+            chapterDetails: { select: { isImportant: true } },
+          },
+        })
+      : [],
+    chapterIds.length > 0
+      ? prisma.blockRelation.findMany({
+          where: {
+            workspaceId,
+            fromBlockId: { in: chapterIds },
+            relationTypeId: chapterHasTopic,
+          },
+          select: { fromBlockId: true, toBlockId: true, position: true },
+          orderBy: [{ fromBlockId: "asc" }, { position: "asc" }],
+        })
+      : [],
+  ])
+  const topicIds = topicsRels.map((r) => r.toBlockId)
+  const topics =
+    topicIds.length > 0
+      ? await prisma.block.findMany({
+          where: {
+            id: { in: topicIds },
+            workspaceId,
+            status: "ACTIVE",
+            archivedAt: null,
+            blockType: { key: "exam-prep.topic" },
+            originToolInstallationId: installationId,
+          },
+          select: {
+            id: true,
+            title: true,
+            properties: true,
+            createdAt: true,
+            updatedAt: true,
+            topicDetails: { select: { isImportant: true } },
+          },
+        })
+      : []
+  return { chapters, topicsRels, topics }
+}
+
 export const getExamDashboardData = cache(
   async (
     examId: string,
@@ -212,24 +276,18 @@ export const getExamDashboardData = cache(
   const relTypeIds = await getExamPrepRelationTypeIds()
   if (!relTypeIds) return []
 
-  const examData = await prisma.block.findFirst({
-    where: { id: examId },
-    select: {
-      workspaceId: true,
-      status: true,
-      archivedAt: true,
-      originToolInstallationId: true,
-    },
-  })
-  if (!checkExamEligibility(workspaceId, installationId, examData)) {
-    return []
-  }
-
   const subjectsRels = await prisma.blockRelation.findMany({
     where: {
       workspaceId,
       fromBlockId: examId,
       relationTypeId: relTypeIds.examHasSubject,
+      fromBlock: {
+        workspaceId,
+        originToolInstallationId: installationId,
+        blockType: { key: "exam-prep.exam" },
+        status: "ACTIVE",
+        archivedAt: null,
+      },
     },
     select: {
       toBlockId: true,
@@ -290,64 +348,8 @@ export const getExamDashboardData = cache(
     return subject ? [subject] : []
   })
 
-  const chapterIds = chaptersRels.map((r) => r.toBlockId)
-  const [chapters, topicsRels] = await Promise.all([
-    chapterIds.length > 0
-      ? prisma.block.findMany({
-          where: {
-            id: { in: chapterIds },
-            workspaceId,
-            status: "ACTIVE",
-            archivedAt: null,
-            blockType: { key: "exam-prep.chapter" },
-            originToolInstallationId: installationId,
-          },
-          select: {
-            id: true,
-            title: true,
-            properties: true,
-            createdAt: true,
-            updatedAt: true,
-            chapterDetails: { select: { isImportant: true } },
-          },
-        })
-      : [],
-    chapterIds.length > 0
-      ? prisma.blockRelation.findMany({
-          where: {
-            workspaceId,
-            fromBlockId: { in: chapterIds },
-            relationTypeId: relTypeIds.chapterHasTopic,
-          },
-          select: { fromBlockId: true, toBlockId: true, position: true },
-          orderBy: [{ fromBlockId: "asc" }, { position: "asc" }],
-        })
-      : [],
-  ])
-  const topicIds = topicsRels.map((r) => r.toBlockId)
-  const topics =
-    topicIds.length > 0
-      ? await prisma.block.findMany({
-          where: {
-            id: { in: topicIds },
-            workspaceId,
-            status: "ACTIVE",
-            archivedAt: null,
-            blockType: { key: "exam-prep.topic" },
-            originToolInstallationId: installationId,
-          },
-          select: {
-            id: true,
-            title: true,
-            properties: true,
-            createdAt: true,
-            updatedAt: true,
-            topicDetails: { select: { isImportant: true } },
-          },
-        })
-      : []
-
-  const [testRecords, scheduledTests] = await Promise.all([
+  const [{ chapters, topicsRels, topics }, testRecords, scheduledTests] = await Promise.all([
+    getExamDashboardChapters(chaptersRels.map((r) => r.toBlockId), workspaceId, installationId, relTypeIds.chapterHasTopic),
     prisma.testRecord.findMany({
       where: {
         workspaceId,

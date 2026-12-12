@@ -43,10 +43,9 @@ import {
   SegmentedSelector,
   type SegmentedSelectorOption,
 } from "@/components/ui/segmented-selector"
-import type { SubjectWithRelations } from "@/types/progressapp/domain"
 import type { SubjectCategory } from "./subject-card"
 import { CreateSubjectDialog } from "./dialogs/create-subject-dialog"
-import { getCanonicalSubjectProgress } from "./progress-helper"
+import type { SubjectOverview } from "./progress-helper"
 import { cn } from "@/lib/utils"
 import { reorderSubjectsAction } from "@/lib/tools/exam-prep/actions/subject-actions"
 import { SortableSubjectCard } from "./sortable-subject-card"
@@ -54,7 +53,7 @@ import { SortableSubjectCard } from "./sortable-subject-card"
 interface SubjectsViewProps {
   workspaceSlug: string
   examId: string
-  subjects: SubjectWithRelations[]
+  subjects: SubjectOverview[]
 }
 
 type SubjectFilter = SubjectCategory | "all"
@@ -68,7 +67,7 @@ export function SubjectsView({
   const [activeTab, setActiveTab] = useState<SubjectFilter>("all")
   const [orderedSubjects, setOrderedSubjects] = useOptimistic(
     subjects,
-    (_currentSubjects, nextSubjects: SubjectWithRelations[]) => nextSubjects
+    (_currentSubjects, nextSubjects: SubjectOverview[]) => nextSubjects
   )
   const [isSavingOrder, startSavingOrder] = useTransition()
   const activeDragSubjectIdRef = useRef<string | null>(null)
@@ -102,13 +101,13 @@ export function SubjectsView({
   // Categorize filtered subjects using the canonical helper
   const categorized = useMemo(() => {
     const acc = {
-      notStarted: [] as SubjectWithRelations[],
-      inProgress: [] as SubjectWithRelations[],
-      completed: [] as SubjectWithRelations[],
+      notStarted: [] as SubjectOverview[],
+      inProgress: [] as SubjectOverview[],
+      completed: [] as SubjectOverview[],
     }
 
     for (const subject of filteredSubjects) {
-      const { category } = getCanonicalSubjectProgress(subject)
+      const { category } = subject.progress
       if (category === "not-started") {
         acc.notStarted.push(subject)
       } else if (category === "completed") {
@@ -125,7 +124,7 @@ export function SubjectsView({
   const totalCategorized = useMemo(() => {
     const acc = { notStarted: 0, inProgress: 0, completed: 0 }
     for (const s of orderedSubjects) {
-      const { category } = getCanonicalSubjectProgress(s)
+      const { category } = s.progress
       if (category === "not-started") {
         acc.notStarted++
       } else if (category === "completed") {
@@ -224,7 +223,7 @@ export function SubjectsView({
   }
 
   const renderSortableGrid = (
-    sectionSubjects: SubjectWithRelations[],
+    sectionSubjects: SubjectOverview[],
     contextId: string
   ) => (
     <DndContext
@@ -257,7 +256,7 @@ export function SubjectsView({
 
   const renderSection = (
     category: SubjectCategory,
-    sectionSubjects: SubjectWithRelations[],
+    sectionSubjects: SubjectOverview[],
     icon: React.ReactNode,
     title: string,
     titleColor: string

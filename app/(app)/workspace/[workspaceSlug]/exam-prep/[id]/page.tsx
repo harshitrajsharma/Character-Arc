@@ -1,10 +1,13 @@
 import type { Metadata } from "next"
 import { notFound, redirect } from "next/navigation"
+import { Suspense } from "react"
 
 import { getExamDetail } from "@/lib/tools/definitions/exam-prep/repository"
 import { getExamDashboardData } from "@/lib/tools/definitions/exam-prep/dashboard-queries"
 import { SubjectsView } from "@/components/tools/exam-prep/subjects/subjects-view"
+import { getSubjectOverview } from "@/components/tools/exam-prep/subjects/progress-helper"
 import { ExamSubjectRecommendations } from "@/components/tools/exam-prep/subjects/exam-recommendations"
+import { ExamSubjectRecommendationsSkeleton } from "@/components/tools/exam-prep/subjects/exam-recommendations/recommendations-skeleton"
 import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context"
 import { ExamDetailHeader } from "@/components/tools/exam-prep/exam-detail-header"
 import { generateExamSubjectRecommendations } from "@/lib/tools/exam-prep/recommendations"
@@ -52,52 +55,85 @@ export default async function ExamDetailPage({
     redirect(workspaceRoutes.examPrep.home(workspaceSlug))
   }
 
-  const subjectsWithRelations = await getExamDashboardData(
-    id,
-    workspace.id,
-    installation.id,
-    workspace.userId
-  )
-  const recommendationAsOf = new Date()
-  const recommendations = generateExamSubjectRecommendations({
-    subjects: subjectsWithRelations,
-    now: recommendationAsOf,
-  })
-
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pt-20 pb-8 sm:pt-24 sm:pb-10 md:px-6 xl:px-10">
       <SetNavbarBreadcrumbs
         segments={[
-          { label: "Workspace", href: `/workspace/${encodeURIComponent(workspaceSlug)}` },
-          { label: "Exam Prep", href: workspaceRoutes.examPrep.home(workspaceSlug) },
+          {
+            label: "Workspace",
+            href: `/workspace/${encodeURIComponent(workspaceSlug)}`,
+          },
+          {
+            label: "Exam Prep",
+            href: workspaceRoutes.examPrep.home(workspaceSlug),
+          },
           { label: exam.title },
         ]}
         backHref={workspaceRoutes.examPrep.home(workspaceSlug)}
         backLabel="Back to Exam Prep"
       />
 
-      <ExamDetailHeader
-        workspaceSlug={workspaceSlug}
-        exam={exam}
-      />
+      <ExamDetailHeader workspaceSlug={workspaceSlug} exam={exam} />
 
-      <div className="mt-6 md:px-4">
-        <ExamSubjectRecommendations
+      <Suspense
+        fallback={
+          <div className="mt-4 md:px-4">
+            <ExamSubjectRecommendationsSkeleton />
+          </div>
+        }
+      >
+        <ExamStudySection
           workspaceSlug={workspaceSlug}
           examId={exam.id}
+          workspaceId={workspace.id}
+          installationId={installation.id}
+          userId={workspace.userId}
+        />
+      </Suspense>
+    </main>
+  )
+}
+
+async function ExamStudySection({
+  workspaceSlug,
+  examId,
+  workspaceId,
+  installationId,
+  userId,
+}: {
+  workspaceSlug: string
+  examId: string
+  workspaceId: string
+  installationId: string
+  userId: string
+}) {
+  const subjects = await getExamDashboardData(
+    examId,
+    workspaceId,
+    installationId,
+    userId
+  )
+  const now = new Date()
+  const recommendations = generateExamSubjectRecommendations({ subjects, now })
+
+  return (
+    <>
+      <div className="mt-4 md:px-4">
+        <ExamSubjectRecommendations
+          workspaceSlug={workspaceSlug}
+          examId={examId}
           output={{
             ...recommendations,
-            asOf: recommendationAsOf.toISOString(),
+            asOf: now.toISOString(),
           }}
         />
       </div>
 
-      {/* Subjects View */}
       <SubjectsView
         workspaceSlug={workspaceSlug}
-        examId={exam.id}
-        subjects={subjectsWithRelations}
+        examId={examId}
+        subjects={subjects.map(getSubjectOverview)}
       />
-    </main>
+    </>
   )
 }

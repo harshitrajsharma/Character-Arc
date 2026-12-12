@@ -4,13 +4,13 @@ import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 
 import { cn } from "@/lib/utils"
-import type { SubjectWithRelations } from "@/types/progressapp/domain"
+import type { SubjectOverview } from "./progress-helper"
 import { SubjectCard } from "./subject-card"
 
 type SortableSubjectCardProps = {
   workspaceSlug: string
   examId: string
-  subject: SubjectWithRelations
+  subject: SubjectOverview
   disabled?: boolean
   shouldSuppressNavigation: (subjectId: string) => boolean
 }

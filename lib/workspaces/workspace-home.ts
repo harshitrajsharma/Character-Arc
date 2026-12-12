@@ -1,12 +1,35 @@
 import "server-only"
 
 import { prisma } from "@/lib/prisma"
+import type { Prisma } from "@/generated/prisma/client"
+import { formatDateInTimeZone } from "@/lib/dates/local-date"
 import {
   getAuthorizedActiveToolInstallations,
   getWorkspaceIdentity,
 } from "@/lib/workspaces/workspace-access"
 
-/** Bounded, membership-scoped launchpad data; no question/answer payloads. */
+const attemptSummary = {
+  id: true,
+  status: true,
+  score: true,
+  maxScore: true,
+  startedAt: true,
+  assessment: { select: { block: { select: { title: true } } } },
+} satisfies Prisma.AttemptSelect
+
+function summarizeAttempt(
+  attempt: Prisma.AttemptGetPayload<{ select: typeof attemptSummary }>
+) {
+  return {
+    id: attempt.id,
+    title: attempt.assessment.block.title,
+    status: attempt.status.toLowerCase() as Lowercase<typeof attempt.status>,
+    score: attempt.score === null ? null : Number(attempt.score),
+    maxScore: attempt.maxScore === null ? null : Number(attempt.maxScore),
+    startedAt: attempt.startedAt.toISOString(),
+  }
+}
+
 export async function getWorkspaceHome(workspaceSlug: string) {
   const [workspace, installations] = await Promise.all([
     getWorkspaceIdentity(workspaceSlug),
@@ -18,120 +41,167 @@ export async function getWorkspaceHome(workspaceSlug: string) {
   const assessments = installations.find(
     (i) => i.toolDefinition.key === "core.mock-tests"
   )
-  const [exams, papers, attempts, activeAttempt] = await Promise.all([
-    examPrep
-      ? prisma.block.findMany({
-          where: {
-            workspaceId: workspace.id,
-            originToolInstallationId: examPrep.id,
-            blockType: { key: "exam-prep.exam" },
-            status: "ACTIVE",
-            archivedAt: null,
-            userStates: {
-              none: { userId: workspace.userId, status: "ARCHIVED" },
+  const today = formatDateInTimeZone(new Date(), workspace.timezone)
+  const attemptScope = {
+    workspaceId: workspace.id,
+    userId: workspace.userId,
+    assessment: {
+      workspaceId: workspace.id,
+      block: {
+        workspaceId: workspace.id,
+        status: "ACTIVE",
+        archivedAt: null,
+      },
+    },
+  } satisfies Prisma.AttemptWhereInput
+  const [exams, papers, attempts, activeAttempt, latestResult, scheduledTests] =
+    await Promise.all([
+      examPrep
+        ? prisma.block.findMany({
+            where: {
+              workspaceId: workspace.id,
+              originToolInstallationId: examPrep.id,
+              blockType: { key: "exam-prep.exam" },
+              status: "ACTIVE",
+              archivedAt: null,
+              userStates: {
+                none: { userId: workspace.userId, status: "ARCHIVED" },
+              },
             },
-          },
-          select: {
-            id: true,
-            title: true,
-            examDetails: { select: { examCode: true } },
-            outgoingRelations: {
-              where: {
-                workspaceId: workspace.id,
-                relationType: { key: "exam-prep.exam-has-subject" },
-                toBlock: {
+            select: {
+              id: true,
+              title: true,
+              examDetails: { select: { examCode: true } },
+              outgoingRelations: {
+                where: {
                   workspaceId: workspace.id,
-                  blockType: { key: "exam-prep.subject" },
-                  status: "ACTIVE",
-                  archivedAt: null,
+                  relationType: { key: "exam-prep.exam-has-subject" },
+                  toBlock: {
+                    workspaceId: workspace.id,
+                    originToolInstallationId: examPrep.id,
+                    blockType: { key: "exam-prep.subject" },
+                    status: "ACTIVE",
+                    archivedAt: null,
+                  },
+                },
+                select: {
+                  toBlock: { select: { id: true, title: true } },
+                },
+                orderBy: [{ position: "asc" }, { id: "asc" }],
+                take: 3,
+              },
+            },
+            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+            take: 3,
+          })
+        : [],
+      assessments
+        ? prisma.assessment.findMany({
+            where: {
+              workspaceId: workspace.id,
+              status: { in: ["DRAFT", "PUBLISHED"] },
+              block: {
+                workspaceId: workspace.id,
+                originToolInstallationId: assessments.id,
+                archivedAt: null,
+                status: "ACTIVE",
+              },
+            },
+            select: {
+              blockId: true,
+              status: true,
+              durationMinutes: true,
+              block: { select: { title: true } },
+              _count: { select: { questions: true } },
+            },
+            orderBy: [{ block: { updatedAt: "desc" } }, { blockId: "desc" }],
+            take: 4,
+          })
+        : [],
+      assessments
+        ? prisma.attempt.findMany({
+            where: attemptScope,
+            select: attemptSummary,
+            orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+            take: 4,
+          })
+        : [],
+      assessments
+        ? prisma.attempt.findFirst({
+            where: { ...attemptScope, status: "IN_PROGRESS" },
+            select: {
+              id: true,
+              assessment: { select: { block: { select: { title: true } } } },
+            },
+            orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+          })
+        : null,
+      assessments
+        ? prisma.attempt.findFirst({
+            where: { ...attemptScope, status: "EVALUATED" },
+            select: attemptSummary,
+            orderBy: [
+              { evaluatedAt: { sort: "desc", nulls: "last" } },
+              { startedAt: "desc" },
+              { id: "desc" },
+            ],
+          })
+        : null,
+      examPrep
+        ? prisma.scheduledTest.findMany({
+            where: {
+              workspaceId: workspace.id,
+              installationId: examPrep.id,
+              userId: workspace.userId,
+              status: "SCHEDULED",
+              scheduledFor: { gte: new Date(`${today}T00:00:00Z`) },
+              exam: {
+                workspaceId: workspace.id,
+                originToolInstallationId: examPrep.id,
+                blockType: { key: "exam-prep.exam" },
+                status: "ACTIVE",
+                archivedAt: null,
+                userStates: {
+                  none: { userId: workspace.userId, status: "ARCHIVED" },
                 },
               },
-              select: { toBlock: { select: { id: true, title: true } } },
-              orderBy: [{ position: "asc" }, { id: "asc" }],
-              take: 3,
-            },
-          },
-          orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          take: 3,
-        })
-      : [],
-    assessments
-      ? prisma.assessment.findMany({
-          where: {
-            workspaceId: workspace.id,
-            status: { in: ["DRAFT", "PUBLISHED"] },
-            block: {
-              workspaceId: workspace.id,
-              originToolInstallationId: assessments.id,
-              archivedAt: null,
-              status: "ACTIVE",
-            },
-          },
-          select: {
-            blockId: true,
-            status: true,
-            durationMinutes: true,
-            block: { select: { title: true } },
-            _count: { select: { questions: true } },
-          },
-          orderBy: [{ block: { updatedAt: "desc" } }, { blockId: "desc" }],
-          take: 4,
-        })
-      : [],
-    assessments
-      ? prisma.attempt.findMany({
-          where: {
-            workspaceId: workspace.id,
-            userId: workspace.userId,
-            assessment: {
-              workspaceId: workspace.id,
-              block: {
+              subject: {
                 workspaceId: workspace.id,
-                archivedAt: null,
-                status: "ACTIVE",
-              },
-            },
-          },
-          select: {
-            id: true,
-            status: true,
-            score: true,
-            maxScore: true,
-            startedAt: true,
-            assessment: { select: { block: { select: { title: true } } } },
-          },
-          orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-          take: 4,
-        })
-      : [],
-    assessments
-      ? prisma.attempt.findFirst({
-          where: {
-            workspaceId: workspace.id,
-            userId: workspace.userId,
-            status: "IN_PROGRESS",
-            assessment: {
-              workspaceId: workspace.id,
-              block: {
-                workspaceId: workspace.id,
+                originToolInstallationId: examPrep.id,
+                blockType: { key: "exam-prep.subject" },
                 status: "ACTIVE",
                 archivedAt: null,
               },
             },
-          },
-          select: {
-            id: true,
-            assessment: { select: { block: { select: { title: true } } } },
-          },
-          orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-        })
-      : null,
-  ])
+            select: {
+              id: true,
+              title: true,
+              scheduledFor: true,
+              examId: true,
+              subject: { select: { id: true, title: true } },
+            },
+            orderBy: [{ scheduledFor: "asc" }, { id: "asc" }],
+            take: 3,
+          })
+        : [],
+    ])
   return {
     workspace,
     installations,
     hasExamPrep: Boolean(examPrep),
     hasAssessments: Boolean(assessments),
+    today,
+    scheduledTests: scheduledTests.flatMap((test) =>
+      test.scheduledFor
+        ? [
+            {
+              ...test,
+              scheduledFor: test.scheduledFor.toISOString().slice(0, 10),
+            },
+          ]
+        : []
+    ),
+    latestResult: latestResult ? summarizeAttempt(latestResult) : null,
     activeAttempt: activeAttempt
       ? { id: activeAttempt.id, title: activeAttempt.assessment.block.title }
       : null,
@@ -150,15 +220,7 @@ export async function getWorkspaceHome(workspaceSlug: string) {
     })),
     attempts: attempts
       .filter((attempt) => attempt.id !== activeAttempt?.id)
-      .map((attempt) => ({
-        id: attempt.id,
-        title: attempt.assessment.block.title,
-        status: attempt.status.toLowerCase() as
-          "in_progress" | "submitted" | "evaluated" | "abandoned",
-        score: attempt.score === null ? null : Number(attempt.score),
-        maxScore: attempt.maxScore === null ? null : Number(attempt.maxScore),
-        startedAt: attempt.startedAt.toISOString(),
-      })),
+      .map(summarizeAttempt),
   }
 }
 

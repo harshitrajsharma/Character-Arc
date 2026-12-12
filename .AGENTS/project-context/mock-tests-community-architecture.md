@@ -346,3 +346,12 @@ Future agents working on the Mock Tests frontend MUST adhere to the following:
 - Assessment library cards prioritize paper management. The entire card uses a native link: writable drafts open the builder and offer Edit test; published papers and read-only drafts open the assessment overview. Test-taking/resuming remains an independent secondary control above the link layer. Eligible community cloning is a separate direct action.
 - Workspace cards show paper identity, question-duration-mark facts, and management/update information with grouped assessment type/publication/visibility. Community cards specialize the same grid/list component: available taxonomy or summary, structural facts, known type, cohort attempt count, publisher/workspace and publication date. They omit redundant Community/Public labels and expose a 44px "Copy paper" command using the existing clone pipeline; the full card opens its public detail. Missing taxonomy does not generate placeholder errors or inferred classifications. Sharing lives only on the individual paper page. No ratings, trust badges or personal-score claims are invented.
 - The assessment engine remains separate from Exam Prep. The approved direction is contextual assessment workflows in Exam Prep and a central management library. Saved community collections, separate discovery, and progress contribution rules are planned work, not implemented data contracts. See [assessment-dashboard-ux.md](./assessment-dashboard-ux.md).
+
+### Candidate instructions
+
+Assessment instructions support rich-editor HTML and authored Markdown. Use
+`AssessmentInstructionContent` in the detail view, paper preview, shared paper
+fallback and exam-room instructions so the same stored content formats
+consistently. Markdown pasted into plain editor paragraphs is read as Markdown
+when it contains block syntax. Instructions are rendered at read time, without
+rewriting assessment data.

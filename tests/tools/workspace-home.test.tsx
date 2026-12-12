@@ -14,6 +14,15 @@ import {
   resolveNavigationWorkspace,
 } from "@/components/navigation/navbar-data"
 
+const result = {
+  id: "result",
+  title: "My completed test",
+  status: "evaluated",
+  score: 0,
+  maxScore: 60,
+  startedAt: "2026-11-10T00:00:00.000Z",
+} as const
+
 const data: WorkspaceHomeData = {
   workspace: {
     id: "workspace",
@@ -28,6 +37,9 @@ const data: WorkspaceHomeData = {
   hasExamPrep: true,
   hasAssessments: true,
   activeAttempt: null,
+  today: "2026-11-12",
+  scheduledTests: [],
+  latestResult: result,
   exams: [
     {
       id: "exam",
@@ -45,16 +57,7 @@ const data: WorkspaceHomeData = {
       durationMinutes: 90,
     },
   ],
-  attempts: [
-    {
-      id: "result",
-      title: "My completed test",
-      status: "evaluated",
-      score: 0,
-      maxScore: 60,
-      startedAt: "2026-11-10T00:00:00.000Z",
-    },
-  ],
+  attempts: [result],
 }
 
 describe("workspace-first navigation", () => {
@@ -170,6 +173,7 @@ describe("workspace home outcomes", () => {
           exams: [],
           papers: [],
           attempts: [],
+          latestResult: null,
         }}
       />
     )
@@ -192,7 +196,7 @@ describe("workspace home outcomes", () => {
     expect(html).toContain("The timer continues")
     expect(html).not.toContain("attempts/new")
     expect(html.indexOf("Current test")).toBeLessThan(
-      html.indexOf("Exams &amp; subjects")
+      html.indexOf("Study plans")
     )
   })
 
@@ -218,10 +222,32 @@ describe("workspace home outcomes", () => {
         }}
       />
     )
-    expect(html).toContain("Awaiting evaluation")
-    expect(html).toContain("Not completed")
+    expect(html).toContain("awaiting evaluation")
     expect(html).not.toContain("/attempts/pending/analysis")
     expect(html).not.toContain("/attempts/abandoned/analysis")
+  })
+
+  test("places a test scheduled for the workspace's today before ordinary study", () => {
+    const html = renderToStaticMarkup(
+      <WorkspaceHomeView
+        data={{
+          ...data,
+          scheduledTests: [
+            {
+              id: "scheduled",
+              title: "Timed algebra review",
+              scheduledFor: data.today,
+              examId: "exam",
+              subject: { id: "subject", title: "Linear Algebra" },
+            },
+          ],
+        }}
+      />
+    )
+    expect(html).toContain("Scheduled for today")
+    expect(html).toContain("Open subject tests")
+    expect(html).toMatch(new RegExp(`datetime="${data.today}"`, "i"))
+    expect(html).not.toContain("Study focus")
   })
 
   test("read-only access cannot resume either a pinned or recent attempt", () => {

@@ -13,6 +13,35 @@ export interface CanonicalSubjectProgress {
   expectedMarks: number | null
 }
 
+export type SubjectOverview = Pick<
+  SubjectWithRelations,
+  "id" | "name" | "weightage"
+> & {
+  chapterCount: number
+  topicCount: number
+  progress: CanonicalSubjectProgress
+}
+
+export function getSubjectOverview(
+  subject: SubjectWithRelations
+): SubjectOverview {
+  return {
+    id: subject.id,
+    name: subject.name,
+    weightage: subject.weightage,
+    chapterCount: subject.chapterCount ?? subject.chapters?.length ?? 0,
+    topicCount:
+      subject.topicCount ??
+      subject.chapters?.reduce(
+        (total, chapter) =>
+          total + (chapter.topicCount ?? chapter.topics?.length ?? 0),
+        0
+      ) ??
+      0,
+    progress: getCanonicalSubjectProgress(subject),
+  }
+}
+
 /**
  * Clamps and safely normalizes a progress value to be an integer between 0 and 100.
  */

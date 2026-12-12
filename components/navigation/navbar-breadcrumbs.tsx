@@ -11,6 +11,7 @@ import {
 
 import type { BreadcrumbSegment, BreadcrumbState } from "./breadcrumb-context"
 import { cn } from "@/lib/utils"
+import { isToolPaused } from "@/lib/tools/availability"
 import { NavigationLinkFeedback } from "./navigation-link-feedback"
 
 function formatToolSlug(slug: string): string {
@@ -186,6 +187,7 @@ export function resolvePathnameBreadcrumbs(
     }
 
     if (tool === "goals-paths") {
+      if (isToolPaused("core.goals-paths")) return null
       const goalsHome = `${wsHome}/goals-paths`
       if (parts.length === 3) {
         return {
@@ -238,6 +240,7 @@ export function resolvePathnameBreadcrumbs(
   // /tools/[toolSlug]
   if (pathname.startsWith("/tools/")) {
     const slug = pathname.replace("/tools/", "")
+    if (isToolPaused(slug.startsWith("core.") ? slug : `core.${slug}`)) return null
     return {
       segments: [
         { label: "Tools", href: "/tools" },
@@ -265,10 +268,8 @@ export function NavbarBreadcrumbs({
   }
 
   return (
-    <motion.nav
+    <nav
       aria-label="Breadcrumb"
-      layout={reduceMotion ? false : "size"}
-      transition={transition}
       className="relative flex max-w-[52vw] min-w-0 items-center gap-1.5 rounded-full border border-border/40 bg-background/50 p-1 shadow-2xs backdrop-blur-md xl:max-w-[58vw]"
     >
       {backHref ? (
@@ -311,7 +312,7 @@ export function NavbarBreadcrumbs({
           })}
         </AnimatePresence>
       </ol>
-    </motion.nav>
+    </nav>
   )
 }
 

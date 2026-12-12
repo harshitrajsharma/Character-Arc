@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@/generated/prisma/client"
 import { getFirstPartyToolManifest } from "@/lib/tools/registry"
+import { isToolPaused } from "@/lib/tools/availability"
 
 export class ToolInstallationUnavailableError extends Error {
   readonly code = "NOT_AVAILABLE"
@@ -20,6 +21,8 @@ export async function readActiveToolInstallation(
   workspaceId: string,
   toolKey: string
 ) {
+  if (isToolPaused(toolKey)) throw new ToolInstallationUnavailableError(toolKey)
+
   const installation = await db.toolInstallation.findFirst({
     where: {
       workspaceId,

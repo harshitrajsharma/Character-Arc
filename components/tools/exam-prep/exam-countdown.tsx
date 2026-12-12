@@ -208,21 +208,16 @@ function CountdownDisplay({
   settingsHref?: string
 }) {
   return (
-    <div className="flex flex-col items-start gap-1.5 lg:items-end">
-      {/* 1. Time Remaining Header */}
-      <span className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-        Time Remaining
-      </span>
-
-      {/* 2. Hero Countdown Digits */}
-      <div aria-hidden="true" className="w-auto py-0.5">
-        {value}
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div className="shrink-0">
+        <span className="block text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+          Time Remaining
+        </span>
+        <div aria-hidden="true" className="w-fit py-0.5">
+          {value}
+        </div>
       </div>
-
-      {/* 3. Horizontal Pill Toggle & Settings Row */}
-      <div className="pt-0.5">
-        <CountdownToolbar view={view} onOpenSettings={onOpenSettings} />
-      </div>
+      <CountdownToolbar view={view} onOpenSettings={onOpenSettings} />
     </div>
   )
 }

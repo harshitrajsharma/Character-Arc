@@ -51,7 +51,7 @@ export default async function AppLayout({
             variant="sidebar"
             className="top-15! z-40! h-[calc(100svh-60px)]!"
           />
-          <SidebarInset className="bg-transparent pb-20 md:pb-0">
+          <SidebarInset className="bg-transparent pb-[calc(var(--mobile-nav-clearance)+0.75rem)] md:pb-0">
             {children}
           </SidebarInset>
           <MobileBottomBar user={userInfo} memberships={memberships} />

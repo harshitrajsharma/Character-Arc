@@ -106,6 +106,20 @@ async function run() {
       assert.ok(++pages < 20, "Tool discovery must terminate")
     } while (cursor)
 
+    assert.ok(
+      [...names.keys()].every((name) => !name.startsWith("core_goals_paths__")),
+      "Paused tool was advertised"
+    )
+    const paused = await post({
+      id: ++id,
+      method: "tools/call",
+      params: { name: "core_goals_paths__arc_create", arguments: {} },
+    })
+    const pausedReply = await paused.json()
+    assert.equal(pausedReply.error?.code, -32602)
+    assert.equal(pausedReply.error?.message, "Unknown tool name.")
+    console.log("PASS paused Goals & Paths discovery and invocation")
+
     const examList = "core_exam_prep__exam_list"
     const examCreate = "core_exam_prep__exam_create"
     const subjectList = "core_exam_prep__subject_list"

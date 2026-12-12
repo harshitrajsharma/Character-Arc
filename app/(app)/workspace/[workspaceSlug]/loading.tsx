@@ -5,26 +5,24 @@ export default function WorkspaceLoading() {
     <main
       aria-label="Loading workspace"
       aria-busy="true"
-      className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-8 px-4 pt-24 pb-8 sm:px-6 lg:px-10"
+      className="mx-auto w-full max-w-7xl min-w-0 px-4 pt-20 pb-28 sm:px-6 sm:pt-24 lg:px-10"
     >
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-4 w-24" />
-        <Skeleton className="h-9 w-44" />
-        <Skeleton className="h-4 w-64 max-w-full" />
+      <div
+        aria-hidden="true"
+        className="mb-6 flex flex-col gap-2 border-b border-border pb-5"
+      >
+        <Skeleton className="h-5 w-28" />
+        <Skeleton className="h-10 w-44" />
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {Array.from({ length: 5 }, (_, i) => (
-          <Skeleton key={i} className="h-24 rounded-lg" />
-        ))}
-      </div>
-      <div className="grid gap-4 lg:grid-cols-3">
-        {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-64 rounded-lg" />
-        ))}
-      </div>
-      <div className="grid gap-8 xl:grid-cols-2">
-        <Skeleton className="h-80 rounded-lg" />
-        <Skeleton className="h-80 rounded-lg" />
+      <div
+        aria-hidden="true"
+        className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
+      >
+        <Skeleton className="h-72 rounded-2xl sm:h-84" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+          <Skeleton className="h-42 rounded-2xl" />
+          <Skeleton className="h-34 rounded-2xl" />
+        </div>
       </div>
     </main>
   )
