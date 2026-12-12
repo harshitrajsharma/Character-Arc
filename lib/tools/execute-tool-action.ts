@@ -77,6 +77,7 @@ import {
   executeMockTestsAttemptCreate,
   executeMockTestsAttemptGetAnalysis,
   executeMockTestsAttemptRecordAnswer,
+  executeMockTestsAttemptRecordAnswers,
   executeMockTestsAttemptSubmit,
   executeMockTestsQuestionCreate,
   executeMockTestsQuestionDelete,
@@ -410,125 +411,129 @@ const handlers = new Map<string, HandlerBinding>([
     },
   ],
   [
-    "core.mock-tests@1.2.0:question.create",
+    "core.mock-tests@1.3.0:question.create",
     {
       handlerVersion: "mock-tests.question.create.v1",
       execute: executeMockTestsQuestionCreate.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:question.update",
+    "core.mock-tests@1.3.0:question.update",
     {
       handlerVersion: "mock-tests.question.update.v1",
       execute: executeMockTestsQuestionUpdate.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:question.delete",
+    "core.mock-tests@1.3.0:question.delete",
     {
       handlerVersion: "mock-tests.question.delete.v1",
       execute: executeMockTestsQuestionDelete.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:assessment.get-questions",
+    "core.mock-tests@1.3.0:assessment.get-questions",
     {
       handlerVersion: "mock-tests.assessment.get-questions.v1",
       execute: executeMockTestsAssessmentGetQuestions.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:assessment.create",
+    "core.mock-tests@1.3.0:assessment.create",
     {
       handlerVersion: "mock-tests.assessment.create.v1",
       execute: executeMockTestsAssessmentCreate.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:assessment.update",
+    "core.mock-tests@1.3.0:assessment.update",
     {
       handlerVersion: "mock-tests.assessment.update.v1",
       execute: executeMockTestsAssessmentUpdate.execute,
     },
   ],
-  ["core.mock-tests@1.2.0:assessment.rename", executeMockTestsAssessmentRename],
-  ["core.mock-tests@1.2.0:assessment.delete", executeMockTestsAssessmentDelete],
+  ["core.mock-tests@1.3.0:assessment.rename", executeMockTestsAssessmentRename],
+  ["core.mock-tests@1.3.0:assessment.delete", executeMockTestsAssessmentDelete],
   [
-    "core.mock-tests@1.2.0:assessment.create-question",
+    "core.mock-tests@1.3.0:assessment.create-question",
     executeMockTestsAssessmentCreateQuestion,
   ],
   [
-    "core.mock-tests@1.2.0:assessment.add-questions",
+    "core.mock-tests@1.3.0:assessment.add-questions",
     {
       handlerVersion: "mock-tests.assessment.add-questions.v1",
       execute: executeMockTestsAssessmentAddQuestions.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:assessment.remove-question",
+    "core.mock-tests@1.3.0:assessment.remove-question",
     {
       handlerVersion: "mock-tests.assessment.remove-question.v1",
       execute: executeMockTestsAssessmentRemoveQuestion.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:assessment.reorder-questions",
+    "core.mock-tests@1.3.0:assessment.reorder-questions",
     {
       handlerVersion: "mock-tests.assessment.reorder-questions.v1",
       execute: executeMockTestsAssessmentReorderQuestions.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:assessment.publish",
+    "core.mock-tests@1.3.0:assessment.publish",
     {
       handlerVersion: "mock-tests.assessment.publish.v1",
       execute: executeMockTestsAssessmentPublish.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:assessment.clone",
+    "core.mock-tests@1.3.0:assessment.clone",
     {
       handlerVersion: "mock-tests.assessment.clone.v1",
       execute: executeMockTestsAssessmentClone.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:attempt.create",
+    "core.mock-tests@1.3.0:attempt.create",
     {
       handlerVersion: "mock-tests.attempt.create.v1",
       execute: executeMockTestsAttemptCreate.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:attempt.record-answer",
+    "core.mock-tests@1.3.0:attempt.record-answer",
     {
       handlerVersion: "mock-tests.attempt.record-answer.v1",
       execute: executeMockTestsAttemptRecordAnswer.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:attempt.submit",
+    "core.mock-tests@1.3.0:attempt.record-answers",
+    executeMockTestsAttemptRecordAnswers,
+  ],
+  [
+    "core.mock-tests@1.3.0:attempt.submit",
     {
       handlerVersion: "mock-tests.attempt.submit.v1",
       execute: executeMockTestsAttemptSubmit.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:attempt.abandon",
+    "core.mock-tests@1.3.0:attempt.abandon",
     {
       handlerVersion: "mock-tests.attempt.abandon.v1",
       execute: executeMockTestsAttemptAbandon.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:attempt.get-analysis",
+    "core.mock-tests@1.3.0:attempt.get-analysis",
     {
       handlerVersion: "mock-tests.attempt.get-analysis.v1",
       execute: executeMockTestsAttemptGetAnalysis.execute,
     },
   ],
   [
-    "core.mock-tests@1.2.0:assessment.get-weak-topics",
+    "core.mock-tests@1.3.0:assessment.get-weak-topics",
     {
       handlerVersion: "mock-tests.assessment.get-weak-topics.v1",
       execute: executeMockTestsAssessmentGetWeakTopics.execute,
@@ -554,7 +559,7 @@ for (const actionKey of [
   "question.list",
   "attempt.list",
 ] as const) {
-  handlers.set(`core.mock-tests@1.2.0:${actionKey}`, {
+  handlers.set(`core.mock-tests@1.3.0:${actionKey}`, {
     handlerVersion: `mock-tests.${actionKey}.v1`,
     execute: createAgentReadExecutor(actionKey),
   })
@@ -667,51 +672,46 @@ export async function executeToolActionForPrincipal(
     )
   }
 
-  let installationData, grantsData
-  try {
-    const [instData, grData] = await Promise.all([
-      prisma.toolInstallation.findUnique({
-        where: {
-          id: parsed.data.installationId,
-          workspaceId: parsed.data.workspaceId,
+  const installed = await prisma.toolInstallation
+    .findUnique({
+      where: {
+        id: parsed.data.installationId,
+        workspaceId: parsed.data.workspaceId,
+      },
+      select: {
+        id: true,
+        workspaceId: true,
+        toolDefinitionId: true,
+        toolReleaseId: true,
+        status: true,
+        toolDefinition: { select: { id: true, key: true } },
+        toolRelease: { select: { id: true, version: true, manifest: true } },
+        grants: {
+          where: { workspaceId: parsed.data.workspaceId },
+          select: { permissionKey: true, effect: true, constraints: true },
         },
-        select: {
-          id: true,
-          workspaceId: true,
-          toolDefinitionId: true,
-          toolReleaseId: true,
-          status: true,
-        },
-      }),
-      prisma.toolGrant.findMany({
-        where: { installationId: parsed.data.installationId },
-        select: { permissionKey: true, effect: true, constraints: true },
-      }),
-    ])
-    installationData = instData
-      ? {
-          ...instData,
-          workspace_id: instData.workspaceId,
-          tool_definition_id: instData.toolDefinitionId,
-          tool_release_id: instData.toolReleaseId,
-          status: instData.status.toLowerCase(),
-        }
-      : null
-    grantsData = grData.map((grant) => ({
-      ...grant,
+      },
+    })
+    .catch(() => null)
+
+  const installation = installationSchema.safeParse(
+    installed && {
+      id: installed.id,
+      workspace_id: installed.workspaceId,
+      tool_definition_id: installed.toolDefinitionId,
+      tool_release_id: installed.toolReleaseId,
+      status: installed.status.toLowerCase(),
+    }
+  )
+  const grants = grantsSchema.safeParse(
+    installed?.grants.map((grant) => ({
       permission_key: grant.permissionKey,
       effect: grant.effect.toLowerCase(),
+      constraints: grant.constraints,
     }))
-  } catch {
-    installationData = null
-    grantsData = null
-  }
-
-  const installation = installationSchema.safeParse(installationData)
-  const grants = grantsSchema.safeParse(grantsData)
+  )
   if (
-    !installationData ||
-    !grantsData ||
+    !installed ||
     !installation.success ||
     !grants.success ||
     installation.data.status !== "active"
@@ -722,30 +722,9 @@ export async function executeToolActionForPrincipal(
     )
   }
 
-  let definitionData, releaseData
-  try {
-    const [defData, relData] = await Promise.all([
-      prisma.toolDefinition.findUnique({
-        where: { id: installation.data.tool_definition_id },
-        select: { id: true, key: true },
-      }),
-      prisma.toolRelease.findUnique({
-        where: { id: installation.data.tool_release_id },
-        select: { id: true, version: true, manifest: true },
-      }),
-    ])
-    definitionData = defData
-    releaseData = relData
-  } catch {
-    definitionData = null
-    releaseData = null
-  }
-
-  const definition = definitionSchema.safeParse(definitionData)
-  const release = releaseSchema.safeParse(releaseData)
+  const definition = definitionSchema.safeParse(installed.toolDefinition)
+  const release = releaseSchema.safeParse(installed.toolRelease)
   if (
-    !definitionData ||
-    !releaseData ||
     !definition.success ||
     !release.success ||
     definition.data.key !== parsed.data.toolKey ||

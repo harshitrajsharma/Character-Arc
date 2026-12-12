@@ -2,6 +2,7 @@ import type { Prisma } from "../../../generated/prisma/client"
 import type { ToolExecutionPrincipal } from "@/lib/tools/contracts"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { REVISION_CONFLICT_MESSAGE } from "./revision-conflict"
+import { lockAssessmentPaper } from "./paper-lock"
 
 export type AssessmentManagementInput = {
   workspaceId: string
@@ -78,6 +79,8 @@ export async function manageAssessment(
       REVISION_CONFLICT_MESSAGE,
       "REVISION_CONFLICT"
     )
+  if (input.operation === "delete" && existing.assessmentDetails)
+    await lockAssessmentPaper(tx, input.workspaceId, input.assessmentId, true)
   if (
     input.operation === "delete" &&
     (await tx.attempt.count({

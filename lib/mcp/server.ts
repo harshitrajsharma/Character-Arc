@@ -263,6 +263,8 @@ export async function handleMcpToolCall(
         "FORBIDDEN",
         "NOT_AVAILABLE",
         "REVISION_CONFLICT",
+        "ATTEMPT_EXPIRED",
+        "ATTEMPT_CLOSED",
         "RUN_IN_PROGRESS",
         "HANDLER_MISSING",
         "RELEASE_MISMATCH",

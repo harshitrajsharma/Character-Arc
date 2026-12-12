@@ -26,6 +26,7 @@ export type ActionInputValidationIssueCode =
   | "invalid_enum"
   | "minimum"
   | "maximum"
+  | "min_items"
   | "max_items"
   | "unique_items"
 
@@ -65,7 +66,7 @@ const SUPPORTED_KEYWORDS: Record<string, ReadonlySet<string>> = {
   ]),
   number: new Set(["type", "minimum", "maximum"]),
   integer: new Set(["type", "minimum", "maximum"]),
-  array: new Set(["type", "maxItems", "uniqueItems", "items"]),
+  array: new Set(["type", "minItems", "maxItems", "uniqueItems", "items"]),
   null: new Set(["type"]),
 }
 
@@ -423,7 +424,20 @@ function inspectArraySchema(
   schemaPath: Array<string | number>,
   issues: ActionInputValidationIssue[]
 ): void {
+  inspectNonNegativeIntegerKeyword(schema, "minItems", schemaPath, issues)
   inspectNonNegativeIntegerKeyword(schema, "maxItems", schemaPath, issues)
+  if (
+    typeof schema.minItems === "number" &&
+    typeof schema.maxItems === "number" &&
+    schema.minItems > schema.maxItems
+  ) {
+    addSchemaIssue(
+      issues,
+      "invalid_schema",
+      schemaPath,
+      "minItems cannot exceed maxItems."
+    )
+  }
 
   if (
     schema.uniqueItems !== undefined &&
@@ -452,7 +466,7 @@ function inspectArraySchema(
 
 function inspectNonNegativeIntegerKeyword(
   schema: JsonSchema,
-  keyword: "minLength" | "maxLength" | "maxItems",
+  keyword: "minLength" | "maxLength" | "minItems" | "maxItems",
   schemaPath: Array<string | number>,
   issues: ActionInputValidationIssue[]
 ): void {
@@ -675,6 +689,15 @@ function validateArray(
   if (!Array.isArray(value)) {
     addTypeIssue(issues, path, schemaPath, "array")
     return
+  }
+
+  if (typeof schema.minItems === "number" && value.length < schema.minItems) {
+    issues.push({
+      code: "min_items",
+      path,
+      schemaPath: [...schemaPath, "minItems"],
+      message: `Array must contain at least ${schema.minItems} items.`,
+    })
   }
 
   if (typeof schema.maxItems === "number" && value.length > schema.maxItems) {

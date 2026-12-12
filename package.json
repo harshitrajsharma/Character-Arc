@@ -13,6 +13,7 @@
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "test": "bun test --isolate tests lib components/tools/exam-prep/subjects/tests/unified-test-helpers.test.ts",
     "test:e2e": "tsx scripts/e2e-browser-test.ts",
+    "assessment:worker": "bun scripts/run-assessment-worker.ts",
     "check:env": "tsx scripts/check-deployment-env.ts",
     "verify": "npm run db:validate && npm run tools:validate && npm run typecheck && npm run lint:runtime && npm test",
     "typecheck": "tsc --noEmit",

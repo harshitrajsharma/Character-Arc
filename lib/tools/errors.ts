@@ -5,6 +5,8 @@ export type ToolActionErrorCode =
   | "HANDLER_MISSING"
   | "RELEASE_MISMATCH"
   | "REVISION_CONFLICT"
+  | "ATTEMPT_EXPIRED"
+  | "ATTEMPT_CLOSED"
   | "RUN_IN_PROGRESS"
   | "RUN_FAILED"
   | "FAILED"

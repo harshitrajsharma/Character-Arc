@@ -1,23 +1,19 @@
 "use server"
 
-import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { createIdempotencyKey } from "@/lib/forms/idempotency-key"
-import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { executeToolAction } from "@/lib/tools/execute-tool-action"
+import {
+  ToolActionExecutionError,
+  type ToolActionErrorCode,
+} from "@/lib/tools/errors"
+import { MAX_ANSWER_BATCH } from "@/lib/tools/mock-tests/attempt-state"
 import {
   getMockTestsActionContext,
   getMockTestsWriteContext,
 } from "@/lib/tools/definitions/mock-tests/action-context"
 import { idempotencyKeySchema, workspaceSlugSchema } from "./common"
-
-function revalidateMockTests(workspaceSlug: string) {
-  revalidatePath("/dashboard")
-  revalidatePath(workspaceRoutes.home(workspaceSlug))
-  revalidatePath(workspaceRoutes.examPrep.home(workspaceSlug), "layout")
-  revalidatePath(workspaceRoutes.mockTests.home(workspaceSlug), "layout")
-}
 
 const attemptSummarySchema = z.object({
   attempt: z.object({
@@ -53,7 +49,6 @@ export async function createAttemptAction(
     idempotencyKey: parsed.idempotencyKey ?? createIdempotencyKey(),
   })
   const { attempt } = attemptSummarySchema.parse(result.data)
-  revalidateMockTests(parsed.workspaceSlug)
   return {
     attemptId: attempt.id,
     assessmentId: attempt.assessmentId,
@@ -61,16 +56,16 @@ export async function createAttemptAction(
   }
 }
 
-const recordAnswerSchema = z.object({
-  workspaceSlug: workspaceSlugSchema,
-  attemptId: z.string().uuid(),
+const answerEditSchema = z.object({
   questionId: z.string().uuid(),
-  selectedOptionKeys: z
-    .array(z.string().min(1).max(2))
-    .max(26)
-    .optional(),
+  selectedOptionKeys: z.array(z.string().min(1).max(2)).max(26).optional(),
   answerText: z.string().trim().max(8000).nullable().optional(),
   timeSpentSeconds: z.number().int().min(0).max(86400).nullable().optional(),
+})
+
+const recordAnswerSchema = answerEditSchema.extend({
+  workspaceSlug: workspaceSlugSchema,
+  attemptId: z.string().uuid(),
   idempotencyKey: idempotencyKeySchema,
 })
 
@@ -108,23 +103,64 @@ export async function recordAnswerAction(
       }),
     })
     .parse(result.data)
-  // Intentionally omitted revalidateMockTests: autosaving in-flight question choices
-  // is client-managed in AttemptPlayer and must not purge /dashboard or layout caches.
-  return { attemptId: response.attemptId, questionId: response.questionId, runId: result.runId }
+  return {
+    attemptId: response.attemptId,
+    questionId: response.questionId,
+    runId: result.runId,
+  }
+}
+
+type AttemptActionFailure = { error: string; code: ToolActionErrorCode }
+
+const recordAnswersSchema = z.object({
+  workspaceSlug: workspaceSlugSchema,
+  attemptId: z.string().uuid(),
+  expectedRevision: z.number().int().min(0),
+  idempotencyKey: z.string().uuid(),
+  answers: z.array(answerEditSchema).min(1).max(MAX_ANSWER_BATCH),
+})
+
+const savedAnswersSchema = z.object({
+  answers: z.object({
+    attemptId: z.string().uuid(),
+    answerRevision: z.number().int().min(0),
+  }),
+})
+
+export async function recordAnswersAction(
+  input: z.input<typeof recordAnswersSchema>
+): Promise<
+  | { attemptId: string; answerRevision: number; runId: string }
+  | AttemptActionFailure
+> {
+  const parsed = recordAnswersSchema.safeParse(input)
+  if (!parsed.success)
+    return { error: "The answer batch is invalid.", code: "INVALID_INPUT" }
+  const { workspaceSlug, idempotencyKey, ...batch } = parsed.data
+  try {
+    const context = await getMockTestsWriteContext(workspaceSlug)
+    const result = await executeToolAction({
+      toolKey: "core.mock-tests",
+      actionKey: "attempt.record-answers",
+      workspaceId: context.workspaceId,
+      installationId: context.installationId,
+      input: batch,
+      idempotencyKey,
+    })
+    const { answers } = savedAnswersSchema.parse(result.data)
+    return { ...answers, runId: result.runId }
+  } catch (error) {
+    if (error instanceof ToolActionExecutionError)
+      return { error: error.message, code: error.code }
+    throw error
+  }
 }
 
 const submitResultSchema = z.object({
   attempt: z.object({
     id: z.string(),
     assessmentId: z.string(),
-    status: z.string(),
-    score: z.number(),
-    maxScore: z.number(),
-    correctCount: z.number().int(),
-    incorrectCount: z.number().int(),
-    unansweredCount: z.number().int(),
-    percentage: z.number(),
-    evidenceCount: z.number().int(),
+    status: z.enum(["submitted", "evaluated"]),
   }),
 })
 
@@ -134,37 +170,47 @@ const attemptIdActionSchema = z.object({
   idempotencyKey: idempotencyKeySchema,
 })
 
+const submitAttemptSchema = attemptIdActionSchema.extend({
+  expectedAnswerRevision: z.number().int().min(0).optional(),
+})
+
 export type SubmitAttemptResult = {
   attemptId: string
   assessmentId: string
-  score: number
-  maxScore: number
-  percentage: number
   runId: string
 }
 
 export async function submitAttemptAction(
-  input: z.input<typeof attemptIdActionSchema>
-): Promise<SubmitAttemptResult> {
-  const parsed = attemptIdActionSchema.parse(input)
-  const context = await getMockTestsWriteContext(parsed.workspaceSlug)
-  const result = await executeToolAction({
-    toolKey: "core.mock-tests",
-    actionKey: "attempt.submit",
-    workspaceId: context.workspaceId,
-    installationId: context.installationId,
-    input: { attemptId: parsed.attemptId },
-    idempotencyKey: parsed.idempotencyKey ?? createIdempotencyKey(),
-  })
-  const { attempt } = submitResultSchema.parse(result.data)
-  revalidateMockTests(parsed.workspaceSlug)
-  return {
-    attemptId: attempt.id,
-    assessmentId: attempt.assessmentId,
-    score: attempt.score,
-    maxScore: attempt.maxScore,
-    percentage: attempt.percentage,
-    runId: result.runId,
+  input: z.input<typeof submitAttemptSchema>
+): Promise<SubmitAttemptResult | AttemptActionFailure> {
+  const parsed = submitAttemptSchema.safeParse(input)
+  if (!parsed.success)
+    return {
+      error: "The submission request is invalid.",
+      code: "INVALID_INPUT",
+    }
+  const { workspaceSlug, idempotencyKey, ...submission } = parsed.data
+  try {
+    const context = await getMockTestsWriteContext(workspaceSlug)
+    const result = await executeToolAction({
+      toolKey: "core.mock-tests",
+      actionKey: "attempt.submit",
+      workspaceId: context.workspaceId,
+      installationId: context.installationId,
+      input: submission,
+      idempotencyKey: idempotencyKey ?? createIdempotencyKey(),
+    })
+    const { attempt } = submitResultSchema.parse(result.data)
+    // Candidate-owned reads are dynamic; the caller navigates to analysis after acknowledgement.
+    return {
+      attemptId: attempt.id,
+      assessmentId: attempt.assessmentId,
+      runId: result.runId,
+    }
+  } catch (error) {
+    if (error instanceof ToolActionExecutionError)
+      return { error: error.message, code: error.code }
+    throw error
   }
 }
 
@@ -184,7 +230,6 @@ export async function abandonAttemptAction(
   const { attempt } = z
     .object({ attempt: z.object({ id: z.string(), status: z.string() }) })
     .parse(result.data)
-  revalidateMockTests(parsed.workspaceSlug)
   return { attemptId: attempt.id, runId: result.runId }
 }
 

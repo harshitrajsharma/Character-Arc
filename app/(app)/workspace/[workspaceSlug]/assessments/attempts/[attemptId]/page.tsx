@@ -1,7 +1,8 @@
 import type { Metadata } from "next"
 import { notFound, redirect } from "next/navigation"
 
-import { getAttemptForPlayer } from "@/lib/tools/definitions/mock-tests/repository"
+import { prisma } from "@/lib/prisma"
+import { z } from "zod"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import {
   getWorkspaceIdentity,
@@ -19,20 +20,20 @@ export default async function AttemptPage({
   const workspace = await getWorkspaceIdentity(workspaceSlug)
   await requireActiveToolInstallation(workspaceSlug, "core.mock-tests")
 
-  const attempt = await getAttemptForPlayer(
-    workspace.id,
-    attemptId,
-    workspace.userId
-  )
+  if (!z.uuid().safeParse(attemptId).success) notFound()
+  const attempt = await prisma.attempt.findFirst({
+    where: {
+      id: attemptId,
+      workspaceId: workspace.id,
+      userId: workspace.userId,
+    },
+    select: { id: true, status: true },
+  })
   if (!attempt) notFound()
 
-  if (attempt.attemptStatus === "in_progress") {
-    redirect(
-      workspaceRoutes.mockTests.attempt(workspaceSlug, attempt.attemptId)
-    )
+  if (attempt.status === "IN_PROGRESS") {
+    redirect(workspaceRoutes.mockTests.attempt(workspaceSlug, attempt.id))
   }
 
-  redirect(
-    workspaceRoutes.mockTests.analysis(workspaceSlug, attempt.attemptId)
-  )
+  redirect(workspaceRoutes.mockTests.analysis(workspaceSlug, attempt.id))
 }

@@ -42,9 +42,7 @@ export function StartAttemptButton({
   const supported = useAssessmentDisplay()
   const [displayNotice, setDisplayNotice] = useState(false)
   const [pending, startTransition] = useTransition()
-  const [idempotencyKey, setIdempotencyKey] = useState(() =>
-    createIdempotencyKey()
-  )
+  const [idempotencyKey] = useState(createIdempotencyKey)
 
   function handleStart() {
     if (!canUseAssessmentDisplayNow()) {
@@ -68,7 +66,6 @@ export function StartAttemptButton({
           )
         )
       } catch (error) {
-        setIdempotencyKey(createIdempotencyKey())
         const message =
           error instanceof Error ? error.message : "Failed to start the test."
         toast.error("Error", { description: message })

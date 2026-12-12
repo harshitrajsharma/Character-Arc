@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -44,7 +45,7 @@ import { cn } from "@/lib/utils"
 import { createIdempotencyKey } from "@/lib/forms/idempotency-key"
 import {
   abandonAttemptAction,
-  recordAnswerAction,
+  recordAnswersAction,
   submitAttemptAction,
 } from "@/lib/tools/mock-tests/actions/attempt-actions"
 import { RichContent } from "@/components/tools/mock-tests/editor/rich-content"
@@ -56,7 +57,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { flushSync } from "react-dom"
 import dynamic from "next/dynamic"
 
 const VirtualCalculator = dynamic(
@@ -68,6 +68,11 @@ const CBT_RICH_STYLE: React.CSSProperties = { color: "#020617" }
 
 import { InstructionsDialog } from "./instructions-dialog"
 import { QuestionPaperDialog } from "./question-paper-dialog"
+import {
+  createAttemptAnswerQueue,
+  type AttemptAnswerQueue,
+} from "./attempt-answer-queue"
+import type { AttemptDraftSession } from "./attempt-draft-storage"
 import type {
   PlayerAttempt,
   SectionDefinition,
@@ -80,7 +85,174 @@ type AnswerState = {
   visited: boolean
 }
 
-type SaveStatus = "idle" | "saving" | "saved" | "error"
+type PlayerQuestion = PlayerAttempt["questions"][number]
+type PaletteStatus = ReturnType<typeof getPaletteStatus>
+
+const SAVE_DELAY_MS = 300
+const SAVE_MAX_WAIT_MS = 1200
+const EMPTY_ANSWER: AnswerState = {
+  selectedKeys: [],
+  answerText: null,
+  isMarkedForReview: false,
+  visited: false,
+}
+
+function getPaletteStatus(question: PlayerQuestion, answer: AnswerState) {
+  const answered =
+    question.kind === "SHORT_ANSWER" || question.kind === "NUMERIC"
+      ? Boolean(answer.answerText?.trim())
+      : answer.selectedKeys.length > 0
+  if (answer.isMarkedForReview)
+    return answered ? "answeredAndMarked" : "markedForReview"
+  if (answered) return "answered"
+  return answer.visited ? "notAnswered" : "notVisited"
+}
+
+function countPaletteStatuses(
+  questions: PlayerQuestion[],
+  statuses: Record<string, PaletteStatus>
+) {
+  const counts = {
+    answered: 0,
+    notAnswered: 0,
+    markedForReview: 0,
+    answeredAndMarked: 0,
+    notVisited: 0,
+  }
+  for (const question of questions)
+    counts[statuses[question.id] ?? "notVisited"]++
+  return counts
+}
+
+function AttemptAnswerSaveStatus({
+  queue,
+  localBackupAvailable,
+}: {
+  queue: AttemptAnswerQueue
+  localBackupAvailable: boolean
+}) {
+  const { status, failure, retryable, backupFailed } = useSyncExternalStore(
+    queue.subscribe,
+    queue.getSnapshot,
+    queue.getSnapshot
+  )
+  const [discardFailed, setDiscardFailed] = useState(false)
+  const showBackupWarning = !localBackupAvailable || backupFailed
+  if (status === "idle" && !showBackupWarning) return null
+
+  return (
+    <div className="flex shrink-0 items-center gap-1 text-[10px] font-normal">
+      <span
+        role="status"
+        title={failure?.error}
+        className="inline-flex items-center gap-1"
+      >
+        {status === "saving" ? (
+          <>
+            <Loader2Icon aria-hidden="true" className="size-2.5 animate-spin" />{" "}
+            Saving...
+          </>
+        ) : status === "saved" ? (
+          <>
+            <CheckCircle2Icon aria-hidden="true" className="size-2.5" /> Saved
+          </>
+        ) : failure?.code === "REVISION_CONFLICT" ? (
+          "Answers changed in another session"
+        ) : status === "error" ? (
+          "Unsaved answers"
+        ) : null}
+      </span>
+      {showBackupWarning ? (
+        <span title="Keep this tab open until the exam server confirms your saves.">
+          Local backup unavailable
+        </span>
+      ) : null}
+      {status === "error" && retryable ? (
+        <button
+          type="button"
+          className="px-1 underline"
+          onClick={() => void queue.flush()}
+        >
+          Retry save
+        </button>
+      ) : failure?.code === "REVISION_CONFLICT" ? (
+        <button
+          type="button"
+          className="px-1 underline"
+          onClick={async () => {
+            if (
+              !window.confirm(
+                "Discard the unsynced answers from this tab and load the answers saved on the server?"
+              )
+            )
+              return
+            if (await queue.clearDraft()) window.location.reload()
+            else setDiscardFailed(true)
+          }}
+        >
+          Use server answers
+        </button>
+      ) : failure?.code === "ATTEMPT_CLOSED" ? (
+        <button
+          type="button"
+          className="px-1 underline"
+          onClick={() => window.location.reload()}
+        >
+          Reload saved attempt
+        </button>
+      ) : null}
+      {discardFailed ? (
+        <span role="alert">Local draft could not be removed</span>
+      ) : null}
+    </div>
+  )
+}
+
+const paletteShapes: Record<PaletteStatus, string> = {
+  notVisited: "bg-[#94a3b8] text-white rounded-sm",
+  notAnswered:
+    "bg-[#dc2626] text-white [clip-path:polygon(0%_0%,100%_0%,100%_75%,50%_100%,0%_75%)]",
+  answered:
+    "bg-[#16a34a] text-white [clip-path:polygon(0%_0%,100%_0%,100%_75%,50%_100%,0%_75%)]",
+  answeredAndMarked: "bg-[#7c3aed] text-white rounded-full",
+  markedForReview: "bg-[#7c3aed] text-white rounded-full",
+}
+
+const QuestionPaletteButton = memo(function QuestionPaletteButton({
+  index,
+  sectionTitle,
+  status,
+  current,
+  dimmed,
+  navigate,
+}: {
+  index: number
+  sectionTitle?: string | null
+  status: PaletteStatus
+  current: boolean
+  dimmed: boolean
+  navigate: (index: number, now: number) => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => navigate(index, Date.now())}
+      title={`Question ${index + 1}${sectionTitle ? ` (${sectionTitle})` : ""}`}
+      className={cn(
+        "relative flex size-9 cursor-pointer items-center justify-center font-mono text-xs font-bold shadow-none transition-all select-none",
+        paletteShapes[status],
+        current &&
+          "z-10 scale-110 font-black ring-2 ring-blue-600 ring-offset-2 ring-offset-white",
+        dimmed && "opacity-60 hover:opacity-100"
+      )}
+    >
+      {index + 1}
+      {status === "answeredAndMarked" ? (
+        <span className="absolute right-0 bottom-0 size-2 rounded-full border border-white bg-emerald-500" />
+      ) : null}
+    </button>
+  )
+})
 
 function formatTimer(totalSeconds: number): string {
   const safe = Math.max(0, totalSeconds)
@@ -94,35 +266,47 @@ function formatTimer(totalSeconds: number): string {
 }
 
 function ExamCountdown({
-  durationMinutes,
-  startedAt,
+  deadlineAt,
+  serverNow,
   onTimeUp,
 }: {
-  durationMinutes: number | null
-  startedAt: string | Date
+  deadlineAt: string | null
+  serverNow: string
   onTimeUp: () => void
 }) {
-  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(
-    () => {
-      if (!durationMinutes) return null
-      const end = new Date(startedAt).getTime() + durationMinutes * 60_000
-      return Math.max(0, Math.floor((end - Date.now()) / 1000))
-    }
+  const [clock] = useState(() => ({
+    time: Date.parse(serverNow),
+    monotonic: performance.now(),
+  }))
+  const readRemainingMs = useCallback(
+    () =>
+      Date.parse(deadlineAt ?? "") -
+      clock.time -
+      (performance.now() - clock.monotonic),
+    [clock, deadlineAt]
+  )
+  const [remainingSeconds, setRemainingSeconds] = useState(() =>
+    deadlineAt ? Math.max(0, Math.ceil(readRemainingMs() / 1000)) : null
   )
 
   useEffect(() => {
-    if (durationMinutes === null) return
-    const interval = window.setInterval(() => {
-      const end = new Date(startedAt).getTime() + durationMinutes * 60_000
-      const remaining = Math.max(0, Math.floor((end - Date.now()) / 1000))
-      setRemainingSeconds(remaining)
-      if (remaining <= 0) {
-        window.clearInterval(interval)
+    if (!deadlineAt) return
+    let timer: number
+    const tick = () => {
+      const remainingMs = readRemainingMs()
+      setRemainingSeconds(Math.max(0, Math.ceil(remainingMs / 1000)))
+      if (remainingMs <= 0) {
         onTimeUp()
+      } else {
+        timer = window.setTimeout(tick, Math.min(remainingMs, 1000))
       }
-    }, 1000)
-    return () => window.clearInterval(interval)
-  }, [durationMinutes, startedAt, onTimeUp])
+    }
+    timer = window.setTimeout(
+      tick,
+      Math.min(Math.max(0, readRemainingMs()), 1000)
+    )
+    return () => window.clearTimeout(timer)
+  }, [deadlineAt, onTimeUp, readRemainingMs])
 
   if (remainingSeconds === null) return <span>Untimed</span>
   return <span>{formatTimer(remainingSeconds)}</span>
@@ -170,11 +354,13 @@ function findQuestionSection(
 export function AttemptPlayer({
   workspaceSlug,
   attempt,
+  draftSession,
   displayAllowed = true,
   returnTo,
 }: {
   workspaceSlug: string
   attempt: PlayerAttempt
+  draftSession: Exclude<AttemptDraftSession, { kind: "busy" }>
   displayAllowed?: boolean
   returnTo?: string | null
 }) {
@@ -186,20 +372,74 @@ export function AttemptPlayer({
     getServerMountedSnapshot
   )
   const [current, setCurrent] = useState(0)
-  const [answers, setAnswers] = useState<Record<string, AnswerState>>(() => {
-    const initial: Record<string, AnswerState> = {}
-    attempt.questions.forEach((question, index) => {
-      initial[question.id] = {
-        selectedKeys: question.selectedKeys,
+  const currentRef = useRef(0)
+  const storedDraft = draftSession.kind === "ready" ? draftSession.draft : null
+  const [restoredAnswers] = useState(
+    () =>
+      new Map(storedDraft?.answers.map((change) => [change.questionId, change]))
+  )
+  const [drafts] = useState(
+    () =>
+      new Map<string, AnswerState>(
+        attempt.questions.map((question, index) => {
+          const restored = restoredAnswers.get(question.id)
+          return [
+            question.id,
+            {
+              selectedKeys: restored
+                ? restored.selectedOptionKeys
+                : question.selectedKeys,
+              answerText: restored ? restored.answerText : question.answerText,
+              isMarkedForReview: false,
+              visited: index === 0,
+            },
+          ]
+        })
+      )
+  )
+  const [answer, setDisplayedAnswer] = useState(
+    () => drafts.get(attempt.questions[0]?.id) ?? EMPTY_ANSWER
+  )
+  const [statuses, setStatuses] = useState<Record<string, PaletteStatus>>(() =>
+    Object.fromEntries(
+      attempt.questions.map((question) => [
+        question.id,
+        getPaletteStatus(question, drafts.get(question.id) ?? EMPTY_ANSWER),
+      ])
+    )
+  )
+  const [queue] = useState(() =>
+    createAttemptAnswerQueue({
+      answerRevision: attempt.answerRevision,
+      draft: storedDraft,
+      persist: draftSession.kind === "ready" ? draftSession.persist : undefined,
+      initialAnswers: attempt.questions.map((question) => ({
+        questionId: question.id,
+        selectedOptionKeys: question.selectedKeys,
         answerText: question.answerText,
-        isMarkedForReview: false,
-        visited: index === 0,
-      }
+        timeSpentSeconds: question.timeSpentSeconds,
+      })),
+      createKey: createIdempotencyKey,
+      save: (batch) =>
+        recordAnswersAction({
+          workspaceSlug,
+          attemptId: attempt.attemptId,
+          ...batch,
+        }),
     })
-    return initial
-  })
-
+  )
   const [submitting, setSubmitting] = useState(false)
+  const [submissionIssue, setSubmissionIssue] = useState<string | null>(null)
+  const [confirmingSubmission, setConfirmingSubmission] = useState(false)
+  const [needsReload, setNeedsReload] = useState(false)
+  const [deadlineReached, setDeadlineReached] = useState(false)
+  const hasReachedDeadline = useRef(false)
+  const submitOperation = useRef<{
+    idempotencyKey: string
+    expectedAnswerRevision?: number
+  } | null>(null)
+  const saveTimer = useRef<number | null>(null)
+  const pendingSince = useRef<number | null>(null)
   const [abandoning, setAbandoning] = useState(false)
   const [showSubmitModal, setShowSubmitModal] = useState(false)
   const [abandonOpen, setAbandonOpen] = useState(false)
@@ -275,185 +515,163 @@ export function AttemptPlayer({
 
   const submitStarted = useRef(false)
   const questionStartedAt = useRef<Record<string, number>>({})
-  const questionTimeSpent = useRef<Record<string, number>>({})
+  const initialQuestionTime = useMemo(
+    () =>
+      Object.fromEntries(
+        attempt.questions.map((question) => [
+          question.id,
+          Math.max(
+            restoredAnswers.get(question.id)?.timeSpentSeconds ?? 0,
+            question.timeSpentSeconds ?? 0
+          ) * 1000,
+        ])
+      ),
+    [attempt.questions, restoredAnswers]
+  )
+  const questionTimeSpent = useRef(initialQuestionTime)
 
   const currentQuestion = attempt.questions[current]
 
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle")
-  const latestSaveId = useRef(0)
-  const pendingSaveQuestionId = useRef<string | null>(null)
-  const saveErrorNotified = useRef(false)
+  const paletteStats = useMemo(
+    () => countPaletteStatuses(activeSectionQuestions, statuses),
+    [activeSectionQuestions, statuses]
+  )
+  const totalStats = showSubmitModal
+    ? countPaletteStatuses(attempt.questions, statuses)
+    : paletteStats
+  const questionIndex = useMemo(
+    () =>
+      new Map(attempt.questions.map((question, index) => [question.id, index])),
+    [attempt.questions]
+  )
+  const questionSections = useMemo(
+    () =>
+      new Map(
+        attempt.questions.map((question) => [
+          question.id,
+          findQuestionSection(question.section, sections),
+        ])
+      ),
+    [attempt.questions, sections]
+  )
 
-  const answersRef = useRef(answers)
+  const cancelScheduledSave = useCallback(() => {
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    saveTimer.current = null
+    pendingSince.current = null
+  }, [])
+
+  const flushPending = useCallback(() => {
+    cancelScheduledSave()
+    return queue.flush()
+  }, [cancelScheduledSave, queue])
+
   useEffect(() => {
-    answersRef.current = answers
-  }, [answers])
-
-  // Palette stats calculated for the active section (or all if "ALL" / no sections)
-  const paletteStats = useMemo(() => {
-    let answered = 0
-    let notAnswered = 0
-    let markedForReview = 0
-    let answeredAndMarked = 0
-    let notVisited = 0
-
-    activeSectionQuestions.forEach((q) => {
-      const st = answers[q.id]
-      const hasAnswer =
-        st &&
-        (q.kind === "SHORT_ANSWER" || q.kind === "NUMERIC"
-          ? Boolean(st.answerText && st.answerText.trim() !== "")
-          : st.selectedKeys.length > 0)
-      const isMarked = st?.isMarkedForReview ?? false
-      const isVisited = st?.visited ?? false
-
-      if (hasAnswer && isMarked) {
-        answeredAndMarked += 1
-      } else if (isMarked) {
-        markedForReview += 1
-      } else if (hasAnswer) {
-        answered += 1
-      } else if (isVisited) {
-        notAnswered += 1
-      } else {
-        notVisited += 1
-      }
-    })
-
-    return {
-      answered,
-      notAnswered,
-      markedForReview,
-      answeredAndMarked,
-      notVisited,
+    const firstQuestion = attempt.questions[0]
+    if (firstQuestion)
+      questionStartedAt.current[firstQuestion.id] ??= Date.now()
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      if (queue.getSnapshot().pendingCount > 0) event.preventDefault()
     }
-  }, [answers, activeSectionQuestions])
-
-  // Total stats across the entire assessment for submit confirmation
-  const totalStats = useMemo(() => {
-    let answered = 0
-    let notAnswered = 0
-    let markedForReview = 0
-    let answeredAndMarked = 0
-    let notVisited = 0
-
-    attempt.questions.forEach((q) => {
-      const st = answers[q.id]
-      const hasAnswer =
-        st &&
-        (q.kind === "SHORT_ANSWER" || q.kind === "NUMERIC"
-          ? Boolean(st.answerText && st.answerText.trim() !== "")
-          : st.selectedKeys.length > 0)
-      const isMarked = st?.isMarkedForReview ?? false
-      const isVisited = st?.visited ?? false
-
-      if (hasAnswer && isMarked) {
-        answeredAndMarked += 1
-      } else if (isMarked) {
-        markedForReview += 1
-      } else if (hasAnswer) {
-        answered += 1
-      } else if (isVisited) {
-        notAnswered += 1
-      } else {
-        notVisited += 1
-      }
-    })
-
-    return {
-      answered,
-      notAnswered,
-      markedForReview,
-      answeredAndMarked,
-      notVisited,
+    function handleOnline() {
+      void flushPending()
     }
-  }, [answers, attempt.questions])
+    window.addEventListener("beforeunload", handleBeforeUnload)
+    window.addEventListener("online", handleOnline)
+    if (navigator.onLine && queue.getSnapshot().pendingCount > 0)
+      void flushPending()
+    return () => {
+      cancelScheduledSave()
+      window.removeEventListener("beforeunload", handleBeforeUnload)
+      window.removeEventListener("online", handleOnline)
+    }
+  }, [attempt.questions, cancelScheduledSave, flushPending, queue])
 
-  function spendTime(questionId: string, now: number) {
+  useEffect(() => {
+    let retryTimer: number | undefined
+    let retryDelay = 2_000
+    const unsubscribe = queue.subscribe(() => {
+      window.clearTimeout(retryTimer)
+      const { status, retryable } = queue.getSnapshot()
+      if (status === "saved") retryDelay = 2_000
+      if (!retryable || !navigator.onLine) return
+      retryTimer = window.setTimeout(() => {
+        retryDelay = Math.min(retryDelay * 2, 16_000)
+        if (navigator.onLine) void flushPending()
+      }, retryDelay)
+    })
+    return () => {
+      window.clearTimeout(retryTimer)
+      unsubscribe()
+    }
+  }, [flushPending, queue])
+
+  const spendTime = useCallback((questionId: string, now: number) => {
     const started = questionStartedAt.current[questionId] ?? now
-    const elapsed = Math.max(0, Math.floor((now - started) / 1000))
     questionTimeSpent.current[questionId] =
-      (questionTimeSpent.current[questionId] ?? 0) + elapsed
+      (questionTimeSpent.current[questionId] ?? 0) + Math.max(0, now - started)
     questionStartedAt.current[questionId] = now
-  }
+  }, [])
 
-  async function runSave(
-    questionId: string,
-    merged: AnswerState,
-    isRetry = false
-  ) {
-    const saveId = ++latestSaveId.current
-    setSaveStatus("saving")
-    try {
-      await recordAnswerAction({
-        workspaceSlug,
-        attemptId: attempt.attemptId,
-        questionId,
-        selectedOptionKeys: merged.selectedKeys,
-        answerText: merged.answerText,
-        timeSpentSeconds: questionTimeSpent.current[questionId] ?? 0,
-        idempotencyKey: createIdempotencyKey(),
-      })
-      if (latestSaveId.current !== saveId) return
-      saveErrorNotified.current = false
-      setSaveStatus("saved")
-      const failedQuestionId = pendingSaveQuestionId.current
-      pendingSaveQuestionId.current = null
-      if (!isRetry && failedQuestionId && failedQuestionId !== questionId) {
-        const failedState = answersRef.current[failedQuestionId]
-        if (failedState) void runSave(failedQuestionId, failedState, true)
+  const updateLocalAnswer = useCallback(
+    (question: PlayerQuestion, patch: Partial<AnswerState>) => {
+      const previous = drafts.get(question.id) ?? EMPTY_ANSWER
+      const next = { ...previous, ...patch, visited: true }
+      const nextStatus = getPaletteStatus(question, next)
+      if (getPaletteStatus(question, previous) !== nextStatus) {
+        setStatuses((currentStatuses) => ({
+          ...currentStatuses,
+          [question.id]: nextStatus,
+        }))
       }
-    } catch {
-      if (latestSaveId.current !== saveId) return
-      pendingSaveQuestionId.current = questionId
-      setSaveStatus("error")
-      if (!saveErrorNotified.current) {
-        saveErrorNotified.current = true
-        toast.error("Answers may not be saved", {
-          description:
-            "Your latest change could not reach the server. It will retry on your next change.",
-        })
-      }
-    }
-  }
+      drafts.set(question.id, next)
+      setDisplayedAnswer(next)
+      return next
+    },
+    [drafts]
+  )
 
   function persistAnswer(
-    questionId: string,
-    patch: {
-      selectedKeys?: string[]
-      answerText?: string | null
-      isMarkedForReview?: boolean
-    },
+    question: PlayerQuestion,
+    patch: Pick<
+      Partial<AnswerState>,
+      "selectedKeys" | "answerText" | "isMarkedForReview"
+    >,
     now: number
   ) {
-    spendTime(questionId, now)
-    const prev = answers[questionId] ?? {
-      selectedKeys: [],
-      answerText: null,
-      isMarkedForReview: false,
-      visited: true,
-    }
-    const merged: AnswerState = {
-      selectedKeys: patch.selectedKeys ?? prev.selectedKeys,
-      answerText:
-        patch.answerText !== undefined ? patch.answerText : prev.answerText,
-      isMarkedForReview:
-        patch.isMarkedForReview !== undefined
-          ? patch.isMarkedForReview
-          : prev.isMarkedForReview,
-      visited: true,
-    }
-    setAnswers((currentAnswers) => ({
-      ...currentAnswers,
-      [questionId]: merged,
-    }))
-    void runSave(questionId, merged)
+    if (
+      hasReachedDeadline.current ||
+      submitStarted.current ||
+      submitOperation.current
+    )
+      return
+    spendTime(question.id, now)
+    const answer = updateLocalAnswer(question, patch)
+    const changed = queue.enqueue({
+      questionId: question.id,
+      selectedOptionKeys: answer.selectedKeys,
+      answerText: answer.answerText,
+      timeSpentSeconds: Math.min(
+        86_400,
+        Math.floor((questionTimeSpent.current[question.id] ?? 0) / 1000)
+      ),
+    })
+    if (!changed) return
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    const firstEdit = pendingSince.current ?? now
+    pendingSince.current = firstEdit
+    saveTimer.current = window.setTimeout(
+      () => {
+        if (navigator.onLine) void flushPending()
+      },
+      Math.min(SAVE_DELAY_MS, Math.max(0, firstEdit + SAVE_MAX_WAIT_MS - now))
+    )
   }
 
   function toggleOption(key: string, now: number) {
     const question = currentQuestion
     if (!question) return
-    const currentKeys = answers[question.id]?.selectedKeys ?? []
+    const currentKeys = drafts.get(question.id)?.selectedKeys ?? []
     let nextKeys: string[]
     if (question.kind === "SINGLE_CHOICE" || question.kind === "TRUE_FALSE") {
       nextKeys = currentKeys.includes(key) ? [] : [key]
@@ -462,41 +680,32 @@ export function AttemptPlayer({
         ? currentKeys.filter((candidate) => candidate !== key)
         : [...currentKeys, key]
     }
-    persistAnswer(question.id, { selectedKeys: nextKeys }, now)
+    persistAnswer(question, { selectedKeys: nextKeys }, now)
   }
 
   function handleAnswerTextChange(text: string, now: number) {
     const question = currentQuestion
     if (!question) return
-    persistAnswer(question.id, { answerText: text }, now)
+    persistAnswer(question, { answerText: text }, now)
   }
 
-  function goToQuestion(index: number, now: number) {
-    if (index < 0 || index >= attempt.questions.length) return
-    if (currentQuestion) {
-      spendTime(currentQuestion.id, now)
-    }
-    const targetQ = attempt.questions[index]
-    if (targetQ) {
-      setAnswers((prev) => ({
-        ...prev,
-        [targetQ.id]: {
-          ...(prev[targetQ.id] ?? {
-            selectedKeys: [],
-            answerText: null,
-            isMarkedForReview: false,
-          }),
-          visited: true,
-        },
-      }))
-      questionStartedAt.current[targetQ.id] = now
-      const matchingSec = findQuestionSection(targetQ.section, sections)
-      if (matchingSec && activeSection !== matchingSec.key) {
-        setActiveSection(matchingSec.key)
-      }
-    }
-    setCurrent(index)
-  }
+  const goToQuestion = useCallback(
+    (index: number, now: number) => {
+      const target = attempt.questions[index]
+      if (!target || index === currentRef.current) return
+      const previous = attempt.questions[currentRef.current]
+      if (previous) spendTime(previous.id, now)
+      const targetAnswer = drafts.get(target.id)
+      if (targetAnswer?.visited) setDisplayedAnswer(targetAnswer)
+      else updateLocalAnswer(target, {})
+      questionStartedAt.current[target.id] = now
+      const section = questionSections.get(target.id)
+      if (section) setActiveSection(section.key)
+      currentRef.current = index
+      setCurrent(index)
+    },
+    [attempt.questions, drafts, questionSections, spendTime, updateLocalAnswer]
+  )
 
   function handleSelectSection(secKey: string, now: number) {
     setActiveSection(secKey)
@@ -519,8 +728,9 @@ export function AttemptPlayer({
 
   function handleSaveAndNext(now: number) {
     if (!currentQuestion) return
-    spendTime(currentQuestion.id, now)
-    persistAnswer(currentQuestion.id, { isMarkedForReview: false }, now)
+    if (drafts.get(currentQuestion.id)?.isMarkedForReview)
+      updateLocalAnswer(currentQuestion, { isMarkedForReview: false })
+    if (navigator.onLine) void flushPending()
     if (current < attempt.questions.length - 1) {
       goToQuestion(current + 1, now)
     } else {
@@ -532,8 +742,8 @@ export function AttemptPlayer({
 
   function handleMarkForReviewAndNext(now: number) {
     if (!currentQuestion) return
-    spendTime(currentQuestion.id, now)
-    persistAnswer(currentQuestion.id, { isMarkedForReview: true }, now)
+    if (!drafts.get(currentQuestion.id)?.isMarkedForReview)
+      updateLocalAnswer(currentQuestion, { isMarkedForReview: true })
     if (current < attempt.questions.length - 1) {
       goToQuestion(current + 1, now)
     } else {
@@ -543,9 +753,8 @@ export function AttemptPlayer({
 
   function handleClearResponse(now: number) {
     if (!currentQuestion) return
-    spendTime(currentQuestion.id, now)
     persistAnswer(
-      currentQuestion.id,
+      currentQuestion,
       {
         selectedKeys: [],
         answerText: "",
@@ -563,39 +772,131 @@ export function AttemptPlayer({
   }
 
   const startSubmit = useCallback(async () => {
+    setSubmissionIssue(null)
+    let submitted = false
     try {
-      const result = await submitAttemptAction({
-        workspaceSlug,
-        attemptId: attempt.attemptId,
-        idempotencyKey: createIdempotencyKey(),
-      })
+      if (!submitOperation.current) {
+        const allAnswersSaved =
+          hasReachedDeadline.current || (await flushPending())
+        if (!allAnswersSaved && !hasReachedDeadline.current) {
+          const failure = queue.getSnapshot().failure
+          setSubmissionIssue(
+            failure?.error ??
+              "Some answers could not be confirmed. Retry saving before submitting."
+          )
+          return
+        }
+
+        const unsaved = hasReachedDeadline.current ? await queue.stop() : 0
+        if (unsaved > 0) {
+          toast.warning(
+            `${unsaved} answer ${unsaved === 1 ? "change" : "changes"} awaiting confirmation`,
+            {
+              description:
+                "Only answers accepted before the deadline will be graded.",
+            }
+          )
+        }
+        submitOperation.current = {
+          idempotencyKey: createIdempotencyKey(),
+          expectedAnswerRevision: unsaved > 0 ? undefined : queue.getRevision(),
+        }
+        setConfirmingSubmission(true)
+      }
+
+      const submit = (operation: NonNullable<typeof submitOperation.current>) =>
+        submitAttemptAction({
+          workspaceSlug,
+          attemptId: attempt.attemptId,
+          ...operation,
+        })
+      let result = await submit(submitOperation.current)
+      if (
+        "error" in result &&
+        result.code === "REVISION_CONFLICT" &&
+        hasReachedDeadline.current &&
+        submitOperation.current.expectedAnswerRevision !== undefined
+      ) {
+        toast.warning("Saved answers changed in another session", {
+          description:
+            "Only answers accepted by the exam server before the deadline will be graded.",
+        })
+        submitOperation.current = { idempotencyKey: createIdempotencyKey() }
+        result = await submit(submitOperation.current)
+      }
+      if ("error" in result) {
+        if (
+          result.code === "REVISION_CONFLICT" ||
+          result.code === "ATTEMPT_CLOSED" ||
+          result.code === "NOT_AVAILABLE"
+        ) {
+          setNeedsReload(true)
+        } else if (result.code === "INVALID_INPUT") {
+          // A skewed display clock can reach zero before the server does.
+          submitOperation.current = null
+          setConfirmingSubmission(false)
+        }
+        setSubmissionIssue(result.error)
+        return
+      }
+
+      submitted = true
+      if (queue.getSnapshot().pendingCount === 0) await queue.clearDraft()
       router.push(
         withSubjectReturn(
           workspaceRoutes.mockTests.analysis(workspaceSlug, result.attemptId),
           returnTo
         )
       )
-    } catch (error) {
-      submitStarted.current = false
-      setSubmitting(false)
-      const message =
-        error instanceof Error ? error.message : "Failed to submit attempt."
-      toast.error("Submit failed", { description: message })
+    } catch {
+      setSubmissionIssue(
+        "The submission could not be confirmed. Retry to receive the result of the same request."
+      )
+    } finally {
+      if (!submitted) {
+        submitStarted.current = false
+        setSubmitting(false)
+      }
     }
-  }, [attempt.attemptId, router, workspaceSlug, returnTo])
+  }, [attempt.attemptId, flushPending, queue, router, workspaceSlug, returnTo])
+
+  const beginSubmit = useCallback(() => {
+    if (submitStarted.current) return
+    submitStarted.current = true
+    setSubmitting(true)
+    setShowSubmitModal(true)
+    void startSubmit()
+  }, [startSubmit])
+
+  const handleTimeUp = useCallback(() => {
+    if (hasReachedDeadline.current) return
+    hasReachedDeadline.current = true
+    setDeadlineReached(true)
+    cancelScheduledSave()
+    void queue.stop()
+    beginSubmit()
+  }, [beginSubmit, cancelScheduledSave, queue])
+
+  useEffect(
+    () =>
+      queue.subscribe(() => {
+        if (queue.getSnapshot().failure?.code === "ATTEMPT_EXPIRED")
+          handleTimeUp()
+      }),
+    [handleTimeUp, queue]
+  )
+
+  useEffect(() => {
+    function retryDeadlineSubmission() {
+      if (hasReachedDeadline.current) beginSubmit()
+    }
+    window.addEventListener("online", retryDeadlineSubmission)
+    return () => window.removeEventListener("online", retryDeadlineSubmission)
+  }, [beginSubmit])
 
   function handleSubmit(now: number) {
     if (currentQuestion) spendTime(currentQuestion.id, now)
     setShowSubmitModal(true)
-  }
-
-  function handleConfirmSubmit() {
-    if (submitStarted.current || submitting) return
-    submitStarted.current = true
-    flushSync(() => {
-      setSubmitting(true)
-    })
-    void startSubmit()
   }
 
   async function handleConfirmAbandon() {
@@ -607,6 +908,7 @@ export function AttemptPlayer({
         attemptId: attempt.attemptId,
         idempotencyKey: createIdempotencyKey(),
       })
+      await queue.clearDraft()
       toast.info("Attempt abandoned.")
       router.push(
         returnTo ??
@@ -625,6 +927,8 @@ export function AttemptPlayer({
     function handleKeyDown(e: KeyboardEvent) {
       if (
         !displayAllowed ||
+        deadlineReached ||
+        submitting ||
         showSubmitModal ||
         abandonOpen ||
         isCalculatorOpen ||
@@ -697,13 +1001,6 @@ export function AttemptPlayer({
     )
   }
 
-  const answer = answers[currentQuestion.id] ?? {
-    selectedKeys: [],
-    answerText: null,
-    isMarkedForReview: false,
-    visited: true,
-  }
-
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-white font-sans text-xs text-slate-900 select-none">
       {/* ── TIER 1: INSTITUTION / ASSESSMENT BRANDING (h-8, white, center-aligned) ───────── */}
@@ -730,16 +1027,10 @@ export function AttemptPlayer({
           <span className="truncate text-xs font-bold text-[#fef08a]">
             {attempt.assessmentTitle}
           </span>
-          {saveStatus === "saving" ? (
-            <span className="inline-flex items-center gap-1 text-[10px] font-normal text-slate-300">
-              <Loader2Icon className="size-2.5 animate-spin text-blue-400" />{" "}
-              Saving...
-            </span>
-          ) : saveStatus === "saved" ? (
-            <span className="inline-flex items-center gap-1 text-[10px] font-normal text-emerald-400">
-              <CheckCircle2Icon className="size-2.5" /> Saved
-            </span>
-          ) : null}
+          <AttemptAnswerSaveStatus
+            queue={queue}
+            localBackupAvailable={draftSession.kind === "ready"}
+          />
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -871,16 +1162,9 @@ export function AttemptPlayer({
           <span>Time Left :</span>
           {mounted ? (
             <ExamCountdown
-              durationMinutes={attempt.durationMinutes}
-              startedAt={attempt.startedAt}
-              onTimeUp={() => {
-                if (!submitStarted.current) {
-                  submitStarted.current = true
-                  setSubmitting(true)
-                  toast.info("Time is up. Submitting your attempt…")
-                  void startSubmit()
-                }
-              }}
+              deadlineAt={attempt.deadlineAt}
+              serverNow={attempt.serverNow}
+              onTimeUp={handleTimeUp}
             />
           ) : (
             <span>--:--</span>
@@ -1320,62 +1604,24 @@ export function AttemptPlayer({
           {/* 4. Question Palette Grid with TCS iON Shaped Chips */}
           <div className="cbt-scrollbar-light flex-1 space-y-2 overflow-y-auto bg-white p-3">
             <div className="grid grid-cols-5 gap-2 pt-1">
-              {displayedPaletteQuestions.map((q) => {
-                const actualIdx = attempt.questions.findIndex(
-                  (item) => item.id === q.id
-                )
-                const isCur = actualIdx === current
-                const st = answers[q.id]
-                const hasAns =
-                  st &&
-                  (q.kind === "SHORT_ANSWER" || q.kind === "NUMERIC"
-                    ? Boolean(st.answerText && st.answerText.trim() !== "")
-                    : st.selectedKeys.length > 0)
-                const isMrk = st?.isMarkedForReview ?? false
-                const isVis = st?.visited ?? false
-
-                let shapeClass = "bg-[#94a3b8] text-white rounded-sm"
-                let isAnsAndMarked = false
-
-                if (hasAns && isMrk) {
-                  shapeClass = "bg-[#7c3aed] text-white rounded-full"
-                  isAnsAndMarked = true
-                } else if (isMrk) {
-                  shapeClass = "bg-[#7c3aed] text-white rounded-full"
-                } else if (hasAns) {
-                  shapeClass =
-                    "bg-[#16a34a] text-white [clip-path:polygon(0%_0%,100%_0%,100%_75%,50%_100%,0%_75%)]"
-                } else if (isVis) {
-                  shapeClass =
-                    "bg-[#dc2626] text-white [clip-path:polygon(0%_0%,100%_0%,100%_75%,50%_100%,0%_75%)]"
-                }
-
-                const belongsToActiveSec = activeSectionDef
-                  ? matchesSection(q.section, activeSectionDef)
-                  : true
-
+              {displayedPaletteQuestions.map((question) => {
+                const index = questionIndex.get(question.id)!
+                const section = questionSections.get(question.id)
                 return (
-                  <button
-                    key={q.id}
-                    type="button"
-                    onClick={() => goToQuestion(actualIdx, Date.now())}
-                    title={`Question ${actualIdx + 1}${q.section ? ` (${findQuestionSection(q.section, sections)?.title ?? q.section})` : ""}`}
-                    className={cn(
-                      "relative flex size-9 cursor-pointer items-center justify-center font-mono text-xs font-bold shadow-none transition-all select-none",
-                      shapeClass,
-                      isCur &&
-                        "z-10 scale-110 font-black ring-2 ring-blue-600 ring-offset-2 ring-offset-white",
+                  <QuestionPaletteButton
+                    key={question.id}
+                    index={index}
+                    sectionTitle={section?.title ?? question.section}
+                    status={statuses[question.id]}
+                    current={index === current}
+                    dimmed={
                       (paletteFilter === "all" || activeSection === "ALL") &&
-                        sections.length > 1 &&
-                        !belongsToActiveSec &&
-                        "opacity-60 hover:opacity-100"
-                    )}
-                  >
-                    {actualIdx + 1}
-                    {isAnsAndMarked ? (
-                      <span className="absolute right-0 bottom-0 size-2 rounded-full border border-white bg-emerald-500" />
-                    ) : null}
-                  </button>
+                      sections.length > 1 &&
+                      !!activeSectionDef &&
+                      !matchesSection(question.section, activeSectionDef)
+                    }
+                    navigate={goToQuestion}
+                  />
                 )
               })}
             </div>
@@ -1419,7 +1665,8 @@ export function AttemptPlayer({
           <Dialog
             open={showSubmitModal}
             onOpenChange={(open) => {
-              if (!submitting) setShowSubmitModal(open)
+              if (!submitting && !confirmingSubmission && !deadlineReached)
+                setShowSubmitModal(open)
             }}
           >
             <DialogContent className="max-w-md space-y-4 rounded-none border border-slate-300 bg-white p-6 font-sans text-slate-900 shadow-xl">
@@ -1429,8 +1676,9 @@ export function AttemptPlayer({
                   Submission
                 </DialogTitle>
                 <DialogDescription className="text-xs text-slate-600">
-                  Are you sure you want to submit your test? Once submitted,
-                  your answers will be evaluated immediately.
+                  {deadlineReached
+                    ? "Time is up. The server will grade answers accepted before the deadline."
+                    : "Submit your saved answers for grading? You can leave once the server confirms receipt."}
                 </DialogDescription>
               </DialogHeader>
 
@@ -1483,12 +1731,31 @@ export function AttemptPlayer({
                 </div>
               </div>
 
+              {submissionIssue ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {submissionIssue}
+                </p>
+              ) : null}
+
               <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-2">
+                {submissionIssue &&
+                (needsReload || confirmingSubmission || deadlineReached) ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => window.location.reload()}
+                  >
+                    Reload saved attempt
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={submitting}
+                  disabled={
+                    submitting || confirmingSubmission || deadlineReached
+                  }
                   onClick={() => !submitting && setShowSubmitModal(false)}
                   className="rounded-none border border-slate-300 bg-white text-xs font-semibold text-slate-700 shadow-none hover:bg-slate-100 hover:text-slate-900"
                 >
@@ -1497,14 +1764,18 @@ export function AttemptPlayer({
                 <Button
                   type="button"
                   size="sm"
-                  onClick={handleConfirmSubmit}
-                  disabled={submitting}
+                  onClick={beginSubmit}
+                  disabled={submitting || needsReload}
                   className="flex items-center gap-1.5 rounded-none border border-blue-600 bg-blue-600 text-xs font-bold text-white shadow-none hover:bg-blue-700"
                 >
                   {submitting ? (
                     <Loader2Icon className="size-3.5 animate-spin" />
                   ) : null}
-                  {submitting ? "Submitting Exam..." : "Submit Test"}
+                  {submitting
+                    ? "Submitting Exam..."
+                    : confirmingSubmission
+                      ? "Retry submission"
+                      : "Submit Test"}
                 </Button>
               </div>
             </DialogContent>
@@ -1526,11 +1797,10 @@ export function AttemptPlayer({
                 </div>
                 <div className="space-y-1.5">
                   <h3 className="text-lg font-bold tracking-tight text-white">
-                    Grading Exam Paper
+                    Submitting assessment
                   </h3>
                   <p className="text-xs leading-relaxed text-slate-300">
-                    Evaluating your answers against the official answer key and
-                    calculating performance metrics...
+                    Confirming your saved answers with the exam server…
                   </p>
                 </div>
                 <div className="flex items-center gap-2 font-mono text-[11px] text-slate-400">

@@ -59,7 +59,12 @@ function setup(
     assessment,
     block,
     attempt,
-    tx: { assessment, block, attempt } as unknown as Prisma.TransactionClient,
+    tx: {
+      assessment,
+      block,
+      attempt,
+      $queryRaw: async () => [],
+    } as unknown as Prisma.TransactionClient,
   }
 }
 

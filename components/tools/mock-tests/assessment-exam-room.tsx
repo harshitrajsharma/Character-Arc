@@ -3,9 +3,13 @@
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { MonitorIcon } from "lucide-react"
-import { buttonVariants } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AttemptPlayer } from "./attempt-player"
+import {
+  openAttemptDraft,
+  type AttemptDraftSession,
+} from "./attempt-draft-storage"
 import { useAssessmentDisplay } from "./attempt-display-notice"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { cn } from "@/lib/utils"
@@ -33,6 +37,20 @@ export function AssessmentExamRoom({
   // deadline timer must survive. Initially unsupported screens never mount it.
   const [entered, setEntered] = useState(false)
   if (supported === true && !entered) setEntered(true)
+  const [draftSession, setDraftSession] = useState<AttemptDraftSession | null>(
+    null
+  )
+  useEffect(() => {
+    if (!entered) return
+    const controller = new AbortController()
+    void openAttemptDraft(attempt.attemptId, controller.signal).then(
+      (session) => {
+        if (!controller.signal.aborted) setDraftSession(session)
+      }
+    )
+    return () => controller.abort()
+  }, [entered, attempt.attemptId])
+
   return (
     <>
       {entered ? (
@@ -46,12 +64,33 @@ export function AssessmentExamRoom({
           data-cbt-theme="light"
           data-theme="light"
         >
-          <AttemptPlayer
-            workspaceSlug={workspaceSlug}
-            attempt={attempt}
-            displayAllowed={supported === true}
-            returnTo={returnTo}
-          />
+          {draftSession === null ? (
+            <p role="status" className="m-auto p-6 text-sm">
+              Restoring saved answers…
+            </p>
+          ) : draftSession.kind === "busy" ? (
+            <main className="m-auto flex max-w-sm flex-col items-start gap-4 p-6">
+              <h1 className="text-xl font-semibold">
+                This attempt is open in another tab
+              </h1>
+              <p className="text-sm">
+                Continue there to keep your answers together. To switch here,
+                close the other tab and reload the attempt. The exam timer keeps
+                running.
+              </p>
+              <Button onClick={() => window.location.reload()}>
+                Reload attempt
+              </Button>
+            </main>
+          ) : (
+            <AttemptPlayer
+              workspaceSlug={workspaceSlug}
+              attempt={attempt}
+              draftSession={draftSession}
+              displayAllowed={supported === true}
+              returnTo={returnTo}
+            />
+          )}
         </div>
       ) : null}
       {supported !== true ? (

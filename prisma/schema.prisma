@@ -147,6 +147,22 @@ enum AttemptStatus {
   @@map("attempt_status")
 }
 
+enum AssessmentJobStatus {
+  PENDING
+  RUNNING
+  COMPLETE
+  FAILED
+
+  @@map("assessment_job_status")
+}
+
+enum AssessmentJobPhase {
+  GRADE
+  EVIDENCE
+
+  @@map("assessment_job_phase")
+}
+
 enum EvidenceSourceType {
   ASSESSMENT_ATTEMPT @map("assessment_attempt")
   STUDY_ACTIVITY     @map("study_activity")
@@ -216,7 +232,7 @@ model Profile {
   skills            UserSkill[]
   toolInstallations ToolInstallation[] @relation("ToolInstaller")
   toolRuns          ToolRun[]          @relation("ToolRunActor")
-  createdMcpTokens McpToken[]        @relation("McpTokenCreator")
+  createdMcpTokens  McpToken[]         @relation("McpTokenCreator")
   scheduledTests    ScheduledTest[]
   testRecords       TestRecord[]
 
@@ -757,19 +773,43 @@ model Attempt {
   timeSpentSeconds Int?          @map("time_spent_seconds")
   metadata         Json          @default("{}")
   startedAt        DateTime      @default(now()) @map("started_at") @db.Timestamptz(3)
+  deadlineAt       DateTime?     @map("deadline_at") @db.Timestamptz(3)
   submittedAt      DateTime?     @map("submitted_at") @db.Timestamptz(3)
   evaluatedAt      DateTime?     @map("evaluated_at") @db.Timestamptz(3)
 
-  workspace        Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  assessment       Assessment         @relation(fields: [assessmentId], references: [blockId], onDelete: Restrict)
-  user             Profile            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace        Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  assessment       Assessment            @relation(fields: [assessmentId], references: [blockId], onDelete: Restrict)
+  user             Profile               @relation(fields: [userId], references: [id], onDelete: Cascade)
   responses        AttemptResponse[]
   progressEvidence ProgressEvidence[]
+  gradingJob       AssessmentGradingJob?
 
   @@index([workspaceId, userId, status, startedAt])
   @@index([assessmentId, submittedAt])
   @@index([assessmentId, status])
+  @@index([status, deadlineAt, id])
   @@map("attempts")
+}
+
+model AssessmentGradingJob {
+  attemptId       String              @id @map("attempt_id") @db.Uuid
+  autoSubmitted   Boolean             @default(false) @map("auto_submitted")
+  submissionRunId String?             @map("submission_run_id") @db.Uuid
+  evidencePayload Json?               @map("evidence_payload")
+  phase           AssessmentJobPhase  @default(GRADE)
+  status          AssessmentJobStatus @default(PENDING)
+  failures        Int                 @default(0)
+  availableAt     DateTime            @default(now()) @map("available_at") @db.Timestamptz(3)
+  leaseUntil      DateTime?           @map("lease_until") @db.Timestamptz(3)
+  claimToken      String?             @map("claim_token") @db.Uuid
+  lastError       String?             @map("last_error")
+  completedAt     DateTime?           @map("completed_at") @db.Timestamptz(3)
+
+  attempt Attempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt, attemptId])
+  @@index([status, leaseUntil])
+  @@map("assessment_grading_jobs")
 }
 
 model AttemptResponse {
@@ -1127,7 +1167,6 @@ model TestRecordChapter {
   @@map("test_record_chapters")
 }
 
-
 model McpToken {
   id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   workspaceId String    @map("workspace_id") @db.Uuid
@@ -1146,5 +1185,3 @@ model McpToken {
   @@index([createdById])
   @@map("mcp_tokens")
 }
-
-

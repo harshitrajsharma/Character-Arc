@@ -3,6 +3,7 @@ import type { Prisma } from "@/generated/prisma/client"
 import type { ToolExecutionPrincipal } from "@/lib/tools/contracts"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { REVISION_CONFLICT_MESSAGE } from "./revision-conflict"
+import { lockAssessmentPaper } from "./paper-lock"
 
 export type QuestionDestination = {
   assessmentId: string
@@ -23,6 +24,7 @@ export async function reserveQuestionDestination(
       "Workspace write access is required.",
       "FORBIDDEN"
     )
+  await lockAssessmentPaper(tx, input.workspaceId, input.assessmentId, true)
   const block = await tx.block.findFirst({
     where: {
       id: input.assessmentId,
