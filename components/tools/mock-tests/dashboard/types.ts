@@ -120,7 +120,8 @@ export interface EmptyStateCardProps {
 }
 
 export interface MockTestsDashboardProps {
-  attemptHistory: AttemptHistoryPage
+  activeTab: DashboardTab
+  attemptHistory: AttemptHistoryPage | null
   workspaceSlug: string
   assessments: MockTestListItem[]
   communityAssessments?: CommunityMockTestItem[]

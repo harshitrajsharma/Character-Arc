@@ -241,28 +241,39 @@ export const getExamDashboardData = cache(
   const subjectIds = subjectsRels.map((r) => r.toBlockId)
   if (subjectIds.length === 0) return []
 
-  const subjectsData = await prisma.block.findMany({
-    where: {
-      id: { in: subjectIds },
-      workspaceId,
-      status: "ACTIVE",
-      archivedAt: null,
-      blockType: { key: "exam-prep.subject" },
-      originToolInstallationId: installationId,
-    },
-    select: {
-      id: true,
-      title: true,
-      properties: true,
-      status: true,
-      archivedAt: true,
-      originToolInstallationId: true,
-      workspaceId: true,
-      createdAt: true,
-      updatedAt: true,
-      subjectDetails: { select: { foundationLevel: true } },
-    },
-  })
+  const [subjectsData, chaptersRels] = await Promise.all([
+    prisma.block.findMany({
+      where: {
+        id: { in: subjectIds },
+        workspaceId,
+        status: "ACTIVE",
+        archivedAt: null,
+        blockType: { key: "exam-prep.subject" },
+        originToolInstallationId: installationId,
+      },
+      select: {
+        id: true,
+        title: true,
+        properties: true,
+        status: true,
+        archivedAt: true,
+        originToolInstallationId: true,
+        workspaceId: true,
+        createdAt: true,
+        updatedAt: true,
+        subjectDetails: { select: { foundationLevel: true } },
+      },
+    }),
+    prisma.blockRelation.findMany({
+      where: {
+        workspaceId,
+        fromBlockId: { in: subjectIds },
+        relationTypeId: relTypeIds.subjectHasChapter,
+      },
+      select: { fromBlockId: true, toBlockId: true, position: true },
+      orderBy: [{ fromBlockId: "asc" }, { position: "asc" }],
+    }),
+  ])
 
   // Prisma does not preserve the order of an `in` filter. Rebuild the array
   // from the already-positioned exam-subject relations so a saved reorder is
@@ -279,19 +290,10 @@ export const getExamDashboardData = cache(
     return subject ? [subject] : []
   })
 
-  const chaptersRels = await prisma.blockRelation.findMany({
-    where: {
-      workspaceId,
-      fromBlockId: { in: subjectIds },
-      relationTypeId: relTypeIds.subjectHasChapter,
-    },
-    select: { fromBlockId: true, toBlockId: true, position: true },
-    orderBy: [{ fromBlockId: "asc" }, { position: "asc" }],
-  })
   const chapterIds = chaptersRels.map((r) => r.toBlockId)
-  const chapters =
+  const [chapters, topicsRels] = await Promise.all([
     chapterIds.length > 0
-      ? await prisma.block.findMany({
+      ? prisma.block.findMany({
           where: {
             id: { in: chapterIds },
             workspaceId,
@@ -309,17 +311,19 @@ export const getExamDashboardData = cache(
             chapterDetails: { select: { isImportant: true } },
           },
         })
-      : []
-
-  const topicsRels = await prisma.blockRelation.findMany({
-    where: {
-      workspaceId,
-      fromBlockId: { in: chapterIds },
-      relationTypeId: relTypeIds.chapterHasTopic,
-    },
-    select: { fromBlockId: true, toBlockId: true, position: true },
-    orderBy: [{ fromBlockId: "asc" }, { position: "asc" }],
-  })
+      : [],
+    chapterIds.length > 0
+      ? prisma.blockRelation.findMany({
+          where: {
+            workspaceId,
+            fromBlockId: { in: chapterIds },
+            relationTypeId: relTypeIds.chapterHasTopic,
+          },
+          select: { fromBlockId: true, toBlockId: true, position: true },
+          orderBy: [{ fromBlockId: "asc" }, { position: "asc" }],
+        })
+      : [],
+  ])
   const topicIds = topicsRels.map((r) => r.toBlockId)
   const topics =
     topicIds.length > 0
@@ -380,18 +384,20 @@ export const getExamDashboardData = cache(
     }),
   ])
 
+  const chapterById = new Map(chapters.map((chapter) => [chapter.id, chapter]))
   const chaptersBySubject = new Map<string, typeof chapters>()
   for (const rel of chaptersRels) {
     const arr = chaptersBySubject.get(rel.fromBlockId) || []
-    const chapter = chapters.find((c) => c.id === rel.toBlockId)
+    const chapter = chapterById.get(rel.toBlockId)
     if (chapter) arr.push(chapter)
     chaptersBySubject.set(rel.fromBlockId, arr)
   }
 
+  const topicById = new Map(topics.map((topic) => [topic.id, topic]))
   const topicsByChapter = new Map<string, typeof topics>()
   for (const rel of topicsRels) {
     const arr = topicsByChapter.get(rel.fromBlockId) || []
-    const topic = topics.find((t) => t.id === rel.toBlockId)
+    const topic = topicById.get(rel.toBlockId)
     if (topic) arr.push(topic)
     topicsByChapter.set(rel.fromBlockId, arr)
   }

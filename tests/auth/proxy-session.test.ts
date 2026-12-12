@@ -120,6 +120,7 @@ describe("Next browser session proxy", () => {
     })
     const result = await refreshSupabaseSession(request)
     expect(result.status).toBe(200)
+    expect(result.headers.get("cache-control")).toBe("private, no-store")
     expect(getClaims).not.toHaveBeenCalled()
   })
   test("valid unexpired JWT cookie bypasses remote getClaims call", async () => {

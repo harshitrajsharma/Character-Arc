@@ -19,22 +19,31 @@ export default async function MockTestsPage({
   searchParams,
 }: {
   params: Promise<{ workspaceSlug: string }>
-  searchParams: Promise<{ tab?: string; attemptPage?: string }>
+  searchParams: Promise<{ tab?: string | string[]; attemptPage?: string | string[] }>
 }) {
   const { workspaceSlug } = await params
   const { tab, attemptPage } = await searchParams
-  const workspace = await getWorkspaceIdentity(workspaceSlug)
-  const installation = await requireActiveToolInstallation(
-    workspaceSlug,
-    "core.mock-tests"
-  )
+  const requestedTab = Array.isArray(tab) ? tab[0] : tab
+  const activeTab =
+    requestedTab === "community" || requestedTab === "attempts"
+      ? requestedTab
+      : "workspace"
+  const [workspace, installation] = await Promise.all([
+    getWorkspaceIdentity(workspaceSlug),
+    requireActiveToolInstallation(workspaceSlug, "core.mock-tests"),
+  ])
 
   const [overview, attemptHistory] = await Promise.all([
-    getMockTestsOverview(workspace.id, workspaceSlug, installation.id),
-    getAttemptHistoryAction({
-      workspaceSlug,
-      page: tab === "attempts" ? attemptPage : 1,
+    getMockTestsOverview(workspace.id, workspaceSlug, installation.id, {
+      includeWorkspacePapers: activeTab === "workspace",
+      includeCommunity: activeTab === "community",
     }),
+    activeTab === "attempts"
+      ? getAttemptHistoryAction({
+          workspaceSlug,
+          page: Array.isArray(attemptPage) ? attemptPage[0] : attemptPage,
+        })
+      : null,
   ])
 
   const canWrite = workspace.role !== "VIEWER"
@@ -65,6 +74,7 @@ export default async function MockTestsPage({
 
       <MockTestsDashboard
         workspaceSlug={workspaceSlug}
+        activeTab={activeTab}
         assessments={overview.assessments}
         communityAssessments={overview.communityAssessments}
         recentAttempts={overview.recentAttempts}

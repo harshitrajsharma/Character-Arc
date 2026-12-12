@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState, useTransition } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 
 import { cloneAssessmentAction } from "@/lib/tools/mock-tests/actions/assessment-actions"
@@ -31,6 +31,7 @@ export function MockTestsDashboard({
   assessments,
   communityAssessments = [],
   recentAttempts,
+  activeTab,
   attemptHistory,
   canWrite,
 }: MockTestsDashboardProps) {
@@ -38,10 +39,6 @@ export function MockTestsDashboard({
   const [isPending, startTransition] = useTransition()
 
   // Primary Tab & View Mode
-  const searchParams = useSearchParams()
-  const tabParam = searchParams.get("tab")
-  const activeTab: DashboardTab =
-    tabParam === "community" || tabParam === "attempts" ? tabParam : "workspace"
   const [tabPending, startTabTransition] = useTransition()
   const [requestedTab, setRequestedTab] = useState<DashboardTab>(activeTab)
   const displayedTab = tabPending ? requestedTab : activeTab
@@ -336,13 +333,13 @@ export function MockTestsDashboard({
         <TabsContent value="attempts">
           {tabPending ? (
             <AssessmentContentSkeleton tab="attempts" />
-          ) : (
+          ) : attemptHistory ? (
             <RecentAttemptsTable
               canWrite={canWrite}
               workspaceSlug={workspaceSlug}
               history={attemptHistory}
             />
-          )}
+          ) : null}
         </TabsContent>
       </Tabs>
     </div>
