@@ -47,7 +47,6 @@ import {
   getLearningDestinations,
   getNavbarDestinations,
   resolveNavigationWorkspace,
-  type NavbarDestinationKey,
 } from "./navbar-data"
 import { cn } from "@/lib/utils"
 
@@ -68,13 +67,12 @@ type SearchResult = {
 }
 
 type NavbarSearchProps = {
-  onSelect: (destination: NavbarDestinationKey) => void
   memberships?: AppShellData
 }
 
 const LISTBOX_ID = "navbar-search-results"
 
-export function NavbarSearch({ onSelect, memberships }: NavbarSearchProps) {
+export function NavbarSearch({ memberships }: NavbarSearchProps) {
   const router = useRouter()
   const pathname = usePathname()
   const { theme, setTheme } = useTheme()
@@ -116,6 +114,7 @@ export function NavbarSearch({ onSelect, memberships }: NavbarSearchProps) {
   }, [open, setSearchOpen])
 
   const allDestinations = useMemo<SearchResult[]>(() => {
+    if (!open) return []
     const items: SearchResult[] = []
 
     // 1. Navigation items
@@ -261,6 +260,7 @@ export function NavbarSearch({ onSelect, memberships }: NavbarSearchProps) {
 
     return items
   }, [
+    open,
     memberships,
     primarySlug,
     primaryWorkspace,
@@ -288,14 +288,6 @@ export function NavbarSearch({ onSelect, memberships }: NavbarSearchProps) {
     }
 
     if (item.href) {
-      if (
-        item.key === "workspace" ||
-        item.key === "exam-prep" ||
-        item.key === "assessments" ||
-        item.key === "tools"
-      ) {
-        onSelect(item.key as NavbarDestinationKey)
-      }
       setSearchOpen(false)
       router.push(item.href)
     }

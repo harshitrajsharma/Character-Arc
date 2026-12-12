@@ -4,16 +4,15 @@ import Link from "next/link"
 
 import { cn } from "@/lib/utils"
 import { getNavbarDestinations, type NavbarDestinationKey } from "./navbar-data"
+import { NavigationLinkFeedback } from "./navigation-link-feedback"
 
 type NavbarPrimaryLinksProps = {
   active: NavbarDestinationKey
-  onSelect: (destination: NavbarDestinationKey) => void
   workspaceSlug?: string
 }
 
 export function NavbarPrimaryLinks({
   active,
-  onSelect,
   workspaceSlug,
 }: NavbarPrimaryLinksProps) {
   const destinations = getNavbarDestinations(workspaceSlug)
@@ -30,9 +29,8 @@ export function NavbarPrimaryLinks({
             href={item.href}
             aria-current={isActive ? "page" : undefined}
             aria-label={item.label}
-            onClick={() => onSelect(item.key)}
             className={cn(
-              "group relative flex min-h-8 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-all duration-200 outline-none select-none",
+              "group relative flex min-h-8 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-medium transition-colors duration-200 outline-none select-none motion-reduce:transition-none",
               isActive
                 ? "bg-foreground/10 font-semibold text-foreground shadow-xs dark:bg-foreground/15"
                 : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
@@ -46,6 +44,7 @@ export function NavbarPrimaryLinks({
               aria-hidden="true"
             />
             <span>{item.label}</span>
+            <NavigationLinkFeedback />
           </Link>
         )
       })}
