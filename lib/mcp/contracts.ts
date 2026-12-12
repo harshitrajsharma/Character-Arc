@@ -23,6 +23,7 @@ export type McpTool = {
   title?: string
   description: string
   inputSchema: Record<string, unknown>
+  outputSchema?: Record<string, unknown>
   annotations?: {
     readOnlyHint: boolean
     destructiveHint: boolean

@@ -204,6 +204,7 @@ describe("MCP protocol and capability boundary", () => {
       { method: "tools/call" },
       { jsonrpc: "2.0", id: null, method: "ping" },
       { jsonrpc: "2.0", id: true, method: "ping" },
+      { jsonrpc: "2.0", id: 1.5, method: "ping" },
     ]) {
       const result = await processMcpJsonRpcRequest(input, principal, server())
       expect(result?.error?.code).toBe(-32600)
@@ -412,6 +413,33 @@ describe("MCP protocol and capability boundary", () => {
     expect(blocked.isError).toBe(true)
     expect(calls).toHaveLength(3)
   })
+  test("invocation reads just the selected installation and rechecks its grants", async () => {
+    const calls: (string | undefined)[] = []
+    const granted = server()
+    const deps = server({
+      installations: async (workspace, key) => {
+        expect(workspace).toBe(workspaceId)
+        calls.push(key)
+        return (await granted.installations(workspace)).filter(
+          (item) => item.toolKey === key
+        )
+      },
+    })
+    const params = { name: "core_exam_prep__exam_list", arguments: {} }
+    const result = await handleMcpToolCall(params, principal, deps)
+    expect(result.isError).toBe(false)
+    expect(calls).toEqual(["core.exam-prep"])
+    const withoutGrant = await handleMcpToolCall(params, principal, {
+      ...deps,
+      installations: async (workspace, key) =>
+        (await deps.installations(workspace, key)).map((item) => ({
+          ...item,
+          grants: [],
+        })),
+    })
+    expect(withoutGrant.structuredContent?.code).toBe("FORBIDDEN")
+    expect(calls).toEqual(["core.exam-prep", "core.exam-prep"])
+  })
   test("unexpected tool failures are redacted and use tool isError", async () => {
     const result = await handleMcpToolCall(
       { name: "core_mock_tests__assessment_get_weak_topics", arguments: {} },
@@ -436,11 +464,23 @@ describe("MCP protocol and capability boundary", () => {
     const read = tools.find((tool) => tool.name.endsWith("assessment_list"))!
     expect(read.annotations?.readOnlyHint).toBe(true)
     expect(read.inputSchema.required).not.toContain(MCP_IDEMPOTENCY_FIELD)
+    expect(read.outputSchema).toMatchObject({
+      type: "object",
+      properties: {
+        data: {
+          required: ["items", "nextCursor"],
+          properties: { items: { maxItems: 50 } },
+        },
+      },
+    })
     const create = tools.find((tool) =>
       tool.name.endsWith("assessment_create")
     )!
     expect(create.inputSchema.required).toContain(MCP_IDEMPOTENCY_FIELD)
     expect(create.inputSchema.additionalProperties).toBe(false)
+    expect(create.inputSchema.properties).toMatchObject({
+      [MCP_IDEMPOTENCY_FIELD]: { pattern: "^[!-~]+$" },
+    })
     expect(
       manifest.actions.find((action) => action.key === "assessment.list")
         ?.output.writesBlockTypeKeys
@@ -487,11 +527,23 @@ describe("MCP bounded HTTP adapter", () => {
       ["bad", {}, 400],
       ["{}", { "Content-Type": "text/plain" }, 415],
       ["{}", { Accept: "application/json" }, 406],
+      ["{}", { Accept: "application/json; q=0, text/event-stream" }, 406],
+      ["{}", { Accept: "application/json, text/event-stream; q=2" }, 406],
+      ["{}", { Accept: "application/json, text/event-stream-other" }, 406],
       ["x".repeat(MCP_MAX_BODY_BYTES + 1), {}, 413],
     ] as const) {
       const result = await readMcpJsonBody(req(body, extra))
       expect(result.ok).toBe(false)
       if (!result.ok) expect(result.response.status).toBe(status)
     }
+    expect(
+      (
+        await readMcpJsonBody(
+          req("{}", {
+            Accept: "text/event-stream;q=0.001, Application/JSON; q=1",
+          })
+        )
+      ).ok
+    ).toBe(true)
   })
 })

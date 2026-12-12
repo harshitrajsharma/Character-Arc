@@ -1,0 +1,242 @@
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import type { McpTool, McpToolCallResult } from "../lib/mcp/contracts"
+
+const protocolVersion = "2025-11-25"
+const appOrigin = "http://127.0.0.1:3200"
+const authOrigin = "http://127.0.0.1:55421"
+
+function isFixtureDatabase(value?: string) {
+  try {
+    const url = new URL(value ?? "")
+    return (
+      url.protocol === "postgresql:" &&
+      url.host === "127.0.0.1:55432" &&
+      url.pathname === "/character_arc_fixture"
+    )
+  } catch {
+    return false
+  }
+}
+
+async function run() {
+  assert.ok(
+    process.env.E2E_BASE_URL === appOrigin &&
+      process.env.NEXT_PUBLIC_SUPABASE_URL === authOrigin &&
+      isFixtureDatabase(process.env.DATABASE_URL) &&
+      isFixtureDatabase(process.env.DIRECT_URL),
+    "Run this workflow through scripts/cloud-fixture/run.sh. It creates synthetic fixture records."
+  )
+  const { prisma } = await import("../lib/prisma")
+  try {
+    const auth = await fetch(
+      `${authOrigin}/auth/v1/token?grant_type=password`,
+      {
+        method: "POST",
+        headers: {
+          apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: process.env.E2E_USER_EMAIL,
+          password: process.env.E2E_USER_PASSWORD,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      }
+    )
+    assert.equal(auth.status, 200, "Fixture Supabase sign-in failed")
+    const session = await auth.json()
+    assert.ok(typeof session.access_token === "string", "Fixture token missing")
+    const workspace = await prisma.workspace.findUnique({
+      where: { slug: process.env.E2E_WORKSPACE_SLUG },
+      select: { id: true },
+    })
+    assert.ok(workspace, "Open the fixture workspace in the browser once")
+
+    const headers = {
+      Authorization: `Bearer ${session.access_token}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "x-workspace-id": workspace.id,
+      "MCP-Protocol-Version": protocolVersion,
+    }
+    let id = 0
+    const post = (request: object) =>
+      fetch(`${appOrigin}/api/mcp`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ jsonrpc: "2.0", ...request }),
+        signal: AbortSignal.timeout(60_000),
+      })
+    async function rpc<Result>(method: string, params = {}) {
+      const requestId = ++id
+      const response = await post({ id: requestId, method, params })
+      assert.equal(response.status, 200, `MCP ${method} HTTP status`)
+      const body = await response.json()
+      assert.ok(
+        body.id === requestId && body.result && !body.error,
+        `MCP ${method} JSON-RPC reply`
+      )
+      return body.result as Result
+    }
+    const negotiated = await rpc<{ protocolVersion: string }>("initialize", {
+      protocolVersion,
+      capabilities: {},
+      clientInfo: { name: "character-arc-fixture-verifier", version: "1.0.0" },
+    })
+    assert.equal(negotiated.protocolVersion, protocolVersion)
+    const notified = await post({ method: "notifications/initialized" })
+    assert.equal(notified.status, 202)
+    assert.equal(await notified.text(), "")
+
+    const names = new Map<string, McpTool>()
+    let cursor: string | undefined
+    let pages = 0
+    do {
+      const page = await rpc<{ tools: McpTool[]; nextCursor?: string }>(
+        "tools/list",
+        cursor ? { cursor } : {}
+      )
+      assert.ok(Array.isArray(page.tools) && page.tools.length <= 40)
+      for (const tool of page.tools) {
+        assert.ok(!names.has(tool.name), "Duplicate tool discovery entry")
+        names.set(tool.name, tool)
+      }
+      cursor = page.nextCursor
+      assert.ok(++pages < 20, "Tool discovery must terminate")
+    } while (cursor)
+
+    const examList = "core_exam_prep__exam_list"
+    const examCreate = "core_exam_prep__exam_create"
+    const subjectList = "core_exam_prep__subject_list"
+    const subjectCreate = "core_exam_prep__subject_create"
+    const subjectContext = "core_exam_prep__subject_get_context"
+    for (const name of [
+      examList,
+      examCreate,
+      subjectList,
+      subjectCreate,
+      subjectContext,
+    ])
+      assert.ok(names.has(name), `Fixture tool is missing: ${name}`)
+    assert.ok(
+      names.get(examList)?.outputSchema,
+      "Exam inventory schema is missing"
+    )
+    console.log(
+      `PASS authenticated discovery: ${names.size} tools across ${pages} pages`
+    )
+
+    const call = (name: string, args: object) =>
+      rpc<McpToolCallResult>("tools/call", { name, arguments: args })
+    async function success(name: string, args: object) {
+      const result = await call(name, args)
+      const detail =
+        result.structuredContent?.code ?? result.structuredContent?.status
+      const code =
+        typeof detail === "string" && /^[a-z_]+$/i.test(detail)
+          ? detail
+          : "unknown"
+      assert.ok(
+        !result.isError && result.structuredContent?.status === "succeeded",
+        `${name} failed (${code})`
+      )
+      return result.structuredContent
+    }
+    const key = randomUUID()
+    const title = `Mission navigation - Long exam title for breadcrumbs, subject discovery and local route continuity ${key.slice(0, 8)}`
+    const params = { title, _idempotencyKey: key }
+    const concurrent = await Promise.all([
+      call(examCreate, params),
+      call(examCreate, params),
+    ])
+    assert.ok(
+      concurrent.some(
+        (reply) =>
+          !reply.isError && reply.structuredContent?.status === "succeeded"
+      ),
+      "Neither concurrent request succeeded"
+    )
+    const created = await success(examCreate, params)
+    const examId = created.rootBlockId
+    assert.ok(typeof examId === "string")
+    for (const reply of concurrent) {
+      if (reply.isError) {
+        assert.equal(reply.structuredContent?.code, "RUN_IN_PROGRESS")
+      } else {
+        assert.equal(reply.structuredContent?.runId, created.runId)
+        assert.equal(reply.structuredContent?.rootBlockId, examId)
+      }
+    }
+    const changed = await call(examCreate, { ...params, title: `${title} X` })
+    assert.equal(
+      changed.isError,
+      true,
+      "An existing operation key accepted changed arguments"
+    )
+    assert.equal(changed.structuredContent?.code, "INVALID_INPUT")
+    const matchingBlocks = await prisma.block.count({
+      where: { workspaceId: workspace.id, title: { startsWith: title } },
+    })
+    assert.equal(matchingBlocks, 1)
+    console.log(
+      "PASS concurrent exam create replay and changed-argument rejection"
+    )
+
+    function assertListed(output: Record<string, unknown>, entityId: string) {
+      const data = output.data as {
+        items?: { id: string }[]
+        nextCursor?: string | null
+      }
+      assert.ok(
+        Array.isArray(data.items) &&
+          data.items.some((item) => item.id === entityId)
+      )
+      assert.ok(data.nextCursor === null || typeof data.nextCursor === "string")
+    }
+    assertListed(
+      await success(examList, { search: key.slice(0, 8), limit: 2 }),
+      examId
+    )
+
+    const subjectTitle = `Mechanics navigation fixture ${key.slice(0, 8)}`
+    const subject = await success(subjectCreate, {
+      examId,
+      title: subjectTitle,
+      weightage: 10,
+      _idempotencyKey: randomUUID(),
+    })
+    const subjectId = subject.rootBlockId
+    assert.ok(typeof subjectId === "string")
+    assertListed(await success(subjectList, { examId, limit: 2 }), subjectId)
+    const context = await success(subjectContext, { subjectId })
+    assert.equal(
+      (context.data as { subject?: { id: string } }).subject?.id,
+      subjectId
+    )
+    const missing = await call(subjectContext, { subjectId: randomUUID() })
+    assert.equal(
+      missing.isError,
+      true,
+      "A missing entity returned successful context"
+    )
+    console.log(
+      "PASS exam discovery, subject creation, typed subject discovery and context"
+    )
+    console.log(`Fixture navigation IDs: exam=${examId} subject=${subjectId}`)
+  } finally {
+    await prisma.$disconnect()
+  }
+}
+
+try {
+  await run()
+} catch (error) {
+  // Request or database diagnostics can contain authorization material.
+  console.error(
+    error instanceof assert.AssertionError
+      ? error.message
+      : "MCP fixture workflow failed."
+  )
+  process.exitCode = 1
+}

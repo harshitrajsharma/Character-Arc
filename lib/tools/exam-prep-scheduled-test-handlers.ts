@@ -2,6 +2,7 @@ import crypto from "node:crypto"
 
 import { prisma } from "@/lib/prisma"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
+import { assertToolRunBinding } from "./run-binding"
 import type { ExecuteToolActionInput } from "@/lib/tools/execute-tool-action"
 import type {
   JsonValue,
@@ -432,17 +433,7 @@ function resolveExistingRun(
   handlerVersion: string,
   inputHash: string
 ): ReservedToolRun {
-  if (
-    existing.actorId !== actorId ||
-    existing.actionKey !== actionKey ||
-    existing.handlerVersion !== handlerVersion ||
-    existing.inputHash !== inputHash
-  ) {
-    throw new ToolActionExecutionError(
-      "This idempotency key was already used for a different action or input.",
-      "INVALID_INPUT"
-    )
-  }
+  assertToolRunBinding(existing, { actorId, actionKey, handlerVersion, inputHash })
   if (existing.status === ToolRunStatus.SUCCEEDED) {
     return { runId: existing.id, replay: readSucceededRun(existing) }
   }
@@ -452,9 +443,12 @@ function resolveExistingRun(
       "RUN_FAILED"
     )
   }
+  if (existing.status === ToolRunStatus.CANCELLED) {
+    throw new ToolActionExecutionError("The previous action was cancelled.", "RUN_FAILED")
+  }
   throw new ToolActionExecutionError(
-    "This action is already being processed. Try again shortly.",
-    "RUN_FAILED"
+    "This action is already being processed. Retry shortly with the same key and arguments.",
+    "RUN_IN_PROGRESS"
   )
 }
 
@@ -491,6 +485,7 @@ export async function reserveToolRun(
       })
       if (existing) {
         if (existing.status === ToolRunStatus.FAILED) {
+          assertToolRunBinding(existing, { actorId, actionKey, handlerVersion, inputHash })
           // A failed attempt never committed its domain changes, so a retry
           // with the same idempotency key is a fresh attempt instead of a
           // permanently poisoned key.
@@ -544,19 +539,6 @@ export async function reserveToolRun(
         include: { payload: { select: { output: true } } },
       })
       if (existing) {
-        if (existing.status === ToolRunStatus.FAILED) {
-          await prisma.toolRunPayload.deleteMany({
-            where: { toolRunId: existing.id },
-          })
-          await prisma.toolRun.delete({ where: { id: existing.id } })
-          return reserveToolRun(
-            input,
-            principal,
-            handlerVersion,
-            actionKey,
-            actionInput
-          )
-        }
         return resolveExistingRun(
           existing,
           actorId,

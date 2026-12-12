@@ -100,7 +100,10 @@ export function validateMcpHttpRequest(req: Request) {
 export async function readMcpJsonBody(
   req: Request
 ): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
-  if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+  if (
+    req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
+    "application/json"
+  ) {
     return {
       ok: false,
       response: mcpHttpError(
@@ -111,11 +114,23 @@ export async function readMcpJsonBody(
       ),
     }
   }
-  const accept = (req.headers.get("accept") ?? "").toLowerCase()
-  if (
-    !accept.includes("application/json") ||
-    !accept.includes("text/event-stream")
-  ) {
+  const accept = new Set<string>()
+  for (const item of (req.headers.get("accept") ?? "")
+    .toLowerCase()
+    .split(",")) {
+    const [type, ...parameters] = item.split(";").map((part) => part.trim())
+    const quality = parameters.find((part) => /^q\s*=/.test(part))
+    if (quality) {
+      const weight = quality.slice(quality.indexOf("=") + 1).trim()
+      if (
+        !/^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(weight) ||
+        Number(weight) === 0
+      )
+        continue
+    }
+    accept.add(type)
+  }
+  if (!accept.has("application/json") || !accept.has("text/event-stream")) {
     return {
       ok: false,
       response: mcpHttpError(
