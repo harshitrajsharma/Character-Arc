@@ -1,0 +1,57 @@
+name: character-arc-cloud-fixture
+
+services:
+  db:
+    image: ghcr.io/supabase/postgres:17.6.1.143@sha256:80d7b27c3e8d77cfa7226eee9508671796da214781ff15a35b3670d7ad5ee453
+    environment:
+      POSTGRES_PASSWORD: ${FIXTURE_DB_PASSWORD:?}
+    ports:
+      - 127.0.0.1:55432:5432
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 2s
+      timeout: 3s
+      retries: 40
+    networks: [fixture]
+
+  auth:
+    image: ghcr.io/supabase/gotrue:v2.192.0@sha256:b252efb680be37d4a8bf77c210cf0439c19b63a4b51929233a65dd101d25bdab
+    environment:
+      API_EXTERNAL_URL: http://127.0.0.1:55421/auth/v1
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgresql://supabase_auth_admin:${FIXTURE_DB_PASSWORD:?}@db:5432/postgres
+      GOTRUE_SITE_URL: http://127.0.0.1:3200
+      GOTRUE_JWT_SECRET: ${FIXTURE_JWT_SECRET:?}
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [fixture]
+
+  gateway:
+    image: ghcr.io/supabase/kong:2.8.1@sha256:1b53405d8680a09d6f44494b7990bf7da2ea43f84a258c59717d4539abf09f6d
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /home/kong/fixture.yml
+      KONG_ADMIN_LISTEN: "off"
+      KONG_NGINX_WORKER_PROCESSES: 1
+      KONG_PROXY_ACCESS_LOG: "off"
+    volumes:
+      - ${FIXTURE_GATEWAY_CONFIG:?}:/home/kong/fixture.yml:ro
+    ports:
+      - 127.0.0.1:55421:8000
+    depends_on: [auth]
+    networks: [fixture]
+
+networks:
+  fixture: {}
+
+volumes:
+  database:
