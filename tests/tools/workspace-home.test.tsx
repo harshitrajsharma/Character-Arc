@@ -2,6 +2,10 @@
 import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { WorkspaceHomeView } from "@/components/workspace/workspace-home"
+import {
+  getAssessmentDestination,
+  getAssessmentLibraryLinks,
+} from "@/components/sidebar/assessment-navigation"
 import type { WorkspaceHomeData } from "@/lib/workspaces/workspace-home"
 import {
   getLearningDestinations,
@@ -103,6 +107,30 @@ describe("workspace-first navigation", () => {
     )
     expect(selected?.role).toBe("VIEWER")
   })
+
+  test("assessment navigation identifies exact tabs and their nested pages", () => {
+    const base = "/workspace/my%20space/assessments"
+    expect(
+      getAssessmentLibraryLinks("my space").map((link) => link.url)
+    ).toEqual([
+      `${base}/questions`,
+      `${base}?tab=community`,
+      `${base}?tab=attempts`,
+    ])
+    expect(getAssessmentDestination(base, base, "community")).toBe("community")
+    expect(getAssessmentDestination(base, base, "attempts")).toBe("attempts")
+    expect(getAssessmentDestination(base, base, "unknown")).toBe("assessments")
+    expect(
+      getAssessmentDestination(`${base}/questions/q/edit`, base, "community")
+    ).toBe("questions")
+    expect(
+      getAssessmentDestination(`${base}/attempts/a/analysis`, base, null)
+    ).toBe("attempts")
+    expect(
+      getAssessmentDestination(`${base}/questions-paper`, base, null)
+    ).toBe("assessments")
+    expect(getAssessmentDestination(`${base}-archived`, base, null)).toBeNull()
+  })
 })
 
 describe("workspace home outcomes", () => {
@@ -163,6 +191,9 @@ describe("workspace home outcomes", () => {
     expect(html).toContain('href="/assessments/ongoing"')
     expect(html).toContain("The timer continues")
     expect(html).not.toContain("attempts/new")
+    expect(html.indexOf("Current test")).toBeLessThan(
+      html.indexOf("Exams &amp; subjects")
+    )
   })
 
   test("pending and abandoned attempts have no unavailable review destination", () => {

@@ -6,6 +6,7 @@ import { requireVerifiedClaims } from "@/lib/auth/session"
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/sidebar/app-sidebar"
 import { getAppShellData } from "@/lib/workspaces/workspace-access"
+import { cookies } from "next/headers"
 
 function claimString(value: unknown) {
   return typeof value === "string" ? value : undefined
@@ -16,9 +17,10 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode
 }) {
-  const [claims, memberships] = await Promise.all([
+  const [claims, memberships, cookieStore] = await Promise.all([
     requireVerifiedClaims(),
     getAppShellData(),
+    cookies(),
   ])
   const metadata =
     claims.user_metadata && typeof claims.user_metadata === "object"
@@ -39,7 +41,9 @@ export default async function AppLayout({
   return (
     <SettingsProvider initialUser={userInfo} initialWorkspaces={memberships}>
       <BreadcrumbProvider>
-        <SidebarProvider defaultOpen={false}>
+        <SidebarProvider
+          defaultOpen={cookieStore.get("sidebar_state")?.value === "true"}
+        >
           <Navbar user={userInfo} memberships={memberships} />
           <AppSidebar
             memberships={memberships}

@@ -48,7 +48,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             className="h-11 w-full space-x-2 border-border bg-card/70 text-foreground hover:bg-muted hover:text-foreground"
             pendingLabel="Opening Google..."
           >
-            <Image alt="" src="/g-logo.png" height={16} width={16} />
+            <Image alt="" src="/g-logo.png" height={204} width={200} sizes="16px" className="h-auto w-4 shrink-0" />
             Continue with Google
           </SubmitButton>
         </form>

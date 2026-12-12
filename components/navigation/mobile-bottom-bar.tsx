@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import { useTheme } from "next-themes"
 import {
   WrenchIcon,
@@ -18,6 +18,10 @@ import {
 
 import { cn } from "@/lib/utils"
 import { useSettings } from "@/components/settings/settings-provider"
+import {
+  getAssessmentDestination,
+  getAssessmentLibraryLinks,
+} from "@/components/sidebar/assessment-navigation"
 import { mapToolIcon } from "@/lib/tools/presentation"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import type { getAppShellData } from "@/lib/workspaces/workspace-access"
@@ -47,6 +51,64 @@ type MobileBottomBarProps = {
   memberships?: AppShellData
 }
 
+function AssessmentLibraryLinks({
+  slug,
+  pathname,
+  tab = null,
+  onNavigate,
+}: {
+  slug: string
+  pathname: string
+  tab?: string | null
+  onNavigate: () => void
+}) {
+  const home = workspaceRoutes.mockTests.home(slug)
+  const current = getAssessmentDestination(pathname, home, tab)
+  return (
+    <nav
+      aria-label="Assessment library"
+      className="space-y-1 border-t border-border/40 py-3"
+    >
+      <p className="px-3 pb-1 text-xs font-semibold text-muted-foreground">
+        Assessment library
+      </p>
+      {getAssessmentLibraryLinks(slug).map((item) => (
+        <Link
+          key={item.key}
+          href={item.url}
+          prefetch={false}
+          onNavigate={onNavigate}
+          aria-current={
+            current === item.key
+              ? pathname === home || pathname === item.url
+                ? "page"
+                : "location"
+              : undefined
+          }
+          className={cn(
+            "flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+            current === item.key &&
+              "bg-accent font-semibold text-accent-foreground"
+          )}
+        >
+          <item.icon
+            className="size-4 text-muted-foreground"
+            aria-hidden="true"
+          />
+          {item.title}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+function AssessmentLibraryWithTab(
+  props: React.ComponentProps<typeof AssessmentLibraryLinks>
+) {
+  const tab = useSearchParams().get("tab")
+  return <AssessmentLibraryLinks {...props} tab={tab} />
+}
+
 export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
   const pathname = usePathname()
   const { theme, setTheme } = useTheme()
@@ -60,12 +122,15 @@ export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
     memberships ?? []
   )
   const currentSlug = primaryWorkspace?.slug
-  const destinations = getLearningDestinations(
-    currentSlug,
+  const installedKeys =
     primaryWorkspace?.installations.map(
       (installation) => installation.toolDefinition.key
     ) ?? []
-  )
+  const destinations = getLearningDestinations(currentSlug, installedKeys)
+  const assessmentLibraryProps =
+    currentSlug && installedKeys.includes("core.mock-tests")
+      ? { slug: currentSlug, pathname, onNavigate: () => setDrawerOpen(false) }
+      : null
 
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border/40 bg-background/80 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden">
@@ -80,9 +145,15 @@ export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
             <Link
               key={item.key}
               href={item.href}
-              aria-current={active ? "page" : undefined}
+              aria-current={
+                active
+                  ? pathname === item.href && item.key !== "assessments"
+                    ? "page"
+                    : "location"
+                  : undefined
+              }
               className={cn(
-                "flex min-h-11 flex-1 flex-col items-center justify-center gap-1 py-1 text-[11px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "flex min-h-11 flex-1 flex-col items-center justify-center gap-1 py-1 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-colors",
                 active
                   ? "font-semibold text-foreground"
                   : "text-muted-foreground hover:text-foreground"
@@ -161,8 +232,14 @@ export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
                       className="rounded-2xl border border-border/50 bg-background/50 p-3"
                     >
                       <Link
-                        href={`/workspace/${encodeURIComponent(ws.slug)}`}
-                        onClick={() => setDrawerOpen(false)}
+                        href={workspaceRoutes.home(ws.slug)}
+                        prefetch={false}
+                        onNavigate={() => setDrawerOpen(false)}
+                        aria-current={
+                          pathname === workspaceRoutes.home(ws.slug)
+                            ? "page"
+                            : undefined
+                        }
                         className="flex min-h-11 min-w-0 items-center justify-between gap-2 rounded-lg font-medium text-foreground outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
@@ -180,8 +257,14 @@ export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
 
                       {ws.installations.length > 0 ? (
                         <div className="mt-2.5 space-y-1 border-t border-border/30 pt-2.5">
-                          {ws.installations.map(
-                            (installation: AppShellInstallation) => {
+                          {ws.installations
+                            .filter(
+                              ({ toolDefinition }) =>
+                                ws.slug !== currentSlug ||
+                                (toolDefinition.key !== "core.exam-prep" &&
+                                  toolDefinition.key !== "core.mock-tests")
+                            )
+                            .map((installation: AppShellInstallation) => {
                               const toolHome = workspaceRoutes.toolHome(
                                 ws.slug,
                                 installation.toolDefinition.key
@@ -194,7 +277,16 @@ export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
                                 <Link
                                   key={installation.id}
                                   href={toolHome || "/tools"}
-                                  onClick={() => setDrawerOpen(false)}
+                                  prefetch={false}
+                                  onNavigate={() => setDrawerOpen(false)}
+                                  aria-current={
+                                    toolHome && pathname === toolHome
+                                      ? "page"
+                                      : toolHome &&
+                                          pathname.startsWith(`${toolHome}/`)
+                                        ? "location"
+                                        : undefined
+                                  }
                                   className="flex min-h-11 items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                                 >
                                   <Icon className="size-3.5" />
@@ -203,8 +295,7 @@ export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
                                   </span>
                                 </Link>
                               )
-                            }
-                          )}
+                            })}
                         </div>
                       ) : null}
                     </div>
@@ -213,11 +304,22 @@ export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
               </div>
             ) : null}
 
+            {assessmentLibraryProps ? (
+              <React.Suspense
+                fallback={
+                  <AssessmentLibraryLinks {...assessmentLibraryProps} />
+                }
+              >
+                <AssessmentLibraryWithTab {...assessmentLibraryProps} />
+              </React.Suspense>
+            ) : null}
+
             {/* Quick Actions & Settings */}
             <div className="space-y-1 border-t border-border/40 py-3">
               <Link
                 href="/tools"
-                onClick={() => setDrawerOpen(false)}
+                prefetch={false}
+                onNavigate={() => setDrawerOpen(false)}
                 className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <WrenchIcon

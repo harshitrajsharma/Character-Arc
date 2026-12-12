@@ -17,41 +17,40 @@ export type BreadcrumbState = {
 type StoredBreadcrumbs = {
   pathname: string
   state: BreadcrumbState
+  owner: symbol
 }
 
-type BreadcrumbContextType = {
-  breadcrumbs: BreadcrumbState | null
-  setBreadcrumbs: (state: BreadcrumbState | null) => void
-}
+const BreadcrumbContext = React.createContext<BreadcrumbState | null>(null)
+const RegisterBreadcrumbs = React.createContext<
+  (pathname: string, state: BreadcrumbState) => () => void
+>(() => () => {})
 
-const BreadcrumbContext = React.createContext<BreadcrumbContextType>({
-  breadcrumbs: null,
-  setBreadcrumbs: () => {},
-})
-
-export function BreadcrumbProvider({ children }: { children: React.ReactNode }) {
+export function BreadcrumbProvider({
+  children,
+}: {
+  children: React.ReactNode
+}) {
   const [stored, setStored] = React.useState<StoredBreadcrumbs | null>(null)
   const pathname = usePathname()
 
-  const setBreadcrumbs = React.useCallback(
-    (state: BreadcrumbState | null) => {
-      setStored(state ? { pathname, state } : null)
+  const register = React.useCallback(
+    (pathname: string, state: BreadcrumbState) => {
+      const owner = Symbol()
+      setStored({ pathname, state, owner })
+      return () =>
+        setStored((current) => (current?.owner === owner ? null : current))
     },
-    [pathname]
+    []
   )
 
-  // Naturally clears custom breadcrumbs on route change without cascading effects or render-phase setState
   const breadcrumbs = stored?.pathname === pathname ? stored.state : null
 
-  const contextValue = React.useMemo<BreadcrumbContextType>(
-    () => ({ breadcrumbs, setBreadcrumbs }),
-    [breadcrumbs, setBreadcrumbs]
-  )
-
   return (
-    <BreadcrumbContext.Provider value={contextValue}>
-      {children}
-    </BreadcrumbContext.Provider>
+    <RegisterBreadcrumbs.Provider value={register}>
+      <BreadcrumbContext.Provider value={breadcrumbs}>
+        {children}
+      </BreadcrumbContext.Provider>
+    </RegisterBreadcrumbs.Provider>
   )
 }
 
@@ -71,15 +70,17 @@ export function SetNavbarBreadcrumbs({
   backHref?: string
   backLabel?: string
 }) {
-  const { setBreadcrumbs } = useBreadcrumb()
+  const register = React.useContext(RegisterBreadcrumbs)
+  const pathname = usePathname()
   const serialized = JSON.stringify(segments)
 
-  React.useEffect(() => {
-    setBreadcrumbs({ segments, backHref, backLabel })
-    return () => {
-      setBreadcrumbs(null)
-    }
-  }, [setBreadcrumbs, serialized, backHref, backLabel])
+  React.useLayoutEffect(() => {
+    return register(pathname, {
+      segments: JSON.parse(serialized) as BreadcrumbSegment[],
+      backHref,
+      backLabel,
+    })
+  }, [register, pathname, serialized, backHref, backLabel])
 
   return null
 }

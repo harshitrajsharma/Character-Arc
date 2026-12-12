@@ -14,7 +14,10 @@ if (
 )
   throw new Error("LANDING_BASE_URL must be an HTTP(S) origin.")
 
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
+})
 const errors: string[] = []
 const mutations: string[] = []
 const layouts: object[] = []

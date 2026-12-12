@@ -182,6 +182,20 @@ queries the DB for credentials, creates tokens, executes domain mutations or
 prints secret-bearing URLs. The old credential-recovering challenger harness
 now delegates to this safe verifier.
 
+Discovery evaluates current grants and the trusted release on every request.
+Published inventory tools expose a structured paginated output schema. Tool
+invocation looks up the requested installation only and dispatches through
+the shared tool executor. A concurrent retry may return `RUN_IN_PROGRESS`.
+Wait for the original request, then reuse the exact operation key and inputs
+to retrieve the committed result. Changed arguments require a new key.
+
+Run `bash scripts/cloud-fixture/run.sh node --import tsx scripts/verify-mcp-fixture-workflow.ts`
+against the existing disposable fixture after its first browser sign-in. The
+script creates a synthetic exam and subject, verifies paginated discovery,
+concurrent replay, same-key argument rejection and subject context, and
+prints fixture navigation IDs for browser review. It checks that Auth, the app
+and both database URLs point at the local fixture before starting.
+
 `npx tsx scripts/sanitize-mcp-prefixes.ts` is a dry run by default. An explicit
 `--apply` replaces only recoverable legacy display prefixes with masked values;
 hashes, ownership, permissions and revocation state are unchanged. It scans in

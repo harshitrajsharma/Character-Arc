@@ -7,7 +7,10 @@ import { reviewSubjectNavigation } from "./e2e-subject-navigation-review"
 import { reviewMcpSettings } from "./e2e-mcp-settings-review"
 
 const { baseUrl, workspaceSlug, email, password } = getBrowserTestConfig()
-const browser = await chromium.launch({ headless: true })
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
+})
 const context = await browser.newContext({
   viewport: { width: 1440, height: 900 },
 })

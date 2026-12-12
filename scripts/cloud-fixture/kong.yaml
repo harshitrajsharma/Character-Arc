@@ -1,0 +1,9 @@
+_format_version: "2.1"
+
+services:
+  - name: fixture-auth
+    url: http://auth:9999/
+    routes:
+      - name: fixture-auth-api
+        paths: [/auth/v1/]
+        strip_path: true

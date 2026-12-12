@@ -277,45 +277,47 @@ export async function getMockTestsOverview(
   workspaceId: string,
   workspaceSlug: string,
   installationId: string,
-  options: { includeCommunity?: boolean } = {}
+  options: { includeCommunity?: boolean; includeWorkspacePapers?: boolean } = {}
 ): Promise<MockTestsOverview> {
-  const { includeCommunity = true } = options
+  const { includeCommunity = true, includeWorkspacePapers = true } = options
   const claims = await requireVerifiedClaims(
     `/workspace/${encodeURIComponent(workspaceSlug)}`
   )
 
   const [blocks, recentAttemptsData, communityAssessments] = await Promise.all([
-    prisma.block.findMany({
-      where: {
-        workspaceId,
-        blockType: { key: "mock-tests.assessment" },
-        originToolInstallationId: installationId,
-        status: "ACTIVE",
-        archivedAt: null,
-      },
-      select: {
-        id: true,
-        title: true,
-        revision: true,
-        createdAt: true,
-        updatedAt: true,
-        createdBy: {
-          select: { displayName: true, avatarUrl: true },
-        },
-        assessmentDetails: {
-          select: {
-            status: true,
-            durationMinutes: true,
-            totalMarks: true,
-            publishedAt: true,
-            blueprint: true,
-            _count: { select: { questions: true, attempts: true } },
+    includeWorkspacePapers
+      ? prisma.block.findMany({
+          where: {
+            workspaceId,
+            blockType: { key: "mock-tests.assessment" },
+            originToolInstallationId: installationId,
+            status: "ACTIVE",
+            archivedAt: null,
           },
-        },
-      },
-      orderBy: { updatedAt: "desc" },
-      take: 50,
-    }),
+          select: {
+            id: true,
+            title: true,
+            revision: true,
+            createdAt: true,
+            updatedAt: true,
+            createdBy: {
+              select: { displayName: true, avatarUrl: true },
+            },
+            assessmentDetails: {
+              select: {
+                status: true,
+                durationMinutes: true,
+                totalMarks: true,
+                publishedAt: true,
+                blueprint: true,
+                _count: { select: { questions: true, attempts: true } },
+              },
+            },
+          },
+          orderBy: { updatedAt: "desc" },
+          take: 50,
+        })
+      : [],
     prisma.attempt.findMany({
       where: { workspaceId, userId: claims.sub },
       select: {

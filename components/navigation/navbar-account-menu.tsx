@@ -28,19 +28,16 @@ import { signOut } from "@/lib/auth/actions"
 import { cn } from "@/lib/utils"
 import {
   getNavbarDestinations,
-  type NavbarDestinationKey,
   type NavbarUser,
 } from "./navbar-data"
 
 type NavbarAccountMenuProps = {
   user: NavbarUser
-  onSelect: (destination: NavbarDestinationKey) => void
   workspaceSlug?: string
 }
 
 export function NavbarAccountMenu({
   user,
-  onSelect,
   workspaceSlug,
 }: NavbarAccountMenuProps) {
   const [isSigningOut, startSignOut] = useTransition()
@@ -88,7 +85,6 @@ export function NavbarAccountMenu({
                 key={item.key}
                 render={<Link href={item.href} />}
                 className="md:hidden"
-                onClick={() => onSelect(item.key)}
               >
                 <Icon aria-hidden="true" />
                 {item.label}

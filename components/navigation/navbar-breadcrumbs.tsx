@@ -1,19 +1,30 @@
 "use client"
 
-import * as React from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
+import {
+  AnimatePresence,
+  motion,
+  useIsPresent,
+  useReducedMotion,
+} from "motion/react"
 
-import { useBreadcrumb, type BreadcrumbSegment } from "./breadcrumb-context"
+import type { BreadcrumbSegment, BreadcrumbState } from "./breadcrumb-context"
 import { cn } from "@/lib/utils"
+import { NavigationLinkFeedback } from "./navigation-link-feedback"
 
 function formatToolSlug(slug: string): string {
   if (slug === "core.exam-prep" || slug === "exam-prep") return "Exam Prep"
-  if (slug === "core.goals-paths" || slug === "goals-paths") return "Goals & Paths"
-  if (slug === "core.mock-tests" || slug === "mock-tests" || slug === "assessments") return "Assessments"
+  if (slug === "core.goals-paths" || slug === "goals-paths")
+    return "Goals & Paths"
+  if (
+    slug === "core.mock-tests" ||
+    slug === "mock-tests" ||
+    slug === "assessments"
+  )
+    return "Assessments"
   return slug
-    .replace(/^core./, "")
+    .replace(/^core\./, "")
     .split(/[-_]/)
     .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
     .join(" ")
@@ -22,13 +33,15 @@ function formatToolSlug(slug: string): string {
 export function resolvePathnameBreadcrumbs(
   pathname: string,
   workspaceSlug?: string
-): { segments: BreadcrumbSegment[]; backHref?: string; backLabel?: string } | null {
+): BreadcrumbState | null {
   // Root primary pages - show primary links instead of breadcrumbs
   if (
     pathname === "/" ||
     pathname === "/dashboard" ||
+    pathname === "/workspace" ||
     pathname === "/tools" ||
-    (workspaceSlug && pathname === `/workspace/${encodeURIComponent(workspaceSlug)}`)
+    (workspaceSlug &&
+      pathname === `/workspace/${encodeURIComponent(workspaceSlug)}`)
   ) {
     return null
   }
@@ -89,10 +102,7 @@ export function resolvePathnameBreadcrumbs(
       }
       if (parts[4] === "subjects" && parts[5]) {
         return {
-          segments: [
-            { label: "Exam", href: examUrl },
-            { label: "Subject" },
-          ],
+          segments: [{ label: "Exam", href: examUrl }, { label: "Subject" }],
           backHref: examUrl,
         }
       }
@@ -241,73 +251,111 @@ export function resolvePathnameBreadcrumbs(
 }
 
 export function NavbarBreadcrumbs({
-  workspaceSlug,
+  pathname,
+  state,
 }: {
-  workspaceSlug?: string
+  pathname: string
+  state: BreadcrumbState
 }) {
-  const pathname = usePathname()
-  const { breadcrumbs } = useBreadcrumb()
-
-  const resolved = breadcrumbs || resolvePathnameBreadcrumbs(pathname, workspaceSlug)
-
-  if (!resolved || !resolved.segments.length) {
-    return null
+  const reduceMotion = useReducedMotion()
+  const { segments, backHref, backLabel = "Go back" } = state
+  const transition = {
+    duration: reduceMotion ? 0 : 0.18,
+    ease: "easeOut" as const,
   }
 
-  const { segments, backHref, backLabel = "Go back" } = resolved
-
   return (
-    <nav
+    <motion.nav
       aria-label="Breadcrumb"
-      className="hidden md:flex items-center gap-1.5 rounded-full border border-border/40 bg-background/50 p-1 backdrop-blur-md max-w-[52vw] xl:max-w-[58vw] shadow-2xs animate-in fade-in zoom-in-95 duration-150"
+      layout={reduceMotion ? false : "size"}
+      transition={transition}
+      className="relative flex max-w-[52vw] min-w-0 items-center gap-1.5 rounded-full border border-border/40 bg-background/50 p-1 shadow-2xs backdrop-blur-md xl:max-w-[58vw]"
     >
       {backHref ? (
         <Link
           href={backHref}
           aria-label={backLabel}
-          className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="group relative flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ChevronLeftIcon className="size-3.5" aria-hidden="true" />
+          <NavigationLinkFeedback />
         </Link>
       ) : null}
 
-      <div className="flex items-center gap-1 min-w-0">
-        {segments.map((segment, idx) => {
-          const isLast = idx === segments.length - 1
+      <ol className="relative flex min-w-0 items-center gap-1">
+        <AnimatePresence initial={false} mode="popLayout">
+          {segments.map((segment, idx) => {
+            const isLast = idx === segments.length - 1
+            const key = isLast ? pathname : (segment.href ?? `group-${idx}`)
 
-          return (
-            <React.Fragment key={`${segment.label}-${idx}`}>
-              {idx > 0 && (
-                <ChevronRightIcon
-                  className="size-3 shrink-0 text-muted-foreground/40"
-                  aria-hidden="true"
-                />
-              )}
+            return (
+              <motion.li
+                key={key}
+                layout={reduceMotion ? false : "position"}
+                initial={reduceMotion ? false : { opacity: 0, x: 4 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={reduceMotion ? undefined : { opacity: 0, x: -4 }}
+                transition={transition}
+                className="flex min-w-0 items-center gap-1"
+              >
+                {idx > 0 && (
+                  <ChevronRightIcon
+                    className="size-3 shrink-0 text-muted-foreground/40"
+                    aria-hidden="true"
+                  />
+                )}
 
-              {isLast || !segment.href ? (
-                <span
-                  aria-current="page"
-                  className={cn(
-                    "flex items-center gap-1 rounded-full px-2.5 py-1 text-xs select-none truncate",
-                    isLast
-                      ? "bg-foreground/10 font-semibold text-foreground shadow-xs dark:bg-foreground/15 max-w-36 sm:max-w-56 md:max-w-64"
-                      : "font-medium text-muted-foreground max-w-28 sm:max-w-40"
-                  )}
-                >
-                  <span className="truncate">{segment.label}</span>
-                </span>
-              ) : (
-                <Link
-                  href={segment.href}
-                  className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-all duration-150 hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-w-28 sm:max-w-40 truncate select-none"
-                >
-                  <span className="truncate">{segment.label}</span>
-                </Link>
-              )}
-            </React.Fragment>
-          )
-        })}
-      </div>
-    </nav>
+                <BreadcrumbLabel segment={segment} current={isLast} />
+              </motion.li>
+            )
+          })}
+        </AnimatePresence>
+      </ol>
+    </motion.nav>
+  )
+}
+
+function BreadcrumbLabel({
+  segment,
+  current,
+}: {
+  segment: BreadcrumbSegment
+  current: boolean
+}) {
+  const present = useIsPresent()
+  const className =
+    "flex min-w-0 items-center gap-1 truncate rounded-full px-2.5 py-1 text-xs transition-colors select-none motion-reduce:transition-none"
+
+  if (current || !segment.href) {
+    return (
+      <span
+        aria-current={current && present ? "page" : undefined}
+        aria-hidden={!present || undefined}
+        title={segment.label}
+        className={cn(
+          className,
+          current
+            ? "max-w-36 bg-foreground/10 font-semibold text-foreground shadow-xs sm:max-w-56 md:max-w-64 dark:bg-foreground/15"
+            : "max-w-40 font-medium text-muted-foreground"
+        )}
+      >
+        <span className="truncate">{segment.label}</span>
+      </span>
+    )
+  }
+
+  return (
+    <Link
+      href={segment.href}
+      inert={!present}
+      title={segment.label}
+      className={cn(
+        className,
+        "group relative max-w-40 font-medium text-muted-foreground hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      )}
+    >
+      <span className="truncate">{segment.label}</span>
+      <NavigationLinkFeedback />
+    </Link>
   )
 }

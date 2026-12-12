@@ -2,15 +2,13 @@ import Link from "next/link"
 import {
   ArrowRightIcon,
   BookOpenIcon,
-  FileCheckIcon,
-  HistoryIcon,
+  ClockIcon,
   LibraryIcon,
   PlusIcon,
   UsersIcon,
 } from "lucide-react"
 import type { ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
@@ -31,35 +29,34 @@ import { cn } from "@/lib/utils"
 import type { WorkspaceHomeData } from "@/lib/workspaces/workspace-home"
 
 const textLink =
-  "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+  "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full px-3 text-sm font-medium outline-none hover:bg-accent active:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-colors"
 const rowLink =
-  "flex min-h-24 min-w-0 items-center gap-3 p-4 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+  "flex min-h-16 min-w-0 items-center gap-3 px-4 py-3 outline-none hover:bg-accent active:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-safe:transition-colors"
+const panel = "min-w-0 overflow-hidden rounded-2xl border border-border bg-card"
 
 function HomeSection({
   id,
   title,
-  description,
   href,
   action,
   children,
 }: {
   id: string
   title: string
-  description: string
   href: string
   action: string
   children: ReactNode
 }) {
   return (
     <section aria-labelledby={id} className="min-w-0">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h2 id={id} className="font-heading text-lg font-semibold">
-            {title}
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-        </div>
-        <Link href={href} className={textLink}>
+      <div className="mb-2 flex min-h-11 flex-wrap items-center justify-between gap-x-2">
+        <h2
+          id={id}
+          className="font-heading text-lg font-semibold tracking-tight"
+        >
+          {title}
+        </h2>
+        <Link href={href} prefetch={false} className={textLink}>
           {action}
           <ArrowRightIcon className="size-4" aria-hidden="true" />
         </Link>
@@ -69,11 +66,18 @@ function HomeSection({
   )
 }
 
-function NoRecentItems({ children }: { children: ReactNode }) {
+function EmptySection({
+  title,
+  children,
+}: {
+  title: string
+  children: ReactNode
+}) {
   return (
-    <Empty variant="compact" className="rounded-none border-y border-border">
-      <EmptyDescription>{children}</EmptyDescription>
-    </Empty>
+    <div className={cn(panel, "px-4 py-5 sm:px-5")}>
+      <p className="text-sm font-semibold">{title}</p>
+      <p className="mt-1 text-sm leading-6 text-muted-foreground">{children}</p>
+    </div>
   )
 }
 
@@ -89,146 +93,97 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
   } = data
   const slug = workspace.slug
   const canCreate = workspace.role !== "VIEWER"
+  const examHome = workspaceRoutes.examPrep.home(slug)
   const paperHome = workspaceRoutes.mockTests.home(slug)
-  const links = [
-    ...(hasExamPrep
-      ? [
-          {
-            label: "Exam Prep",
-            description: "Exams, subjects and syllabus",
-            href: workspaceRoutes.examPrep.home(slug),
-            icon: BookOpenIcon,
-          },
-        ]
-      : []),
-    ...(hasAssessments
-      ? [
-          {
-            label: "My assessments",
-            description: "Build and manage papers",
-            href: paperHome,
-            icon: FileCheckIcon,
-          },
-          {
-            label: "Question bank",
-            description: "Create and reuse questions",
-            href: workspaceRoutes.mockTests.questions(slug),
-            icon: LibraryIcon,
-          },
-          {
-            label: "Community",
-            description: "Discover shared assessments",
-            href: `${paperHome}?tab=community`,
-            icon: UsersIcon,
-          },
-          {
-            label: "Attempt history",
-            description: "Review your results",
-            href: `${paperHome}?tab=attempts`,
-            icon: HistoryIcon,
-          },
-        ]
-      : []),
-  ]
+  const showNewExam = canCreate && hasExamPrep
+  const showNewAssessment = canCreate && hasAssessments
 
   return (
-    <main className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-8 px-4 pt-24 pb-8 sm:px-6 sm:pb-12 lg:px-10">
-      <header className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <main className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-7 px-4 pt-20 pb-8 sm:gap-8 sm:px-6 sm:pt-24 sm:pb-12 lg:px-10">
+      <header className="flex min-w-0 flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <p className="mb-2 text-sm text-muted-foreground">{workspace.name}</p>
-          <h1 className="font-heading text-3xl font-semibold">Workspace</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Your exams, subjects and assessments, together.
+          <p className="mb-1 text-sm font-medium wrap-anywhere text-muted-foreground">
+            {workspace.name}
           </p>
+          <h1 className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">
+            Workspace
+          </h1>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {hasExamPrep && canCreate ? (
-            <Button
-              variant="outline"
-              className="h-11"
-              render={<Link href={workspaceRoutes.examPrep.new(slug)} />}
-            >
-              <PlusIcon aria-hidden="true" />
-              New exam
-            </Button>
-          ) : null}
-          {hasAssessments && canCreate ? (
-            <Button
-              className="h-11"
-              render={<Link href={workspaceRoutes.mockTests.new(slug)} />}
-            >
-              <PlusIcon aria-hidden="true" />
-              Create assessment
-            </Button>
-          ) : null}
-        </div>
+        {showNewExam || showNewAssessment ? (
+          <div className="flex flex-wrap gap-2">
+            {showNewExam ? (
+              <Button
+                variant={
+                  exams.length && showNewAssessment ? "outline" : "default"
+                }
+                className="h-11"
+                render={
+                  <Link
+                    href={workspaceRoutes.examPrep.new(slug)}
+                    prefetch={false}
+                  />
+                }
+              >
+                <PlusIcon aria-hidden="true" />
+                New exam
+              </Button>
+            ) : null}
+            {showNewAssessment ? (
+              <Button
+                variant={showNewExam && !exams.length ? "outline" : "default"}
+                className="h-11"
+                render={
+                  <Link
+                    href={workspaceRoutes.mockTests.new(slug)}
+                    prefetch={false}
+                  />
+                }
+              >
+                <PlusIcon aria-hidden="true" />
+                Create assessment
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </header>
 
       {activeAttempt ? (
-        <Alert
-          role="region"
-          aria-label="Continue assessment"
-          className="flex min-w-0 flex-wrap items-center justify-between gap-4"
+        <section
+          aria-labelledby="home-active-attempt"
+          className="flex min-w-0 flex-wrap items-center gap-4 rounded-2xl border border-brand-amber-line bg-brand-amber-soft px-4 py-4 sm:px-5"
         >
-          <div className="min-w-0 flex-1 basis-56">
-            <AlertTitle>Test in progress</AlertTitle>
-            <AlertDescription>
-              <p className="mt-1 wrap-anywhere text-foreground">
-                {activeAttempt.title}
-              </p>
-              <p className="mt-1 text-xs">
-                {canCreate
-                  ? "The timer continues. Use a tablet or laptop with a large enough screen."
-                  : "Your workspace access is read-only. Ask an owner to restore editing access before resuming."}
-              </p>
-            </AlertDescription>
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-card text-brand-amber-ink">
+            <ClockIcon className="size-5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1 basis-44">
+            <p className="text-xs font-medium text-brand-amber-ink">
+              Test in progress
+            </p>
+            <h2
+              id="home-active-attempt"
+              className="mt-1 font-heading text-base font-semibold wrap-anywhere"
+            >
+              {activeAttempt.title}
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              {canCreate
+                ? "The timer continues. Resume on a tablet or laptop with a large enough screen."
+                : "Your workspace access is read-only. Ask an owner to restore editing access before resuming."}
+            </p>
           </div>
           {canCreate ? (
             <AttemptAction
               href={workspaceRoutes.mockTests.attempt(slug, activeAttempt.id)}
               action="resume"
+              label="Resume test"
               accessibleLabel={`Resume ${activeAttempt.title}`}
+              prefetch={false}
             />
           ) : null}
-        </Alert>
+        </section>
       ) : null}
 
-      {links.length ? (
-        <nav
-          aria-label="Workspace shortcuts"
-          className={cn(
-            "grid min-w-0 grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border",
-            links.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-4",
-            links.length === 1 && "grid-cols-1 lg:grid-cols-1"
-          )}
-        >
-          {links.map((link) => (
-            <Link
-              key={link.label}
-              href={link.href}
-              className={cn(
-                "flex min-h-16 min-w-0 items-center gap-2 bg-card px-3 py-3 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-24 sm:items-start sm:gap-3 sm:p-4",
-                links.length > 1 &&
-                  links.length % 2 === 1 &&
-                  "last:col-span-2 lg:last:col-span-1"
-              )}
-            >
-              <link.icon
-                className="size-4 shrink-0 text-muted-foreground sm:mt-0.5 sm:size-5"
-                aria-hidden="true"
-              />
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold wrap-anywhere">
-                  {link.label}
-                </span>
-                <span className="mt-1 hidden text-xs leading-5 text-muted-foreground sm:block">
-                  {link.description}
-                </span>
-              </span>
-            </Link>
-          ))}
-        </nav>
-      ) : (
+      {!hasExamPrep && !hasAssessments ? (
         <Empty>
           <EmptyHeader>
             <EmptyTitle>Set up your learning workspace</EmptyTitle>
@@ -238,59 +193,61 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button className="mt-4 h-11" render={<Link href="/tools" />}>
+            <Button
+              className="h-11"
+              render={<Link href="/tools" prefetch={false} />}
+            >
               Browse tools
               <ArrowRightIcon aria-hidden="true" />
             </Button>
           </EmptyContent>
         </Empty>
-      )}
+      ) : null}
 
-      {hasExamPrep ? (
-        <HomeSection
-          id="home-exams"
-          title="Exams & subjects"
-          description="Open a subject to study its syllabus or take a subject test."
-          href={workspaceRoutes.examPrep.home(slug)}
-          action="All exams"
-        >
-          {exams.length ? (
-            <ul
-              className={cn(
-                "grid min-w-0 gap-4",
-                exams.length === 2 ? "lg:grid-cols-2" : "lg:grid-cols-3"
-              )}
-            >
-              {exams.map((exam) => (
-                <li
-                  key={exam.id}
-                  className="min-w-0 overflow-hidden rounded-lg border border-border bg-card"
-                >
-                  <Link
-                    href={workspaceRoutes.examPrep.exam(slug, exam.id)}
-                    className={rowLink}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-base font-semibold wrap-anywhere">
-                        {exam.title}
+      <div
+        className={cn(
+          "grid min-w-0 gap-7 sm:gap-8",
+          hasExamPrep &&
+            hasAssessments &&
+            "xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]"
+        )}
+      >
+        {hasExamPrep ? (
+          <HomeSection
+            id="home-exams"
+            title="Exams & subjects"
+            href={examHome}
+            action="All exams"
+          >
+            {exams.length ? (
+              <ul className={cn(panel, "divide-y divide-border")}>
+                {exams.map((exam) => (
+                  <li key={exam.id} className="min-w-0">
+                    <Link
+                      href={workspaceRoutes.examPrep.exam(slug, exam.id)}
+                      prefetch={false}
+                      className={rowLink}
+                    >
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-violet-soft text-brand-violet-ink">
+                        <BookOpenIcon className="size-4" aria-hidden="true" />
                       </span>
-                      {exam.code ? (
-                        <span className="mt-1 block text-xs text-muted-foreground">
-                          {exam.code}
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-base font-semibold wrap-anywhere">
+                          {exam.title}
                         </span>
-                      ) : null}
-                    </span>
-                    <ArrowRightIcon
-                      className="size-4 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                  </Link>
-                  <div className="border-t border-border px-4 py-2">
-                    <p className="py-2 text-xs font-medium text-muted-foreground">
-                      Subjects
-                    </p>
+                        {exam.code ? (
+                          <span className="mt-1 block text-xs text-muted-foreground">
+                            {exam.code}
+                          </span>
+                        ) : null}
+                      </span>
+                      <ArrowRightIcon
+                        className="size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    </Link>
                     {exam.subjects.length ? (
-                      <ul className="min-w-0">
+                      <ul className="mx-4 mb-3 min-w-0 border-l border-border pl-2 sm:ml-8">
                         {exam.subjects.map((subject) => (
                           <li
                             key={subject.id}
@@ -303,15 +260,11 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                                 subject.id
                               )}
                               prefetch={false}
-                              className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-3 rounded-lg px-2 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                              className="flex min-h-11 min-w-0 flex-1 items-center rounded-lg px-3 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-safe:transition-colors"
                             >
                               <span className="wrap-anywhere">
                                 {subject.title}
                               </span>
-                              <ArrowRightIcon
-                                className="size-3.5 shrink-0 text-muted-foreground"
-                                aria-hidden="true"
-                              />
                             </Link>
                             <Link
                               href={subjectTestsHref(slug, {
@@ -320,7 +273,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                               })}
                               prefetch={false}
                               aria-label={`Tests for ${subject.title} in ${exam.title}`}
-                              className="inline-flex min-h-11 shrink-0 items-center rounded-full px-3 text-xs font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                              className={cn(textLink, "text-xs")}
                             >
                               Tests
                             </Link>
@@ -328,158 +281,196 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                         ))}
                       </ul>
                     ) : (
-                      <p className="py-3 text-sm leading-6 text-muted-foreground">
+                      <p className="px-4 pb-4 text-sm text-muted-foreground">
                         No subjects linked to this exam yet.
                       </p>
                     )}
-                    <Link
-                      href={workspaceRoutes.examPrep.exam(slug, exam.id)}
-                      prefetch={false}
-                      className="mt-1 inline-flex min-h-11 items-center text-xs font-medium text-muted-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      View exam &amp; all subjects
-                    </Link>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <NoRecentItems>
-              Your exams will appear here. Start with an exam, then add its
-              subjects and syllabus.
-            </NoRecentItems>
-          )}
-        </HomeSection>
-      ) : null}
-
-      {hasAssessments ? (
-        <div className="grid min-w-0 gap-8 xl:grid-cols-2">
-          <HomeSection
-            id="home-assessments"
-            title="Recent assessments"
-            description="Continue a draft or open a published paper."
-            href={paperHome}
-            action="All papers"
-          >
-            {papers.length ? (
-              <ul className="min-w-0 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-                {papers.map((paper) => (
-                  <li key={paper.id}>
-                    <Link
-                      href={
-                        paper.status === "DRAFT" && canCreate
-                          ? workspaceRoutes.mockTests.edit(slug, paper.id)
-                          : workspaceRoutes.mockTests.detail(slug, paper.id)
-                      }
-                      prefetch={false}
-                      className={rowLink}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold wrap-anywhere">
-                          {paper.title}
-                        </p>
-                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                          <Badge variant="secondary">
-                            {paper.status === "DRAFT" ? "Draft" : "Published"}
-                          </Badge>
-                          <span>{paper.questionCount} questions</span>
-                          <span>
-                            {paper.durationMinutes === null
-                              ? "Untimed"
-                              : `${paper.durationMinutes} min`}
-                          </span>
-                        </div>
-                      </div>
-                      <ArrowRightIcon
-                        className="size-4 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                    </Link>
                   </li>
                 ))}
               </ul>
             ) : (
-              <NoRecentItems>
-                No assessments yet. Create a paper or discover one in Community.
-              </NoRecentItems>
+              <EmptySection title="No exams yet">
+                {canCreate
+                  ? "Create an exam to organize its subjects and syllabus."
+                  : "Exams will appear here when a workspace editor adds them."}
+              </EmptySection>
             )}
           </HomeSection>
-          <HomeSection
-            id="home-attempts"
-            title="Your recent attempts"
-            description="Resume an active test or review a result."
-            href={`${paperHome}?tab=attempts`}
-            action="Full history"
+        ) : null}
+
+        {hasAssessments ? (
+          <div
+            className={cn(
+              "grid min-w-0 content-start gap-6",
+              !hasExamPrep && "md:grid-cols-2"
+            )}
           >
-            {attempts.length ? (
-              <ul className="min-w-0 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-                {attempts.map((attempt) => (
-                  <li
-                    key={attempt.id}
-                    className="flex min-h-24 min-w-0 flex-wrap items-center gap-3 p-4"
-                  >
-                    <div className="min-w-0 flex-1 basis-48">
-                      <p className="text-sm font-semibold wrap-anywhere">
-                        {attempt.title}
-                      </p>
-                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                        <AttemptStatusBadge status={attempt.status} />
-                        <span>{formatAttemptDate(attempt.startedAt)}</span>
-                        {attempt.status === "evaluated" &&
-                        attempt.score !== null ? (
-                          <span className="font-medium text-foreground">
-                            <AttemptScoreValue
-                              score={attempt.score}
-                              maxScore={attempt.maxScore}
-                            />
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-                    {attempt.status === "evaluated" ||
-                    (attempt.status === "in_progress" && canCreate) ? (
-                      <AttemptAction
+            <HomeSection
+              id="home-assessments"
+              title="Recent assessments"
+              href={paperHome}
+              action="All papers"
+            >
+              {papers.length ? (
+                <ul className={cn(panel, "divide-y divide-border")}>
+                  {papers.map((paper) => (
+                    <li key={paper.id}>
+                      <Link
                         href={
-                          attempt.status === "in_progress"
-                            ? workspaceRoutes.mockTests.attempt(
-                                slug,
-                                attempt.id
-                              )
-                            : workspaceRoutes.mockTests.analysis(
-                                slug,
-                                attempt.id
-                              )
+                          paper.status === "DRAFT" && canCreate
+                            ? workspaceRoutes.mockTests.edit(slug, paper.id)
+                            : workspaceRoutes.mockTests.detail(slug, paper.id)
                         }
                         prefetch={false}
-                        action={
-                          attempt.status === "in_progress" ? "resume" : "review"
-                        }
-                        accessibleLabel={`${attempt.status === "in_progress" ? "Resume" : "Review"} ${attempt.title}`}
-                      />
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        {attempt.status === "submitted"
-                          ? "Awaiting evaluation"
-                          : attempt.status === "abandoned"
-                            ? "Not completed"
-                            : "Read-only access"}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <NoRecentItems>
-                Your attempts and results will appear here after you take a
-                test.
-              </NoRecentItems>
-            )}
-          </HomeSection>
-        </div>
+                        className={rowLink}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold wrap-anywhere">
+                            {paper.title}
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+                            <Badge variant="secondary">
+                              {paper.status === "DRAFT" ? "Draft" : "Published"}
+                            </Badge>
+                            <span>
+                              {paper.questionCount}{" "}
+                              {paper.questionCount === 1
+                                ? "question"
+                                : "questions"}
+                            </span>
+                            <span>
+                              {paper.durationMinutes === null
+                                ? "Untimed"
+                                : `${paper.durationMinutes} min`}
+                            </span>
+                          </div>
+                        </div>
+                        <ArrowRightIcon
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <EmptySection title="No assessments yet">
+                  {canCreate
+                    ? "Create a paper or find a shared one in Community."
+                    : "Published workspace assessments will appear here."}
+                </EmptySection>
+              )}
+            </HomeSection>
+            <HomeSection
+              id="home-attempts"
+              title="Your recent attempts"
+              href={`${paperHome}?tab=attempts`}
+              action="Full history"
+            >
+              {attempts.length ? (
+                <ul className={cn(panel, "divide-y divide-border")}>
+                  {attempts.map((attempt) => (
+                    <li
+                      key={attempt.id}
+                      className="flex min-h-16 min-w-0 flex-wrap items-center gap-3 px-4 py-3"
+                    >
+                      <div className="min-w-0 flex-1 basis-32">
+                        <p className="text-sm font-semibold wrap-anywhere">
+                          {attempt.title}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
+                          <AttemptStatusBadge status={attempt.status} />
+                          <time dateTime={attempt.startedAt}>
+                            {formatAttemptDate(attempt.startedAt)}
+                          </time>
+                          {attempt.status === "evaluated" &&
+                          attempt.score !== null ? (
+                            <span className="font-medium text-foreground">
+                              <AttemptScoreValue
+                                score={attempt.score}
+                                maxScore={attempt.maxScore}
+                              />
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                      {attempt.status === "evaluated" ||
+                      (attempt.status === "in_progress" && canCreate) ? (
+                        <AttemptAction
+                          href={
+                            attempt.status === "in_progress"
+                              ? workspaceRoutes.mockTests.attempt(
+                                  slug,
+                                  attempt.id
+                                )
+                              : workspaceRoutes.mockTests.analysis(
+                                  slug,
+                                  attempt.id
+                                )
+                          }
+                          prefetch={false}
+                          action={
+                            attempt.status === "in_progress"
+                              ? "resume"
+                              : "review"
+                          }
+                          accessibleLabel={`${attempt.status === "in_progress" ? "Resume" : "Review"} ${attempt.title}`}
+                        />
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          {attempt.status === "submitted"
+                            ? "Awaiting evaluation"
+                            : attempt.status === "abandoned"
+                              ? "Not completed"
+                              : "Read-only access"}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <EmptySection title="No attempts yet">
+                  Your results and unfinished attempts will appear here after
+                  you start a test.
+                </EmptySection>
+              )}
+            </HomeSection>
+          </div>
+        ) : null}
+      </div>
+
+      {hasAssessments ? (
+        <nav
+          aria-label="Assessment resources"
+          className="flex flex-wrap gap-1 border-t border-border pt-2"
+        >
+          <Link
+            href={workspaceRoutes.mockTests.questions(slug)}
+            prefetch={false}
+            className={textLink}
+          >
+            <LibraryIcon
+              className="size-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            Question bank
+          </Link>
+          <Link
+            href={`${paperHome}?tab=community`}
+            prefetch={false}
+            className={textLink}
+          >
+            <UsersIcon
+              className="size-4 text-muted-foreground"
+              aria-hidden="true"
+            />
+            Community
+          </Link>
+        </nav>
       ) : null}
 
-      {(!hasExamPrep || !hasAssessments) && links.length ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
+      {hasExamPrep !== hasAssessments ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           <p className="text-sm text-muted-foreground">
             {!hasExamPrep
               ? "Add Exam Prep to organize exams and subjects."
@@ -488,7 +479,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
           <Button
             variant="outline"
             className="h-11"
-            render={<Link href="/tools" />}
+            render={<Link href="/tools" prefetch={false} />}
           >
             Browse tools
           </Button>

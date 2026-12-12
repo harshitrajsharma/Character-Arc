@@ -88,7 +88,9 @@ export async function refreshSupabaseSession(request: NextRequest) {
 
   // Fast-path 1: On prefetch, if auth cookies are present, bypass remote auth roundtrips
   if (isPrefetch && hasAuthCookies(request)) {
-    return NextResponse.next({ request })
+    const response = NextResponse.next({ request })
+    if (isProtectedRoute) response.headers.set("Cache-Control", "private, no-store")
+    return response
   }
 
   // Fast-path 2: If a valid JWT cookie exists with > 60s lifetime, bypass remote auth refresh

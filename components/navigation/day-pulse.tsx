@@ -39,7 +39,7 @@ export function DayPulse({ className }: DayPulseProps) {
       <div className="flex items-center gap-2">
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-border">
           <div
-            className="relative h-full overflow-hidden rounded-full transition-[width,background,box-shadow] duration-500 ease-out"
+            className="relative h-full overflow-hidden rounded-full transition-[width,background,box-shadow] duration-500 ease-out motion-reduce:transition-none"
             style={{
               width: `${progress}%`,
               background: `linear-gradient(
@@ -54,7 +54,7 @@ export function DayPulse({ className }: DayPulseProps) {
             }}
           >
             <div
-              className="absolute inset-0 z-10 w-full animate-pulse"
+              className="absolute inset-0 z-10 w-full motion-safe:animate-pulse"
               style={{
                 background:
                   "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.3) 50%, transparent 100%)",
