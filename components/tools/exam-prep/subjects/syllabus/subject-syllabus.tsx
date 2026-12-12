@@ -25,6 +25,8 @@ import type { NavigationTarget } from "../recommendations"
 
 import type { SyllabusStage } from "./syllabus-model"
 
+const noPendingTopics: ReadonlySet<string> = new Set()
+
 type SubjectSyllabusProps = {
   workspaceSlug: string
   examId: string
@@ -104,7 +106,10 @@ export function SubjectSyllabus({
                   chapter={chapter}
                   progressPolicy={subject.progressPolicy}
                   stage={syllabus.stage}
-                  pendingTopicIds={syllabus.pendingTopicIds}
+                  pendingTopicIds={
+                    syllabus.pendingTopicsByChapter.get(chapter.id) ??
+                    noPendingTopics
+                  }
                   navigationTarget={navigationTarget}
                   onNavigationComplete={onNavigationComplete}
                   onTopicsChange={syllabus.updateTopics}

@@ -136,7 +136,7 @@ export function SyllabusTopicRow({
           <Checkbox
             checked={topic.learningStatus}
             onCheckedChange={(checked) => onProgress(topic, checked === true)}
-            disabled={pending}
+            aria-describedby={pending ? `topic-saving-${topic.id}` : undefined}
             aria-label={`Mark ${topic.name} as learned`}
             className="data-checked:!border-success data-checked:!bg-success data-checked:!text-success-foreground dark:data-checked:!bg-success"
           />
@@ -164,8 +164,12 @@ export function SyllabusTopicRow({
       </div>
 
       {stage === "learning" ? (
-        <span className="hidden text-xs text-muted-foreground sm:inline sm:flex-1 sm:text-right">
-          {topic.learningStatus ? "Learned" : "Pending"}
+        <span
+          id={`topic-saving-${topic.id}`}
+          role={pending ? "status" : undefined}
+          className="sr-only text-xs text-muted-foreground sm:not-sr-only sm:flex-1 sm:text-right"
+        >
+          {pending ? "Saving…" : topic.learningStatus ? "Learned" : "Pending"}
         </span>
       ) : (
         <div className="col-span-3 col-start-1 row-start-2 flex w-full items-center border-t border-border/50 bg-muted/20 p-2.5 px-3 sm:contents">

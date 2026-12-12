@@ -9,7 +9,10 @@ import {
   type ReactNode,
 } from "react"
 
-import { withCalculatedSubjectProgress } from "@/lib/tools/exam-prep/progress/subject-rollup"
+import {
+  createChapterProgressSelector,
+  withCalculatedSubjectProgress,
+} from "@/lib/tools/exam-prep/progress/subject-rollup"
 import type {
   ChapterWithRelations,
   ScheduledTest,
@@ -94,9 +97,13 @@ export function SubjectProgressProvider({
     }))
   }, [])
 
+  const calculateChapter = useMemo(
+    () => createChapterProgressSelector(sourceSubject.progressPolicy),
+    [sourceSubject.progressPolicy]
+  )
   const subject = useMemo(
-    () => withCalculatedSubjectProgress(sourceSubject),
-    [sourceSubject]
+    () => withCalculatedSubjectProgress(sourceSubject, calculateChapter),
+    [sourceSubject, calculateChapter]
   )
 
   const value = useMemo(

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useCallback, useLayoutEffect, useRef, useState } from "react"
 import {
   KeyboardSensor,
   PointerSensor,
@@ -25,12 +25,12 @@ import {
 import type { BaseTopic } from "@/types/progressapp/domain"
 
 import {
-  applyTopicProgress,
   applyTopicUpdate,
   type SyllabusItemUpdate,
   type SyllabusStage,
 } from "./syllabus-model"
 import { useSubjectProgress } from "../subject-progress-context"
+import { createTopicProgressQueue } from "./topic-progress-queue"
 
 export function useSubjectSyllabus(
   workspaceSlug: string,
@@ -40,21 +40,28 @@ export function useSubjectSyllabus(
   const { subject, updateChapters } = useSubjectProgress()
   const setStage = onStageChange
   const chapters = subject.chapters
-  const [pendingTopicIds, setPendingTopicIds] = useState<Set<string>>(
-    () => new Set()
-  )
+  const chaptersRef = useRef(chapters)
+  useLayoutEffect(() => {
+    chaptersRef.current = chapters
+  }, [chapters])
+  const [pendingTopicsByChapter, setPendingTopicsByChapter] = useState<
+    ReadonlyMap<string, ReadonlySet<string>>
+  >(() => new Map())
   const chapterSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
 
-  function updateTopics(chapterId: string, topics: BaseTopic[]) {
-    updateChapters((current) =>
-      current.map((chapter) =>
-        chapter.id === chapterId ? { ...chapter, topics } : chapter
+  const updateTopics = useCallback(
+    (chapterId: string, topics: BaseTopic[]) => {
+      updateChapters((current) =>
+        current.map((chapter) =>
+          chapter.id === chapterId ? { ...chapter, topics } : chapter
+        )
       )
-    )
-  }
+    },
+    [updateChapters]
+  )
 
   async function handleChapterDragEnd(event: DragEndEvent) {
     if (!event.over || event.active.id === event.over.id) return
@@ -88,215 +95,262 @@ export function useSubjectSyllabus(
     }
   }
 
-  async function handleChapterUpdate(
-    chapterId: string,
-    update: SyllabusItemUpdate
-  ) {
-    const previousChapter = chapters.find((chapter) => chapter.id === chapterId)
-    if (!previousChapter) return
-
-    updateChapters((current) =>
-      current.map((chapter) =>
-        chapter.id === chapterId ? { ...chapter, ...update } : chapter
+  const handleChapterUpdate = useCallback(
+    async (chapterId: string, update: SyllabusItemUpdate) => {
+      const previousChapter = chaptersRef.current.find(
+        (chapter) => chapter.id === chapterId
       )
-    )
-    try {
-      await updateSyllabusItemAction({
-        workspaceSlug,
-        kind: "chapter",
-        id: chapterId,
-        name: update.name,
-        important: update.important,
-      })
-    } catch (error) {
+      if (!previousChapter) return
+
       updateChapters((current) =>
         current.map((chapter) =>
-          chapter.id === chapterId ? previousChapter : chapter
+          chapter.id === chapterId ? { ...chapter, ...update } : chapter
         )
       )
-      toast.error(
-        error instanceof Error ? error.message : "Could not update the chapter."
-      )
-      throw error
-    }
-  }
-
-  async function handleChapterDelete(chapterId: string) {
-    const previousChapters = chapters
-    updateChapters((current) =>
-      current.filter((chapter) => chapter.id !== chapterId)
-    )
-
-    try {
-      await deleteSyllabusItemAction({
-        workspaceSlug,
-        kind: "chapter",
-        id: chapterId,
-      })
-    } catch (error) {
-      updateChapters(previousChapters)
-      toast.error(
-        error instanceof Error ? error.message : "Could not delete the chapter."
-      )
-      throw error
-    }
-  }
-
-  async function handleTopicUpdate(
-    chapterId: string,
-    topicId: string,
-    update: SyllabusItemUpdate
-  ) {
-    const chapter = chapters.find((candidate) => candidate.id === chapterId)
-    const previousTopic = chapter?.topics.find((topic) => topic.id === topicId)
-    if (!chapter || !previousTopic) return
-
-    updateTopics(
-      chapterId,
-      chapter.topics.map((topic) =>
-        topic.id === topicId ? applyTopicUpdate(topic, update) : topic
-      )
-    )
-    try {
-      await updateSyllabusItemAction({
-        workspaceSlug,
-        kind: "topic",
-        id: topicId,
-        name: update.name,
-        important: update.important,
-      })
-    } catch (error) {
-      updateChapters((current) =>
-        current.map((currentChapter) =>
-          currentChapter.id === chapterId
-            ? {
-                ...currentChapter,
-                topics: currentChapter.topics.map((topic) =>
-                  topic.id === topicId ? previousTopic : topic
-                ),
-              }
-            : currentChapter
-        )
-      )
-      toast.error(
-        error instanceof Error ? error.message : "Could not update the topic."
-      )
-      throw error
-    }
-  }
-
-  async function handleTopicDelete(chapterId: string, topicId: string) {
-    const previousTopics = chapters.find(
-      (chapter) => chapter.id === chapterId
-    )?.topics
-    if (!previousTopics) return
-
-    updateTopics(
-      chapterId,
-      previousTopics.filter((topic) => topic.id !== topicId)
-    )
-    try {
-      await deleteSyllabusItemAction({
-        workspaceSlug,
-        kind: "topic",
-        id: topicId,
-      })
-    } catch (error) {
-      updateTopics(chapterId, previousTopics)
-      toast.error(
-        error instanceof Error ? error.message : "Could not delete the topic."
-      )
-      throw error
-    }
-  }
-
-  async function handleTopicProgress(
-    chapterId: string,
-    topic: BaseTopic,
-    value: boolean | number
-  ) {
-    if (pendingTopicIds.has(topic.id)) return
-    const chapter = chapters.find((candidate) => candidate.id === chapterId)
-    if (!chapter) return
-
-    const nextTopics = chapter.topics.map((candidate) =>
-      candidate.id === topic.id
-        ? applyTopicProgress(candidate, stage, value)
-        : candidate
-    )
-    const learnedNow =
-      stage === "learning" && value === true && !topic.learningStatus
-    const chapterWasLearned =
-      chapter.topics.length > 0 &&
-      chapter.topics.every((candidate) => candidate.learningStatus)
-    const chapterIsLearned =
-      nextTopics.length > 0 &&
-      nextTopics.every((candidate) => candidate.learningStatus)
-
-    setPendingTopicIds((current) => new Set(current).add(topic.id))
-    updateTopics(chapterId, nextTopics)
-
-    try {
-      if (stage === "learning") {
-        await updateTopicStageAction({
+      try {
+        await updateSyllabusItemAction({
           workspaceSlug,
-          topicId: topic.id,
-          stage,
-          learned: value === true,
+          kind: "chapter",
+          id: chapterId,
+          name: update.name,
+          important: update.important,
+        })
+      } catch (error) {
+        updateChapters((current) =>
+          current.map((chapter) =>
+            chapter.id === chapterId
+              ? {
+                  ...chapter,
+                  name: previousChapter.name,
+                  important: previousChapter.important,
+                }
+              : chapter
+          )
+        )
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Could not update the chapter."
+        )
+        throw error
+      }
+    },
+    [updateChapters, workspaceSlug]
+  )
+
+  const handleChapterDelete = useCallback(
+    async (chapterId: string) => {
+      const previousChapters = chaptersRef.current
+      updateChapters((current) =>
+        current.filter((chapter) => chapter.id !== chapterId)
+      )
+
+      try {
+        await deleteSyllabusItemAction({
+          workspaceSlug,
+          kind: "chapter",
+          id: chapterId,
+        })
+      } catch (error) {
+        updateChapters(previousChapters)
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Could not delete the chapter."
+        )
+        throw error
+      }
+    },
+    [updateChapters, workspaceSlug]
+  )
+
+  const handleTopicUpdate = useCallback(
+    async (chapterId: string, topicId: string, update: SyllabusItemUpdate) => {
+      const chapter = chaptersRef.current.find(
+        (candidate) => candidate.id === chapterId
+      )
+      const previousTopic = chapter?.topics.find(
+        (topic) => topic.id === topicId
+      )
+      if (!chapter || !previousTopic) return
+
+      updateTopics(
+        chapterId,
+        chapter.topics.map((topic) =>
+          topic.id === topicId ? applyTopicUpdate(topic, update) : topic
+        )
+      )
+      try {
+        await updateSyllabusItemAction({
+          workspaceSlug,
+          kind: "topic",
+          id: topicId,
+          name: update.name,
+          important: update.important,
+        })
+      } catch (error) {
+        updateChapters((current) =>
+          current.map((currentChapter) =>
+            currentChapter.id === chapterId
+              ? {
+                  ...currentChapter,
+                  topics: currentChapter.topics.map((topic) =>
+                    topic.id === topicId ? previousTopic : topic
+                  ),
+                }
+              : currentChapter
+          )
+        )
+        toast.error(
+          error instanceof Error ? error.message : "Could not update the topic."
+        )
+        throw error
+      }
+    },
+    [updateChapters, updateTopics, workspaceSlug]
+  )
+
+  const handleTopicDelete = useCallback(
+    async (chapterId: string, topicId: string) => {
+      const previousTopics = chaptersRef.current.find(
+        (chapter) => chapter.id === chapterId
+      )?.topics
+      if (!previousTopics) return
+
+      updateTopics(
+        chapterId,
+        previousTopics.filter((topic) => topic.id !== topicId)
+      )
+      try {
+        await deleteSyllabusItemAction({
+          workspaceSlug,
+          kind: "topic",
+          id: topicId,
+        })
+      } catch (error) {
+        updateTopics(chapterId, previousTopics)
+        toast.error(
+          error instanceof Error ? error.message : "Could not delete the topic."
+        )
+        throw error
+      }
+    },
+    [updateTopics, workspaceSlug]
+  )
+
+  const celebrateLearned = useCallback(
+    ({ chapterId, topicId }: { chapterId: string; topicId: string }) => {
+      const chapter = chaptersRef.current.find((item) => item.id === chapterId)
+      const topic = chapter?.topics.find((item) => item.id === topicId)
+      if (!chapter || !topic) return
+      if (
+        chapter.topics.every(
+          (item) => item.id === topicId || item.learningStatus
+        )
+      ) {
+        celebrateChapterCompletion()
+        toast.success(`${chapter.name} complete!`, {
+          description: "Every topic in this chapter is learned.",
         })
       } else {
-        await setTopicProgressAction({
-          workspaceSlug,
-          topicId: topic.id,
-          stage,
-          count: Number(value),
+        celebrateTopicCompletion()
+        toast.success(`${topic.name} learned`, {
+          description: "Nice work. Keep the momentum going.",
         })
       }
-      if (learnedNow) {
-        if (!chapterWasLearned && chapterIsLearned) {
-          celebrateChapterCompletion()
-          toast.success(`${chapter.name} complete!`, {
-            description: "Every topic in this chapter is learned.",
-          })
-        } else {
-          celebrateTopicCompletion()
-          toast.success(`${topic.name} learned`, {
-            description: "Nice work. Keep the momentum going.",
-          })
+    },
+    []
+  )
+
+  const progressQueue = useRef<{
+    workspaceSlug: string
+    subjectId: string
+    enqueue: ReturnType<typeof createTopicProgressQueue>
+  } | null>(null)
+  const handleTopicProgress = useCallback(
+    (chapterId: string, topic: BaseTopic, value: boolean | number) => {
+      if (
+        !progressQueue.current ||
+        progressQueue.current.workspaceSlug !== workspaceSlug ||
+        progressQueue.current.subjectId !== subject.id
+      ) {
+        progressQueue.current = {
+          workspaceSlug,
+          subjectId: subject.id,
+          enqueue: createTopicProgressQueue({
+            save: (topicId, change) =>
+              change.stage === "learning"
+                ? updateTopicStageAction({
+                    workspaceSlug,
+                    topicId,
+                    stage: change.stage,
+                    learned: change.value,
+                  })
+                : setTopicProgressAction({
+                    workspaceSlug,
+                    topicId,
+                    stage: change.stage,
+                    count: change.value,
+                  }),
+            publish: ({ chapterId, topicId }, progress, pending) => {
+              updateChapters((current) =>
+                current.map((chapter) =>
+                  chapter.id === chapterId
+                    ? {
+                        ...chapter,
+                        topics: chapter.topics.map((topic) =>
+                          topic.id === topicId
+                            ? { ...topic, ...progress }
+                            : topic
+                        ),
+                      }
+                    : chapter
+                )
+              )
+              setPendingTopicsByChapter((current) => {
+                const existing = current.get(chapterId)
+                if ((existing?.has(topicId) ?? false) === pending)
+                  return current
+                const topicIds = new Set(existing)
+                if (pending) topicIds.add(topicId)
+                else topicIds.delete(topicId)
+                const next = new Map(current)
+                if (topicIds.size > 0) next.set(chapterId, topicIds)
+                else next.delete(chapterId)
+                return next
+              })
+            },
+            reportError: (error) => {
+              toast.error(
+                error instanceof Error
+                  ? error.message
+                  : "Could not update topic progress.",
+                {
+                  description:
+                    "Reload to confirm the saved value if your connection was interrupted.",
+                }
+              )
+            },
+            learned: celebrateLearned,
+          }),
         }
       }
-    } catch (error) {
-      updateChapters((current) =>
-        current.map((currentChapter) =>
-          currentChapter.id === chapterId
-            ? {
-                ...currentChapter,
-                topics: currentChapter.topics.map((candidate) =>
-                  candidate.id === topic.id ? topic : candidate
-                ),
-              }
-            : currentChapter
-        )
+      progressQueue.current.enqueue(
+        chapterId,
+        topic,
+        stage === "learning"
+          ? { stage, value: value === true }
+          : { stage, value: Number(value) }
       )
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not update topic progress."
-      )
-    } finally {
-      setPendingTopicIds((current) => {
-        const next = new Set(current)
-        next.delete(topic.id)
-        return next
-      })
-    }
-  }
+    },
+    [workspaceSlug, subject.id, updateChapters, celebrateLearned, stage]
+  )
 
   return {
     chapterSensors,
     chapters,
     stage,
-    pendingTopicIds,
+    pendingTopicsByChapter,
     setStage,
     updateTopics,
     handleChapterDragEnd,
