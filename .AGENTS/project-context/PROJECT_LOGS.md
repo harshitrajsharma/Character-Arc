@@ -17,6 +17,13 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-12 — Cloud product engineering pass
+
+- Moved Assessments data loading to the active tab and parallelized independent exam hierarchy reads while preserving workspace and installation authorization.
+- Refactored the workspace home and desktop/mobile navigation. The shell restores the sidebar preference and keeps shared breadcrumb segments mounted during route changes.
+- Narrowed MCP invocation to the requested installation, published inventory result schemas, and kept idempotency bindings authoritative during concurrent and failed runs.
+- See [the engineering validation record](../engineering/VALIDATION.md) for browser, MCP, performance and build evidence.
+
 ### [2026-11-12] — Phase 4: Client Prefetch Tuning, Shell Re-render Elimination & Bundle Optimization
 
 #### 1. Context & Motivation
