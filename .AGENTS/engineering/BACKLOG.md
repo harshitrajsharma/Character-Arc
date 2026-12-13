@@ -27,7 +27,7 @@
 | P0 | Bounded hosted grading, automatic deadlines, queue health and recovery | Protected loopback HTTP worker verified. Activate and verify the Vercel/Supabase scheduler in authorized staging. |
 | P1 | Native provisioning and navigation | Native navigation and normal use passed Chromium. Provisioning tests cover absent installations, existing grants and concurrent initialization. |
 | P1 | Immutable publication and historical provenance | Passed authenticated publication, republishing and original-grade checks. Legacy attempts retain their current association. |
-| P1 | Fixed-time result release and solution policy | Implemented with a durable `RELEASE` phase and immutable per-publication policy. |
+| P1 | Fixed-time result release and solution policy | Passed local PostgreSQL, MCP and Chromium checks for held scores, deferred evidence, policy inheritance and solution redaction. Verify the scheduler in authorized staging. |
 | P1 | Scheduled assessment sessions | Pending availability windows, eligibility, attempt limits and a hard cohort deadline. Reuse the existing engine and result-release phase. |
 | P1 | Pool and admission tuning, production profile | Validated initial budgets and local 65-question waves. The 500-candidate receipt target remains open. Verify a production-like HTTPS load and actual hosted connection limits. |
 | P1 | Learner overview, Exam Prep, navigation and checklist performance | Preserve existing measured behaviour. Profile representative real routes before larger changes. |
