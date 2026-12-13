@@ -81,77 +81,48 @@ export async function writeAttemptEvidence(
     }
   }
 
-  if (evidenceRows.length > 0) {
-    await tx.progressEvidence.createMany({
-      data: evidenceRows,
-    })
-  }
+  if (!evidenceRows.length) return evidenceIds
 
-  for (const blockId of blockKeys) {
-    await rebuildTopicProgress(tx, {
+  await tx.progressEvidence.createMany({ data: evidenceRows })
+  const totals = await tx.progressEvidence.groupBy({
+    by: ["blockId"],
+    where: {
       workspaceId: args.workspaceId,
       userId: args.userId,
-      blockId,
-      occurredAt: args.occurredAt,
+      blockId: { in: [...blockKeys] },
+      sourceType: EvidenceSourceType.ASSESSMENT_ATTEMPT,
+    },
+    _sum: { numericValue: true, maxValue: true },
+    _count: { _all: true },
+    _max: { occurredAt: true },
+    orderBy: { blockId: "asc" },
+  })
+
+  for (const row of totals) {
+    if (!row.blockId) continue
+    const evidenceCount = row._count._all
+    const totalNumerator = Number(row._sum.numericValue ?? 0)
+    const totalDenominator = Number(row._sum.maxValue ?? 0)
+    const progress = {
+      proficiency:
+        totalDenominator > 0
+          ? round2(Math.min(100, (totalNumerator * 100) / totalDenominator))
+          : 0,
+      confidence: confidenceForCount(evidenceCount),
+      evidenceCount,
+      lastPracticedAt: row._max.occurredAt ?? args.occurredAt,
+    }
+    await tx.topicProgress.upsert({
+      where: { userId_blockId: { userId: args.userId, blockId: row.blockId } },
+      create: {
+        workspaceId: args.workspaceId,
+        userId: args.userId,
+        blockId: row.blockId,
+        ...progress,
+      },
+      update: progress,
     })
   }
 
   return evidenceIds
-}
-
-/**
- * Recomputes the TopicProgress projection for one (user, block) from the
- * block's ASSESSMENT_ATTEMPT evidence. Proficiency is the weighted marks
- * ratio; confidence grows with evidence count.
- */
-async function rebuildTopicProgress(
-  tx: Prisma.TransactionClient,
-  args: {
-    workspaceId: string
-    userId: string
-    blockId: string
-    occurredAt: Date
-  }
-): Promise<void> {
-  const evidence = await tx.progressEvidence.findMany({
-    where: {
-      workspaceId: args.workspaceId,
-      userId: args.userId,
-      blockId: args.blockId,
-      sourceType: EvidenceSourceType.ASSESSMENT_ATTEMPT,
-    },
-    select: { numericValue: true, maxValue: true },
-  })
-
-  let totalNumerator = 0
-  let totalDenominator = 0
-  for (const row of evidence) {
-    totalNumerator += Number(row.numericValue ?? 0)
-    totalDenominator += Number(row.maxValue ?? 0)
-  }
-
-  const proficiency =
-    totalDenominator > 0
-      ? round2(Math.min(100, (totalNumerator / totalDenominator) * 100))
-      : 0
-  const confidence = confidenceForCount(evidence.length)
-
-  await tx.topicProgress.upsert({
-    where: { userId_blockId: { userId: args.userId, blockId: args.blockId } },
-    create: {
-      workspaceId: args.workspaceId,
-      userId: args.userId,
-      blockId: args.blockId,
-      proficiency,
-      confidence,
-      evidenceCount: evidence.length,
-      lastPracticedAt: args.occurredAt,
-    },
-    update: {
-      proficiency,
-      confidence,
-      evidenceCount: evidence.length,
-      lastPracticedAt: args.occurredAt,
-    },
-  })
 }

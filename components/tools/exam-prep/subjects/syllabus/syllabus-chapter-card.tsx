@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  memo,
   useState,
   useRef,
   useCallback,
@@ -94,7 +95,7 @@ type SyllabusChapterCardProps = {
   localDate?: string
 }
 
-export function SyllabusChapterCard({
+export const SyllabusChapterCard = memo(function SyllabusChapterCard({
   workspaceSlug,
   examId,
   subjectId,
@@ -112,20 +113,16 @@ export function SyllabusChapterCard({
   onTopicDelete,
   localDate,
 }: SyllabusChapterCardProps) {
-  const { subject, upsertScheduledTest } = useSubjectProgress()
   const [isAddingTopic, setIsAddingTopic] = useState(false)
   const [isSchedulePlannerOpen, setIsSchedulePlannerOpen] = useState(false)
   const collapseKey = `exam-prep:chapter:${chapter.id}:collapsed`
 
   // Hydration-safe, effect-free collapse restore: the server snapshot is
   // always collapsed, then React re-renders from localStorage before paint.
-  const subscribeToCollapse = useCallback(
-    (onStoreChange: () => void) => {
-      window.addEventListener("storage", onStoreChange)
-      return () => window.removeEventListener("storage", onStoreChange)
-    },
-    []
-  )
+  const subscribeToCollapse = useCallback((onStoreChange: () => void) => {
+    window.addEventListener("storage", onStoreChange)
+    return () => window.removeEventListener("storage", onStoreChange)
+  }, [])
   const readCollapseSnapshot = useCallback(
     () => window.localStorage.getItem(collapseKey),
     [collapseKey]
@@ -444,18 +441,43 @@ export function SyllabusChapterCard({
       ) : null}
 
       {isSchedulePlannerOpen ? (
-        <SubjectTestPlannerDialog
+        <ChapterSchedulePlanner
           workspaceSlug={workspaceSlug}
           examId={examId}
-          open={isSchedulePlannerOpen}
           onOpenChange={setIsSchedulePlannerOpen}
           subjectId={subjectId}
-          subjectName={subject.name}
-          chapters={subject.chapters}
-          defaultChapterId={chapter.id}
-          onSuccess={upsertScheduledTest}
+          chapterId={chapter.id}
         />
       ) : null}
     </Card>
+  )
+})
+
+function ChapterSchedulePlanner({
+  workspaceSlug,
+  examId,
+  subjectId,
+  chapterId,
+  onOpenChange,
+}: {
+  workspaceSlug: string
+  examId: string
+  subjectId: string
+  chapterId: string
+  onOpenChange: (open: boolean) => void
+}) {
+  const { subject, upsertScheduledTest } = useSubjectProgress()
+  return (
+    <SubjectTestPlannerDialog
+      workspaceSlug={workspaceSlug}
+      examId={examId}
+      open
+      onOpenChange={onOpenChange}
+      subjectId={subjectId}
+      subjectName={subject.name}
+      chapters={subject.chapters}
+      defaultChapterId={chapterId}
+      onSuccess={upsertScheduledTest}
+    />
   )
 }

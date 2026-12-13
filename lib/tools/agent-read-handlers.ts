@@ -3,6 +3,7 @@ import { z } from "zod"
 import { prisma } from "@/lib/prisma"
 import type { Prisma, PrismaClient } from "@/generated/prisma/client"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
+import { gradingStatus } from "@/lib/tools/mock-tests/submission-receipt"
 import { agentStudyBlockWhere } from "@/lib/tools/agent-action-access"
 import type {
   ToolActionResult,
@@ -829,12 +830,19 @@ export function createAgentReadExecutor(
             assessmentId: true,
             status: true,
             startedAt: true,
+            deadlineAt: true,
             submittedAt: true,
             evaluatedAt: true,
+            answerRevision: true,
+            gradingJob: { select: { status: true } },
             score: true,
             maxScore: true,
             timeSpentSeconds: true,
-            assessment: { select: { block: { select: { title: true } } } },
+            assessment: {
+              select: {
+                block: { select: { title: true } },
+              },
+            },
           },
         })
         const items = rows.slice(0, args.limit)
@@ -845,6 +853,9 @@ export function createAgentReadExecutor(
             assessmentId: row.assessmentId,
             assessmentTitle: row.assessment.block.title,
             status: row.status,
+            answerRevision: row.answerRevision,
+            deadlineAt: row.deadlineAt?.toISOString() ?? null,
+            gradingStatus: gradingStatus(row.status, row.gradingJob?.status),
             startedAt: row.startedAt.toISOString(),
             submittedAt: row.submittedAt?.toISOString() ?? null,
             evaluatedAt: row.evaluatedAt?.toISOString() ?? null,

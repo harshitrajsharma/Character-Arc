@@ -34,7 +34,7 @@ export function TopicProgressStepper({
 }: TopicProgressStepperProps) {
   const targetMet = count >= required
   const isOverachieving = count > required
-  const controlsDisabled = pending || locked
+  const controlsDisabled = locked
   const lockHint = "Mark the topic as learned before recording progress."
 
   return (
@@ -44,6 +44,7 @@ export function TopicProgressStepper({
       aria-label={`${stage} progress: ${count} completed, target ${required}${
         locked ? `; ${lockHint}` : ""
       }`}
+      aria-busy={pending}
     >
       <Button
         type="button"
@@ -57,6 +58,11 @@ export function TopicProgressStepper({
       >
         <MinusIcon />
       </Button>
+      {pending ? (
+        <span role="status" className="sr-only">
+          Saving progress…
+        </span>
+      ) : null}
 
       {isOverachieving ? (
         <Badge

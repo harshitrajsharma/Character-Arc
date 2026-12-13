@@ -20,10 +20,7 @@ import { Prisma, ToolRunStatus } from "../../generated/prisma/client"
 const SERIALIZABLE_TRANSACTION_ATTEMPTS = 3
 
 export function hashInput(input: unknown): string {
-  return crypto
-    .createHash("sha256")
-    .update(canonicalJson(input))
-    .digest("hex")
+  return crypto.createHash("sha256").update(canonicalJson(input)).digest("hex")
 }
 
 function canonicalJson(value: unknown): string {
@@ -55,7 +52,8 @@ export function requireActor(principal: ToolExecutionPrincipal) {
 }
 
 export async function withMockTestsSerializableTransaction<T>(
-  operation: (tx: Prisma.TransactionClient) => Promise<T>
+  operation: (tx: Prisma.TransactionClient) => Promise<T>,
+  maxWait?: number
 ) {
   let lastError: unknown
 
@@ -67,6 +65,7 @@ export async function withMockTestsSerializableTransaction<T>(
     try {
       return await prisma.$transaction(operation, {
         timeout: 30000,
+        maxWait,
       })
     } catch (error) {
       lastError = error
@@ -185,7 +184,12 @@ function resolveExistingRun(
   handlerVersion: string,
   inputHash: string
 ): ReservedToolRun {
-  assertToolRunBinding(existing, { actorId, actionKey, handlerVersion, inputHash })
+  assertToolRunBinding(existing, {
+    actorId,
+    actionKey,
+    handlerVersion,
+    inputHash,
+  })
   if (existing.status === ToolRunStatus.SUCCEEDED) {
     return { runId: existing.id, replay: readSucceededRun(existing) }
   }
@@ -196,7 +200,10 @@ function resolveExistingRun(
     )
   }
   if (existing.status === ToolRunStatus.CANCELLED) {
-    throw new ToolActionExecutionError("The previous action was cancelled.", "RUN_FAILED")
+    throw new ToolActionExecutionError(
+      "The previous action was cancelled.",
+      "RUN_FAILED"
+    )
   }
   throw new ToolActionExecutionError(
     "This action is already being processed. Retry shortly with the same key and arguments.",
@@ -209,7 +216,8 @@ export async function reserveMockTestsRun(
   principal: ToolExecutionPrincipal,
   handlerVersion: string,
   actionKey: string,
-  actionInput: object
+  actionInput: object,
+  transaction?: Prisma.TransactionClient
 ): Promise<ReservedToolRun> {
   const actorId = requireActor(principal)
   const inputHash = hashInput(actionInput)
@@ -219,65 +227,69 @@ export async function reserveMockTestsRun(
     key: input.idempotencyKey,
   })}`
 
-  try {
-    return await withMockTestsSerializableTransaction(async (tx) => {
-      const installation = await requireRuntimeAuthorization(
-        tx,
-        input,
-        actorId
-      )
-      const existing = await tx.toolRun.findFirst({
-        where: {
-          installationId: input.installationId,
-          actorId,
-          actionKey,
-          idempotencyKey: scopedIdempotencyKey,
-        },
-        include: { payload: { select: { output: true } } },
-      })
-      if (existing) {
-        if (existing.status === ToolRunStatus.FAILED) {
-          assertToolRunBinding(existing, { actorId, actionKey, handlerVersion, inputHash })
-          // A failed attempt never committed its domain changes, so a retry
-          // with the same idempotency key is a fresh attempt instead of a
-          // permanently poisoned key.
-          await tx.toolRunPayload.deleteMany({
-            where: { toolRunId: existing.id },
-          })
-          await tx.toolRun.delete({ where: { id: existing.id } })
-        } else {
-          return resolveExistingRun(
-            existing,
-            actorId,
-            actionKey,
-            handlerVersion,
-            inputHash
-          )
-        }
-      }
-
-      const run = await tx.toolRun.create({
-        data: {
-          id: crypto.randomUUID(),
-          workspaceId: input.workspaceId,
-          installationId: input.installationId,
-          toolReleaseId: installation.toolReleaseId,
+  async function reserve(tx: Prisma.TransactionClient) {
+    const installation = await requireRuntimeAuthorization(tx, input, actorId)
+    const existing = await tx.toolRun.findFirst({
+      where: {
+        installationId: input.installationId,
+        actorId,
+        actionKey,
+        idempotencyKey: scopedIdempotencyKey,
+      },
+      include: { payload: { select: { output: true } } },
+    })
+    if (existing) {
+      if (existing.status === ToolRunStatus.FAILED) {
+        assertToolRunBinding(existing, {
           actorId,
           actionKey,
           handlerVersion,
-          invocationSource: principal.invocationSource,
-          idempotencyKey: scopedIdempotencyKey,
           inputHash,
-          manifestHash: hashInput(installation.toolRelease.manifest),
-          status: ToolRunStatus.RUNNING,
-          startedAt: new Date(),
-          payload: {
-            create: { input: actionInput as Prisma.InputJsonValue },
-          },
+        })
+        // A failed attempt never committed its domain changes, so a retry
+        // with the same idempotency key is a fresh attempt instead of a
+        // permanently poisoned key.
+        await tx.toolRunPayload.deleteMany({
+          where: { toolRunId: existing.id },
+        })
+        await tx.toolRun.delete({ where: { id: existing.id } })
+      } else {
+        return resolveExistingRun(
+          existing,
+          actorId,
+          actionKey,
+          handlerVersion,
+          inputHash
+        )
+      }
+    }
+
+    const run = await tx.toolRun.create({
+      data: {
+        id: crypto.randomUUID(),
+        workspaceId: input.workspaceId,
+        installationId: input.installationId,
+        toolReleaseId: installation.toolReleaseId,
+        actorId,
+        actionKey,
+        handlerVersion,
+        invocationSource: principal.invocationSource,
+        idempotencyKey: scopedIdempotencyKey,
+        inputHash,
+        manifestHash: hashInput(installation.toolRelease.manifest),
+        status: ToolRunStatus.RUNNING,
+        startedAt: new Date(),
+        payload: {
+          create: { input: actionInput as Prisma.InputJsonValue },
         },
-      })
-      return { runId: run.id, replay: null }
+      },
     })
+    return { runId: run.id, replay: null }
+  }
+
+  if (transaction) return reserve(transaction)
+  try {
+    return await withMockTestsSerializableTransaction(reserve)
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -362,4 +374,3 @@ export async function failMockTestsRunAndThrow(
   if (isPublicError) throw error
   throw new ToolActionExecutionError(message, "RUN_FAILED")
 }
-

@@ -12,12 +12,13 @@ import type {
   StudyPathEngineInput,
 } from "@/lib/tools/exam-prep/study-path/types"
 import { DEFAULT_SUBJECT_PROGRESS_POLICY } from "@/lib/tools/exam-prep/progress/policy"
+import type { BaseTopic } from "@/types/progressapp/domain"
 
 const NOW = new Date("2026-07-23T00:00:00.000Z")
 
 describe("Study Path UI Integration & Helpers", () => {
   test("optimistic topic progress records completion evidence dates", () => {
-    const topic = {
+    const topic: BaseTopic = {
       id: "topic-1",
       name: "Topic 1",
       important: false,

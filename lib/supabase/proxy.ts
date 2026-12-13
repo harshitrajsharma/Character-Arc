@@ -6,11 +6,14 @@ import {
 } from "@/lib/auth/verification-errors"
 
 export function hasAuthCookies(request: NextRequest): boolean {
-  return request.cookies.getAll().some(
-    (c) =>
-      (/^sb-.*-auth-token(\.\d+)?$/.test(c.name) || c.name.startsWith("sb-")) &&
-      c.value.length > 0
-  )
+  return request.cookies
+    .getAll()
+    .some(
+      (c) =>
+        (/^sb-.*-auth-token(\.\d+)?$/.test(c.name) ||
+          c.name.startsWith("sb-")) &&
+        c.value.length > 0
+    )
 }
 
 export function extractJwtPayloadFromCookies(
@@ -58,8 +61,7 @@ export function extractJwtPayloadFromCookies(
   try {
     const session = JSON.parse(sessionJson)
     const token =
-      session?.access_token ||
-      (typeof session === "string" ? session : null)
+      session?.access_token || (typeof session === "string" ? session : null)
     if (!token || typeof token !== "string") return null
     const parts = token.split(".")
     if (parts.length !== 3) return null
@@ -70,16 +72,17 @@ export function extractJwtPayloadFromCookies(
 }
 
 export async function refreshSupabaseSession(request: NextRequest) {
-  const isProtectedRoute = [
-    "/dashboard",
-    "/tools",
-    "/workspace",
-    "/assessments",
-  ].some(
-    (prefix) =>
-      request.nextUrl.pathname === prefix ||
-      request.nextUrl.pathname.startsWith(`${prefix}/`)
+  const isSharedPaper = /^\/assessments\/share\/[^/]+\/?$/.test(
+    request.nextUrl.pathname
   )
+  const isProtectedRoute =
+    !isSharedPaper &&
+    ["/dashboard", "/tools", "/workspace", "/assessments"].some(
+      (prefix) =>
+        request.nextUrl.pathname === prefix ||
+        request.nextUrl.pathname.startsWith(`${prefix}/`)
+    )
+  const isPrivateResponse = isProtectedRoute || isSharedPaper
 
   const isPrefetch =
     request.headers.get("next-router-prefetch") === "1" ||
@@ -89,7 +92,8 @@ export async function refreshSupabaseSession(request: NextRequest) {
   // Fast-path 1: On prefetch, if auth cookies are present, bypass remote auth roundtrips
   if (isPrefetch && hasAuthCookies(request)) {
     const response = NextResponse.next({ request })
-    if (isProtectedRoute) response.headers.set("Cache-Control", "private, no-store")
+    if (isPrivateResponse)
+      response.headers.set("Cache-Control", "private, no-store")
     return response
   }
 
@@ -102,7 +106,7 @@ export async function refreshSupabaseSession(request: NextRequest) {
     jwtPayload.exp * 1000 - Date.now() > 60_000
   ) {
     const response = NextResponse.next({ request })
-    if (isProtectedRoute) {
+    if (isPrivateResponse) {
       response.headers.set("Cache-Control", "private, no-store")
     }
     return response
@@ -143,7 +147,7 @@ export async function refreshSupabaseSession(request: NextRequest) {
       throw error
     })
 
-  if (isProtectedRoute || refreshedCookies)
+  if (isPrivateResponse || refreshedCookies)
     response.headers.set("Cache-Control", "private, no-store")
 
   if (isProtectedRoute && (error || !data?.claims?.sub)) {

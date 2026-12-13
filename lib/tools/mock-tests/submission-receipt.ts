@@ -1,0 +1,57 @@
+import { z } from "zod"
+import { prisma } from "@/lib/prisma"
+
+export async function getCandidateSubmissionReceipt(
+  attemptId: string,
+  userId: string,
+  workspaceId?: string
+) {
+  if (!z.uuid().safeParse(attemptId).success) return null
+  const row = await prisma.attempt.findFirst({
+    where: {
+      id: attemptId,
+      userId,
+      workspaceId,
+      status: { in: ["SUBMITTED", "EVALUATED"] },
+      workspace: {
+        archivedAt: null,
+        members: { some: { userId } },
+        toolInstallations: {
+          some: {
+            status: "ACTIVE",
+            toolDefinition: { key: "core.mock-tests" },
+          },
+        },
+      },
+    },
+    select: {
+      id: true,
+      submittedAt: true,
+      status: true,
+      assessmentId: true,
+      gradingJob: { select: { status: true } },
+      assessment: { select: { block: { select: { title: true } } } },
+    },
+  })
+  if (!row?.submittedAt) return null
+  return {
+    id: row.id,
+    assessmentId: row.assessmentId,
+    title: row.assessment.block.title,
+    submittedAt: row.submittedAt.toISOString(),
+    processing: gradingStatus(row.status, row.gradingJob?.status),
+  }
+}
+
+export type ProcessingState =
+  "queued" | "grading" | "failed" | "available" | null
+
+export function gradingStatus(
+  attemptStatus: string,
+  jobStatus?: string
+): ProcessingState {
+  if (attemptStatus === "EVALUATED") return "available"
+  if (attemptStatus !== "SUBMITTED") return null
+  if (jobStatus === "FAILED" || jobStatus === undefined) return "failed"
+  return jobStatus === "RUNNING" ? "grading" : "queued"
+}

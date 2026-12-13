@@ -74,7 +74,8 @@ export function AttemptHistoryList({
                     action="resume"
                     accessibleLabel={`Resume attempt ${attempt.attemptNumber}`}
                   />
-                ) : attempt.status === "evaluated" ? (
+                ) : attempt.status === "evaluated" ||
+                  attempt.status === "submitted" ? (
                   <AttemptAction
                     href={withSubjectReturn(
                       workspaceRoutes.mockTests.analysis(

@@ -355,3 +355,35 @@ fallback and exam-room instructions so the same stored content formats
 consistently. Markdown pasted into plain editor paragraphs is read as Markdown
 when it contains block syntax. Instructions are rendered at read time, without
 rewriting assessment data.
+
+### Exam-room integrity and answer persistence
+
+The dedicated `/assessments/[attemptId]` route checks the verified candidate
+and active workspace membership before loading the paper on the server. The room
+uses the root theme and feedback providers independently of the workspace navigation
+shell. The candidate payload includes the complete paper and saved answers, without
+solution keys, plus the current answer revision and deadline.
+
+New attempts snapshot the deadline from the paper duration and server start time.
+Older rows use their recorded start time and available paper duration. The server
+checks the deadline after acquiring the attempt lock. Web clients send ordered,
+bounded answer batches with an expected revision and a stable retry key. Manual
+submission waits for the latest acknowledgeable revision. At the deadline the
+browser explicitly reports any unconfirmed edits and grades accepted responses.
+Mock Tests 1.3.0 keeps the existing single-answer MCP operation, adds
+`attempt.record-answers`, and accepts an optional expected revision on MCP submit.
+The release requires registry synchronization for the affected tool installation.
+
+### Durable assessment submission and grading
+
+The candidate exam room loads the full candidate-safe paper and saved answers after ownership, membership and installation checks. Ordinary interactions update in-memory state. IndexedDB journals only pending answers and the exact in-flight batch. A Web Lock gives one tab local write access per attempt, while PostgreSQL revisions arbitrate concurrent browsers. Answer edits coalesce after 300 ms of quiet input with a 1.2 second maximum delay and batches of at most 50 questions. Acknowledgement clears only the confirmed revision. A lost acknowledgement replays the original idempotency key, and an older acknowledgement cannot overwrite a newer revision. On reload the exam room restores the draft and retries while connected. Review marks and navigation are local to the current exam room session. Candidate inventory reads the dedicated `answer_revision` and `deadline_at` fields.
+
+Manual submission flushes eligible edits and passes the acknowledged answer revision. The attempt row serializes saves, abandonment, and submission. Accepted submission, audit receipt, and one job per attempt commit together. The server retains timed deadlines in the indexed `attempts.deadline_at` column. Browser timers are for feedback and prompt submission. A worker also sweeps expired attempts using row locks and the same answer-freezing operation. Only answers accepted before the deadline or an earlier manual submission are eligible for grading. The receipt and results show unconfirmed drafts still present on that device. Paper questions and marks are held stable once an attempt exists. Author a new version or clone the assessment to change them.
+
+The `assessment_grading_jobs` table is a Prisma-managed PostgreSQL queue. It needs no separate broker or always-running Next.js process. The job keeps its lease, phase, bounded retry state, and the optional manual submission audit reference. `FOR UPDATE SKIP LOCKED` permits multiple worker consumers. Each claim has a unique token. Grade persistence advances the job atomically with the attempt result. Targeted progress evidence is a separate job phase that updates evidence and derived topic totals transactionally. The candidate can review the grade while evidence is pending. Exhausted jobs remain available for diagnosis and operator requeue.
+
+Candidate start, answer, submit and abandon actions share a per-process admission limit of 12, leaving capacity in the 20-connection pool for other traffic. Waiting requests have bounded memory and a 25-second deadline. On overload the caller can retry the same idempotency key. The gate controls local concurrency. PostgreSQL row locks, authorization checks and revisions still enforce correctness across processes.
+
+Run `npm run assessment:worker` under a process supervisor with Bun and `DATABASE_URL` for the same database as the web application. The worker defaults to two grading loops and one deadline sweep. `ASSESSMENT_GRADING_CONCURRENCY` accepts 1 through 8 per process. Operators can inspect counts by `status` and `phase`, the oldest ready entry, failed jobs and lease recovery in the database and structured worker logs. After addressing a failure, `npm run assessment:worker -- --retry-job <attempt-id>` requeues a failed phase while preserving the accepted answers and any completed grade.
+
+Deploy the migration through the approved migration process before shipping the new web build and worker together. The deadline backfill uses PostgreSQL 16 or later. Sync `core.mock-tests` through the tool registry before serving the new manifest. Run only one code version of assessment writers during the rollout. Manual MCP submit returns the receipt. `attempt.list` exposes grading state and `attempt.get-analysis` reads completed results. Existing evaluated attempts remain readable. The PostgreSQL table meets durability needs without assuming that the Supabase Queues extension is enabled. Hosted worker placement requires native PostgreSQL connectivity and an independently supervised runtime.

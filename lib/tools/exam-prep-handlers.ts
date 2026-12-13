@@ -26,6 +26,7 @@ import {
 import { getExamDashboardData } from "@/lib/tools/definitions/exam-prep/dashboard-queries"
 import { generateExamSubjectRecommendations } from "@/lib/tools/exam-prep/recommendations"
 import { filterAgentVisibleSubjects } from "@/lib/tools/agent-visible-study"
+import { serializeTopicProgress } from "@/lib/tools/exam-prep/progress/topic-progress-state"
 
 // Shared helper to generate hashes
 function hashInput(input: unknown): string {
@@ -1361,9 +1362,13 @@ export async function executeExamPrepTopicSetLearning(
   const topicId = actionInput.topicId
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
-      const installation = await tx.toolInstallation.findUniqueOrThrow({
-        where: { id: input.installationId, workspaceId: input.workspaceId },
+    const result = await withExamPrepSerializableTransaction(async (tx) => {
+      const installation = await tx.toolInstallation.findFirstOrThrow({
+        where: {
+          id: input.installationId,
+          workspaceId: input.workspaceId,
+          status: "ACTIVE",
+        },
         include: { toolRelease: true },
       })
 
@@ -1395,6 +1400,7 @@ export async function executeExamPrepTopicSetLearning(
           id: topicId,
           workspaceId: input.workspaceId,
           originToolInstallationId: input.installationId,
+          status: BlockStatus.ACTIVE,
           archivedAt: null,
           blockType: { key: "exam-prep.topic" },
         },
@@ -1411,17 +1417,25 @@ export async function executeExamPrepTopicSetLearning(
           : new Date().toISOString()
         : null
 
-      await tx.block.update({
-        where: { id: topicId },
+      const updateResult = await tx.block.updateMany({
+        where: {
+          id: topicId,
+          workspaceId: input.workspaceId,
+          originToolInstallationId: input.installationId,
+          status: BlockStatus.ACTIVE,
+          archivedAt: null,
+          blockType: { key: "exam-prep.topic" },
+        },
         data: { properties: props, revision: { increment: 1 } },
       })
+      if (updateResult.count !== 1) throw new Error("Topic not found")
 
       const output = {
         rootBlockId: topicId,
         createdBlockIds: [],
         evidenceIds: [],
       }
-      return await tx.toolRun.update({
+      await tx.toolRun.update({
         where: { id: run.id },
         data: {
           status: ToolRunStatus.SUCCEEDED,
@@ -1433,14 +1447,18 @@ export async function executeExamPrepTopicSetLearning(
           },
         },
       })
+      return { runId: run.id, properties: props }
     })
 
     return {
-      runId: result.id,
+      runId: result.runId,
       status: "succeeded",
       rootBlockId: topicId,
       createdBlockIds: [],
       evidenceIds: [],
+      ...(principal.invocationSource === "web"
+        ? { data: { topicProgress: serializeTopicProgress(result.properties) } }
+        : {}),
     }
   } catch (error: any) {
     throw new ToolActionExecutionError(error.message || "Failed", "RUN_FAILED")
@@ -1469,7 +1487,7 @@ export async function executeExamPrepTopicSetProgress(
     "revisionCount" | "practiceCount" | "testCount"
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(async (tx) => {
       const installation = await tx.toolInstallation.findFirstOrThrow({
         where: {
           id: input.installationId,
@@ -1559,7 +1577,7 @@ export async function executeExamPrepTopicSetProgress(
         createdBlockIds: [],
         evidenceIds: [],
       }
-      return tx.toolRun.update({
+      await tx.toolRun.update({
         where: { id: run.id },
         data: {
           status: ToolRunStatus.SUCCEEDED,
@@ -1571,14 +1589,18 @@ export async function executeExamPrepTopicSetProgress(
           },
         },
       })
+      return { runId: run.id, properties: nextProperties }
     })
 
     return {
-      runId: result.id,
+      runId: result.runId,
       status: "succeeded",
       rootBlockId: actionInput.topicId,
       createdBlockIds: [],
       evidenceIds: [],
+      ...(principal.invocationSource === "web"
+        ? { data: { topicProgress: serializeTopicProgress(result.properties) } }
+        : {}),
     }
   } catch (error) {
     throw new ToolActionExecutionError(
@@ -1611,7 +1633,7 @@ export function createExamPrepTopicRecordEventExecutor(
     const topicId = actionInput.topicId
 
     try {
-      const result = await prisma.$transaction(async (tx) => {
+      const result = await withExamPrepSerializableTransaction(async (tx) => {
         const installation = await tx.toolInstallation.findFirstOrThrow({
           where: {
             id: input.installationId,
@@ -1685,7 +1707,7 @@ export function createExamPrepTopicRecordEventExecutor(
           createdBlockIds: [],
           evidenceIds: [],
         }
-        return await tx.toolRun.update({
+        await tx.toolRun.update({
           where: { id: run.id },
           data: {
             status: ToolRunStatus.SUCCEEDED,
@@ -1697,14 +1719,18 @@ export function createExamPrepTopicRecordEventExecutor(
             },
           },
         })
+        return { runId: run.id, properties: props }
       })
 
       return {
-        runId: result.id,
+        runId: result.runId,
         status: "succeeded",
         rootBlockId: topicId,
         createdBlockIds: [],
         evidenceIds: [],
+        ...(principal.invocationSource === "web"
+          ? { data: { topicProgress: serializeTopicProgress(result.properties) } }
+          : {}),
       }
     } catch (error: any) {
       throw new ToolActionExecutionError(

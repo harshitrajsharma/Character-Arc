@@ -6,6 +6,7 @@ import { getAttemptForExamRoom } from "@/lib/tools/definitions/mock-tests/reposi
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { resolveSubjectTestsReturn } from "@/lib/tools/exam-prep/assessment-context"
 import { withSubjectReturn } from "@/lib/tools/exam-prep/assessment-study-context"
+import { requireVerifiedClaims } from "@/lib/auth/session"
 
 export const metadata: Metadata = { title: "Exam Room — Mock Test" }
 
@@ -17,7 +18,10 @@ export default async function DedicatedExamRoomPage({
   searchParams: Promise<{ returnTo?: string }>
 }) {
   const { attemptId } = await params
-  const res = await getAttemptForExamRoom(attemptId)
+  const viewer = await requireVerifiedClaims(
+    `/assessments/${encodeURIComponent(attemptId)}`
+  )
+  const res = await getAttemptForExamRoom(attemptId, viewer.sub)
   if (!res) notFound()
 
   const { attempt, workspaceSlug } = res

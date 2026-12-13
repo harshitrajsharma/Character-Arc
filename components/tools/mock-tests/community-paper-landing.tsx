@@ -240,7 +240,7 @@ export function CommunityPaperLanding({
 
                 return (
                   <div
-                    key={entry.attemptId}
+                    key={entry.rank}
                     className="grid gap-2 p-4 text-xs sm:grid-cols-[70px_1.5fr_120px_120px_130px] sm:items-center sm:gap-4 hover:bg-muted/20 transition-colors"
                   >
                     {/* Rank Indicator */}

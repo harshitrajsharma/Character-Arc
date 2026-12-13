@@ -13,6 +13,7 @@ import {
 import { executeToolAction } from "@/lib/tools/execute-tool-action"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { workspaceSlugSchema } from "@/lib/tools/exam-prep/actions/common"
+import { readTopicProgress } from "@/lib/tools/exam-prep/progress/topic-progress-state"
 
 export type TopicProgressActionState = {
   status: "idle" | "success" | "error"
@@ -120,6 +121,20 @@ async function executeExamPrepMutation(
     input,
     idempotencyKey: createIdempotencyKey(),
   })
+}
+
+async function executeChecklistMutation(
+  workspaceSlug: string,
+  actionKey: string,
+  input: { topicId: string; learned?: boolean; stage?: string; count?: number }
+) {
+  const result = await executeExamPrepMutation(workspaceSlug, actionKey, input)
+  if (!result.data?.topicProgress) {
+    throw new Error("Could not confirm the saved progress.")
+  }
+  // This page reconciles the topic locally. Exam Prep pages read progress from
+  // the database on a fresh navigation without rebuilding the tree per save.
+  return readTopicProgress(result.data.topicProgress)
 }
 
 export async function createChapterAction(
@@ -289,14 +304,13 @@ export async function updateTopicStageAction(
     parsed.stage === "learning"
       ? "topic.set-learning"
       : `topic.record-${parsed.stage}`
-  await executeExamPrepMutation(
+  return executeChecklistMutation(
     parsed.workspaceSlug,
     actionKey,
     parsed.stage === "learning"
       ? { topicId: parsed.topicId, learned: parsed.learned ?? true }
       : { topicId: parsed.topicId }
   )
-  revalidateExamPrep(parsed.workspaceSlug)
 }
 
 const topicProgressSchema = z.object({
@@ -310,12 +324,11 @@ export async function setTopicProgressAction(
   input: z.input<typeof topicProgressSchema>
 ) {
   const parsed = topicProgressSchema.parse(input)
-  await executeExamPrepMutation(parsed.workspaceSlug, "topic.set-progress", {
+  return executeChecklistMutation(parsed.workspaceSlug, "topic.set-progress", {
     topicId: parsed.topicId,
     stage: parsed.stage,
     count: parsed.count,
   })
-  revalidateExamPrep(parsed.workspaceSlug)
 }
 
 export async function setTopicLearningStatusAction(

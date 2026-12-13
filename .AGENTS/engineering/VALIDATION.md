@@ -8,3 +8,39 @@
 - `scripts/verify-authenticated-mcp-browser.ts` passed browser sign-in, settings, authentication boundaries and three bounded inventory tools. `scripts/verify-mcp-fixture-workflow.ts` discovered 67 tools on two pages, created and found an exam and subject, and proved concurrent same-key mutation produced only one record.
 - On request, the updated dev server was also started with the remote Supabase variables. The test account received a browser session. The hosted workspace returned HTTP 500 and the Prisma query failed with `EAI_AGAIN`. The local fixture remained the basis of authenticated product validation.
 - The protocol work was checked against the official 2025-11-25 Streamable HTTP and tools specifications. The fixture harness is a real HTTP integration check. Third-party client and hosted testing remain separate gates.
+
+## Live assessment and durable grading
+
+- The new grading migration applied on PostgreSQL 17 in the loopback fixture. The isolation audit passed for all 42 public tables with RLS enabled and zero policies. The Mock Tests 1.3.0 registry synchronized locally.
+- The optimized Next.js production build passed. The authenticated MCP workflow discovered 63 tools across two pages, created and published a synthetic paper, submitted a revisioned answer batch, replayed the committed receipt, and read the worker-graded answer through the actual HTTP MCP endpoint.
+- Chromium verified distinct answers and grades for two authenticated candidates. Six numeric keystrokes made one save request per candidate, and navigation after the response acknowledgement made zero requests. Both graded attempts persisted all 40 expected evidence records.
+- Browser fault injection verified a response lost after the answer commit, a local draft recovered after an offline reload, a second tab blocked from writing the same local draft, and a response lost after submission committed. The original submit receipt replayed without duplicate grading or evidence. With the exam document closed at the deadline, the worker finalized and graded the saved answer. On return, the receipt alerted the candidate to the unconfirmed offline draft.
+- The full authenticated Chromium suite passed through authoring, attempting, grading and sharing. Anonymous public paper landing returned HTTP 200, private and unknown papers returned 404, and the anonymous attempt room redirected to login.
+- The checklist browser review passed rapid mobile toggles, a failed request and rollback, and persisted state after reload. Six measured saves had median visible feedback of 114 ms, acknowledgement of 333 ms and a 226-byte response body. None invalidated the route.
+
+### Submission load on the loopback fixture
+
+The load driver dispatched synchronized phases through the authorized application dispatcher with synthetic post-authentication principals. It used an isolated PostgreSQL database, 20 questions per attempt, two vCPUs, a pool capped at 20 connections and four grading loops. The driver paused grading during receipt collection to test durability independently of the worker. Receipt p95 covers dispatcher work and waiting for a commit. Grade p95 runs from each stored receipt to its persisted grade and includes waiting behind the paused worker. Separate Chromium and HTTP MCP checks exercised the real authentication and request path at smaller scale.
+
+| Candidates | Manual receipts | Deadline receipts | Receipt p95 | Grade available p95 | Grades and evidence per second | Evidence rows |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | 40 | 10 | 0.78 s | 2.20 s | 28.7 | 1,000 |
+| 100 | 80 | 20 | 1.18 s | 1.43 s | 41.2 | 2,000 |
+| 250 | 200 | 50 | 2.83 s | 3.04 s | 44.3 | 5,000 |
+| 500 | 400 | 100 | 5.03 s | 5.97 s | 43.4 | 10,000 |
+| 1,000 | 800 | 200 | 9.76 s | 11.19 s | 42.9 | 20,000 |
+
+The final mixed matrix recorded zero first-pass failures across starts, saves and manual submissions. It checked the exact answer and grade for every attempt, one job per receipt, and one evidence row per question and candidate. The 1,000 tier peaked at 20 open connections, including idle ones, and 12 active acceptance transactions. Audited manual acceptance p95 was 69 ms. PostgreSQL counted 21,958 start statements, 25,958 save statements, 17,558 manual submission statements and 27,987 grade and evidence statements. The final evidence phase reached p95 in 22.76 seconds. The benchmark proved an expired lease could be reclaimed, a stale claimant could no longer process the job, and the operator could requeue terminally failed evidence without duplicating a grade.
+
+An earlier shared-machine pass before the admission gate needed 500 same-key start retries in the 500 tier and 59 save retries in the 1,000 tier. The new run changed the application gate and reduced concurrent tooling, so the latency comparison includes both effects. Hosted HTTP throughput remains unmeasured.
+
+A separate 1,000-candidate all-manual wave confirmed 1,000 receipts with zero first-pass failures. Receipt p95 was 12.32 seconds, including 73 ms p95 in the audited acceptance transaction. Grade p95 was 13.43 seconds and evidence completion p95 was 25.74 seconds. Four grading loops completed 42.6 attempts per second including evidence. PostgreSQL persisted 20,000 distinct evidence rows. Two simultaneous saves from one attempt advanced exactly one revision. A stale save racing a manual submission could not alter the frozen answers.
+
+Run the browser harness only against the isolated fixture with the web build and worker started. The optional argument accepts `--offline-reload`, `--lost-save-response`, `--lost-submission-response`, or `--unattended-deadline`.
+
+```bash
+bash scripts/cloud-fixture/run.sh env E2E_BASE_URL=http://127.0.0.1:3201 E2E_ALLOW_MUTATIONS=1 node --import tsx scripts/benchmark-assessment-fixture.ts 2 20
+bash scripts/cloud-fixture/run.sh env E2E_BASE_URL=http://127.0.0.1:3201 E2E_ALLOW_MUTATIONS=1 node --import tsx scripts/verify-mcp-fixture-workflow.ts
+bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 ASSESSMENT_BENCHMARK_DB_SUFFIX=review node --import tsx scripts/benchmark-assessment-submissions.ts
+bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 ASSESSMENT_BENCHMARK_DB_SUFFIX=manual_review ASSESSMENT_BENCHMARK_ALL_MANUAL=1 node --import tsx scripts/benchmark-assessment-submissions.ts 1000
+```

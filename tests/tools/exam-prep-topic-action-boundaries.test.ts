@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test"
 
 import type { ExecuteToolActionInput } from "@/lib/tools/execute-tool-action"
 import type { ToolExecutionPrincipal } from "@/lib/tools/contracts"
+import { Prisma } from "@/generated/prisma/client"
 
 mock.module("server-only", () => ({}))
 
@@ -109,10 +110,51 @@ beforeEach(() => {
 })
 
 describe("Exam Prep topic action boundaries", () => {
-  test("topic.set-progress scopes its installation and both topic queries", async () => {
-    const { executeExamPrepTopicSetProgress } = await import(
-      "@/lib/tools/exam-prep-handlers"
+  test("learning acknowledges committed web progress and uses the scoped active row", async () => {
+    const { executeExamPrepTopicSetLearning } =
+      await import("@/lib/tools/exam-prep-handlers")
+    topicProperties = { revisionCount: 2, learningStatus: false }
+    const result = await executeExamPrepTopicSetLearning(
+      makeInput("topic.set-learning", { topicId, learned: true }),
+      principal,
+      "1.0.0"
     )
+
+    expect(transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: "Serializable",
+    })
+    expectActiveTopicBoundary(blockFindFirst.mock.calls[0]?.[0]?.where)
+    expectActiveTopicBoundary(blockUpdateMany.mock.calls[0]?.[0]?.where)
+    expect(result.data?.topicProgress).toMatchObject({
+      learningStatus: true,
+      revisionCount: 2,
+      learningCompletedAt: expect.any(String),
+    })
+  })
+
+  test("retries a serialization conflict and keeps the existing agent receipt", async () => {
+    const { executeExamPrepTopicSetProgress } =
+      await import("@/lib/tools/exam-prep-handlers")
+    transaction.mockImplementationOnce(async () => {
+      throw new Prisma.PrismaClientKnownRequestError("write conflict", {
+        code: "P2034",
+        clientVersion: "test",
+      })
+    })
+    const result = await executeExamPrepTopicSetProgress(
+      makeInput("topic.set-progress", { topicId, stage: "revision", count: 1 }),
+      { ...principal, invocationSource: "mcp" },
+      "1.0.0"
+    )
+    expect(transaction).toHaveBeenCalledTimes(2)
+    expect(result.data).toBeUndefined()
+    expect(result).toMatchObject({ status: "succeeded", rootBlockId: topicId })
+    expect(toolRunUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  test("topic.set-progress scopes its installation and both topic queries", async () => {
+    const { executeExamPrepTopicSetProgress } =
+      await import("@/lib/tools/exam-prep-handlers")
 
     await executeExamPrepTopicSetProgress(
       makeInput("topic.set-progress", {

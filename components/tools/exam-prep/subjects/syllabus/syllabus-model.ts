@@ -7,6 +7,7 @@ import type {
   ChapterWithRelations,
 } from "@/types/progressapp/domain"
 import type { SubjectProgressPolicy } from "@/lib/tools/exam-prep/progress/policy"
+import type { TopicProgressState } from "@/lib/tools/exam-prep/progress/topic-progress-state"
 
 export type SyllabusStage = "learning" | "revision" | "practice" | "test"
 
@@ -15,7 +16,10 @@ export type SyllabusItemUpdate = {
   important: boolean
 }
 
-export function getTopicStageCount(topic: BaseTopic, stage: SyllabusStage) {
+export function getTopicStageCount(
+  topic: TopicProgressState,
+  stage: SyllabusStage
+) {
   if (stage === "learning") return topic.learningStatus ? 1 : 0
   if (stage === "revision") return topic.revisionCount
   if (stage === "practice") return topic.practiceCount
@@ -44,12 +48,12 @@ export function getChapterStageProgress(
   return Math.round((total / chapter.topics.length) * 100)
 }
 
-export function applyTopicProgress(
-  topic: BaseTopic,
+export function applyTopicProgress<T extends TopicProgressState>(
+  topic: T,
   stage: SyllabusStage,
   value: boolean | number,
   recordedAt: Date = new Date()
-): BaseTopic {
+): T & TopicProgressState {
   if (stage === "learning") {
     const learned = value === true
     return {
@@ -72,6 +76,10 @@ export function applyTopicProgress(
       revisionCount: numValue,
       lastRevised:
         numValue > topic.revisionCount ? recordedAt : topic.lastRevised,
+      nextRevision:
+        numValue > topic.revisionCount
+          ? new Date(recordedAt.getTime() + numValue * 2 * 86_400_000)
+          : topic.nextRevision,
     }
   }
   if (stage === "practice") {

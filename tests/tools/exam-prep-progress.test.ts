@@ -1,7 +1,10 @@
 // @ts-expect-error Bun supplies this module at test runtime; Bun types are not installed.
 import { describe, expect, test } from "bun:test"
 
-import { withCalculatedSubjectProgress } from "@/lib/tools/exam-prep/progress/subject-rollup"
+import {
+  createChapterProgressSelector,
+  withCalculatedSubjectProgress,
+} from "@/lib/tools/exam-prep/progress/subject-rollup"
 import type {
   BaseTopic,
   ChapterWithRelations,
@@ -70,6 +73,34 @@ function subject(topics: BaseTopic[]): SubjectWithRelations {
 }
 
 describe("Exam Prep subject progress rollups", () => {
+  test("reuses untouched chapter rollups and retains exact subject totals", () => {
+    const before = subject([topic({ id: "a" })])
+    const otherChapter = subject([
+      topic({ id: "b", important: true, learningStatus: true }),
+    ]).chapters[0]
+    const firstChapter = before.chapters[0]
+    before.chapters.push({ ...otherChapter, id: "chapter-2" })
+    const calculateChapter = createChapterProgressSelector(
+      before.progressPolicy
+    )
+    const original = withCalculatedSubjectProgress(before, calculateChapter)
+
+    const after = {
+      ...before,
+      chapters: [
+        {
+          ...firstChapter,
+          topics: [{ ...firstChapter.topics[0], learningStatus: true }],
+        },
+        before.chapters[1],
+      ],
+    }
+    const updated = withCalculatedSubjectProgress(after, calculateChapter)
+    expect(updated).toEqual(withCalculatedSubjectProgress(after))
+    expect(updated.chapters[0]).not.toBe(original.chapters[0])
+    expect(updated.chapters[1]).toBe(original.chapters[1])
+  })
+
   test("updates subject and chapter learning progress from topic state", () => {
     const result = withCalculatedSubjectProgress(
       subject([

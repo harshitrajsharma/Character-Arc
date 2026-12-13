@@ -8,6 +8,13 @@ bash scripts/cloud-fixture/prepare.sh
 bash scripts/cloud-fixture/run.sh npm run dev -- --hostname 127.0.0.1 --port 3200
 ```
 
+Start the assessment worker in a separate shell against the same fixture database.
+It finalizes timed attempts and grades confirmed submissions independently of the web process.
+
+```bash
+bash scripts/cloud-fixture/run.sh npm run assessment:worker
+```
+
 `prepare.sh` starts a dedicated PostgreSQL database, Supabase Auth, and an Auth gateway. PostgreSQL and the gateway bind to loopback. The script generates private credentials under `/workspace/.character-arc-runtime/fixture`, replays the checked-in migrations, applies the repository's RLS hardening for the two tables that require it, synchronizes the first-party tool registry, and verifies a synthetic account. The first browser sign-in provisions the account's workspace through the application. Repeating preparation retains that account and database.
 
 The fixture adds the two assessment and attempt indexes declared in `schema.prisma` and missing from the checked-in migrations. Preparation checks the resulting schema with `prisma migrate diff`.

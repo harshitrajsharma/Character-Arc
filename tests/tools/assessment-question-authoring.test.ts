@@ -61,7 +61,13 @@ function setup(
       count: patch.changed ?? 1,
     })),
   }
-  return { block, tx: { block } as unknown as Prisma.TransactionClient }
+  return {
+    block,
+    tx: {
+      block,
+      $queryRaw: async () => [],
+    } as unknown as Prisma.TransactionClient,
+  }
 }
 describe("contextual question destination", () => {
   test("content and allocation use one transaction, returning saved totals", async () => {

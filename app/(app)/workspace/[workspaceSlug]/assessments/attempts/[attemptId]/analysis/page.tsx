@@ -29,6 +29,9 @@ import { WeakTopicsRemediation } from "@/components/tools/mock-tests/weak-topics
 import { StartAttemptButton } from "@/components/tools/mock-tests/start-attempt-button"
 import { resolveSubjectTestsReturn } from "@/lib/tools/exam-prep/assessment-context"
 import { withSubjectReturn } from "@/lib/tools/exam-prep/assessment-study-context"
+import { getCandidateSubmissionReceipt } from "@/lib/tools/mock-tests/submission-receipt"
+import { SubmissionStatus } from "@/components/tools/mock-tests/submission-status"
+import { UnconfirmedAnswerNotice } from "@/components/tools/mock-tests/unconfirmed-answer-notice"
 
 export const metadata: Metadata = { title: "Attempt Analysis — Assessments" }
 
@@ -64,7 +67,52 @@ export default async function AttemptAnalysisPage({
     attemptId,
     workspace.userId
   )
-  if (!analysis) notFound()
+  if (!analysis) {
+    const receipt = await getCandidateSubmissionReceipt(
+      attemptId,
+      workspace.userId,
+      workspace.id
+    )
+    if (!receipt) notFound()
+    const href = workspaceRoutes.mockTests.detail(
+      workspaceSlug,
+      receipt.assessmentId
+    )
+    return (
+      <main className="mx-auto w-full max-w-3xl space-y-5 px-6 pt-24 pb-12">
+        <SetNavbarBreadcrumbs
+          segments={[
+            {
+              label: "Assessments",
+              href: workspaceRoutes.mockTests.home(workspaceSlug),
+            },
+            { label: receipt.title, href },
+            { label: "Submission" },
+          ]}
+        />
+        <p className="text-sm text-muted-foreground">{receipt.title}</p>
+        <h1 className="font-heading text-3xl font-bold">
+          Assessment submitted
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          Received{" "}
+          <time dateTime={receipt.submittedAt}>
+            {formatDateTime(receipt.submittedAt)}
+          </time>
+          . You can leave this page and return to it later.
+        </p>
+        <SubmissionStatus
+          key={receipt.processing}
+          attemptId={receipt.id}
+          initialState={receipt.processing}
+        />
+        <UnconfirmedAnswerNotice attemptId={receipt.id} />
+        <Link href={href} className="inline-flex text-sm underline">
+          Back to assessment
+        </Link>
+      </main>
+    )
+  }
   const study = await resolveSubjectTestsReturn(
     workspaceSlug,
     (await searchParams).returnTo
@@ -191,6 +239,7 @@ export default async function AttemptAnalysisPage({
       </div>
 
       {/* 2. CBT SCORECARD, TELEMETRY & QUESTION HEATMAP (Monolithic Segmented Card) */}
+      <UnconfirmedAnswerNotice attemptId={attemptId} />
       <AnalysisScorecard analysis={analysis} />
 
       {/* 4. SECTIONAL PERFORMANCE BREAKDOWN */}

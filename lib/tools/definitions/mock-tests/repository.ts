@@ -5,13 +5,15 @@ import { z } from "zod"
 
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { prisma } from "@/lib/prisma"
+import type { Prisma } from "@/generated/prisma/client"
 import { buildAnalysis, type AnalysisDoc } from "./calculations/analysis"
 import type { QuestionKind } from "./calculations/scoring"
 
 export type MockTestStatus = "draft" | "published" | "archived"
 
 export type AssessmentTaxonomy = {
-  paperType?: "full_length" | "multi_subject" | "subject_wise" | "topic_wise" | "pyq"
+  paperType?:
+    "full_length" | "multi_subject" | "subject_wise" | "topic_wise" | "pyq"
   subjectScope?: "single_subject" | "multi_subject"
   subjects?: string[]
   examTag?: string | null
@@ -62,8 +64,6 @@ export type CommunityMockTestItem = {
 
 export type CommunityLeaderboardEntry = {
   rank: number
-  attemptId: string
-  userId: string
   userName: string
   userAvatarUrl: string | null
   score: number | null
@@ -102,7 +102,17 @@ export type AssessmentQuestionView = PublicQuestion & {
   numericAnswer?: number | null
   textAnswer?: string | null
   explanation?: string | null
-  targets?: Array<{ blockId: string; title: string; blockTypeKey: string; paths?: Array<{ subjectId: string; subjectTitle: string; chapterTitle?: string; examId?: string }> }>
+  targets?: Array<{
+    blockId: string
+    title: string
+    blockTypeKey: string
+    paths?: Array<{
+      subjectId: string
+      subjectTitle: string
+      chapterTitle?: string
+      examId?: string
+    }>
+  }>
   targetTitles?: string[]
 }
 
@@ -139,7 +149,6 @@ export type MockTestsOverview = {
   recentAttempts: RecentAttemptItem[]
   issue: "catalog_unavailable" | "data_unavailable" | null
 }
-
 
 export type SectionDefinition = {
   key: string
@@ -181,6 +190,9 @@ export type PlayerAttempt = {
   durationMinutes: number | null
   instructions: string | null
   startedAt: string
+  deadlineAt: string | null
+  serverNow: string
+  answerRevision: number
   submittedAt: string | null
   score: number | null
   maxScore: number | null
@@ -193,6 +205,7 @@ export type PlayerAttempt = {
     AssessmentQuestionView & {
       selectedKeys: string[]
       answerText: string | null
+      timeSpentSeconds: number | null
     }
   >
 }
@@ -227,7 +240,11 @@ export function parseAssessmentSections(
 
       for (const item of bp.sections) {
         if (item && typeof item === "object" && !Array.isArray(item)) {
-          const s = item as { key?: unknown; title?: unknown; description?: unknown }
+          const s = item as {
+            key?: unknown
+            title?: unknown
+            description?: unknown
+          }
           if (
             typeof s.key === "string" &&
             s.key.trim().length > 0 &&
@@ -487,10 +504,18 @@ export const getAssessmentDetail = cache(
                   },
                 },
                 targets: {
-                  where: { workspaceId, block: { workspaceId, status: "ACTIVE", archivedAt: null } },
+                  where: {
+                    workspaceId,
+                    block: { workspaceId, status: "ACTIVE", archivedAt: null },
+                  },
                   select: {
                     blockId: true,
-                    block: { select: { title: true, blockType: { select: { key: true } } } },
+                    block: {
+                      select: {
+                        title: true,
+                        blockType: { select: { key: true } },
+                      },
+                    },
                   },
                 },
               },
@@ -527,20 +552,95 @@ export const getAssessmentDetail = cache(
         : {}
     const calculatorAllowed = Boolean(blueprintObj.calculatorAllowed)
 
-    const coverageEdges: Array<{ fromBlockId: string; toBlockId: string; fromBlock: { title: string; blockType: { key: string } } }> = []
-    let frontier = [...new Set(assessment.questions.flatMap(q => q.question.targets.map(t => t.blockId)))]
+    const coverageEdges: Array<{
+      fromBlockId: string
+      toBlockId: string
+      fromBlock: { title: string; blockType: { key: string } }
+    }> = []
+    let frontier = [
+      ...new Set(
+        assessment.questions.flatMap((q) =>
+          q.question.targets.map((t) => t.blockId)
+        )
+      ),
+    ]
     for (let depth = 0; depth < 3 && frontier.length > 0; depth++) {
       const edges = await prisma.blockRelation.findMany({
-        where: { workspaceId, toBlockId: { in: frontier }, relationType: { key: { in: ["exam-prep.chapter-has-topic", "exam-prep.subject-has-chapter", "exam-prep.exam-has-subject"] } }, fromBlock: { workspaceId, status: "ACTIVE", archivedAt: null }, toBlock: { workspaceId, status: "ACTIVE", archivedAt: null } },
-        select: { fromBlockId: true, toBlockId: true, fromBlock: { select: { title: true, blockType: { select: { key: true } } } } },
+        where: {
+          workspaceId,
+          toBlockId: { in: frontier },
+          relationType: {
+            key: {
+              in: [
+                "exam-prep.chapter-has-topic",
+                "exam-prep.subject-has-chapter",
+                "exam-prep.exam-has-subject",
+              ],
+            },
+          },
+          fromBlock: { workspaceId, status: "ACTIVE", archivedAt: null },
+          toBlock: { workspaceId, status: "ACTIVE", archivedAt: null },
+        },
+        select: {
+          fromBlockId: true,
+          toBlockId: true,
+          fromBlock: {
+            select: { title: true, blockType: { select: { key: true } } },
+          },
+        },
       })
       coverageEdges.push(...edges)
-      frontier = [...new Set(edges.map(e => e.fromBlockId))]
+      frontier = [...new Set(edges.map((e) => e.fromBlockId))]
     }
     function coveragePaths(id: string, title: string, kind: string) {
-      const chapters = kind === "exam-prep.topic" ? coverageEdges.filter(e => e.toBlockId === id && e.fromBlock.blockType.key === "exam-prep.chapter") : []
-      const subjects = kind === "exam-prep.subject" ? [{ subjectId: id, subjectTitle: title, chapterTitle: undefined as string | undefined }] : coverageEdges.filter(e => e.fromBlock.blockType.key === "exam-prep.subject" && (e.toBlockId === id || chapters.some(c => c.fromBlockId === e.toBlockId))).map(e => ({ subjectId: e.fromBlockId, subjectTitle: e.fromBlock.title, chapterTitle: kind === "exam-prep.chapter" ? title : chapters.find(c => c.fromBlockId === e.toBlockId)?.fromBlock.title }))
-      return [...new Map(subjects.map(subject => [subject.subjectId, { ...subject, examId: coverageEdges.find(e => e.toBlockId === subject.subjectId && e.fromBlock.blockType.key === "exam-prep.exam")?.fromBlockId }])).values()]
+      const chapters =
+        kind === "exam-prep.topic"
+          ? coverageEdges.filter(
+              (e) =>
+                e.toBlockId === id &&
+                e.fromBlock.blockType.key === "exam-prep.chapter"
+            )
+          : []
+      const subjects =
+        kind === "exam-prep.subject"
+          ? [
+              {
+                subjectId: id,
+                subjectTitle: title,
+                chapterTitle: undefined as string | undefined,
+              },
+            ]
+          : coverageEdges
+              .filter(
+                (e) =>
+                  e.fromBlock.blockType.key === "exam-prep.subject" &&
+                  (e.toBlockId === id ||
+                    chapters.some((c) => c.fromBlockId === e.toBlockId))
+              )
+              .map((e) => ({
+                subjectId: e.fromBlockId,
+                subjectTitle: e.fromBlock.title,
+                chapterTitle:
+                  kind === "exam-prep.chapter"
+                    ? title
+                    : chapters.find((c) => c.fromBlockId === e.toBlockId)
+                        ?.fromBlock.title,
+              }))
+      return [
+        ...new Map(
+          subjects.map((subject) => [
+            subject.subjectId,
+            {
+              ...subject,
+              examId: coverageEdges.find(
+                (e) =>
+                  e.toBlockId === subject.subjectId &&
+                  e.fromBlock.blockType.key === "exam-prep.exam"
+              )?.fromBlockId,
+            },
+          ])
+        ).values(),
+      ]
     }
 
     return {
@@ -586,7 +686,12 @@ export const getAssessmentDetail = cache(
           : null,
         textAnswer: row.question.solution?.textAnswer ?? null,
         explanation: row.question.solution?.explanation ?? null,
-        targets: row.question.targets.map((t) => ({ blockId: t.blockId, title: t.block.title, blockTypeKey: t.block.blockType.key, paths: coveragePaths(t.blockId, t.block.title, t.block.blockType.key) })),
+        targets: row.question.targets.map((t) => ({
+          blockId: t.blockId,
+          title: t.block.title,
+          blockTypeKey: t.block.blockType.key,
+          paths: coveragePaths(t.blockId, t.block.title, t.block.blockType.key),
+        })),
         targetTitles: row.question.targets
           .map((t) => t.block?.title)
           .filter(
@@ -603,24 +708,39 @@ export const getAssessmentDetail = cache(
   }
 )
 
-export const getAttemptForPlayer = cache(
+export const getAttemptForExamRoom = cache(
   async (
-    workspaceId: string,
     attemptId: string,
     userId: string
-  ): Promise<PlayerAttempt | null> => {
+  ): Promise<{ attempt: PlayerAttempt; workspaceSlug: string } | null> => {
     const parsed = z.uuid().safeParse(attemptId)
     if (!parsed.success) return null
 
     const attempt = await prisma.attempt.findFirst({
-      where: { id: attemptId, workspaceId, userId },
+      where: {
+        id: attemptId,
+        userId,
+        workspace: {
+          archivedAt: null,
+          members: { some: { userId } },
+          toolInstallations: {
+            some: {
+              status: "ACTIVE",
+              toolDefinition: { key: "core.mock-tests" },
+            },
+          },
+        },
+      },
       select: {
         id: true,
+        workspaceId: true,
         assessmentId: true,
         status: true,
         score: true,
         maxScore: true,
         startedAt: true,
+        deadlineAt: true,
+        answerRevision: true,
         submittedAt: true,
         user: {
           select: {
@@ -631,6 +751,7 @@ export const getAttemptForPlayer = cache(
         workspace: {
           select: {
             name: true,
+            slug: true,
           },
         },
         assessment: {
@@ -645,6 +766,7 @@ export const getAttemptForPlayer = cache(
           select: {
             questionId: true,
             answerText: true,
+            timeSpentSeconds: true,
             selectedOptions: {
               select: { questionOption: { select: { key: true } } },
             },
@@ -654,35 +776,42 @@ export const getAttemptForPlayer = cache(
     })
     if (!attempt) return null
 
-    const questionsData = await prisma.assessmentQuestion.findMany({
-      where: { assessmentId: attempt.assessmentId, workspaceId },
-      orderBy: { position: "asc" },
-      select: {
-        id: true,
-        section: true,
-        position: true,
-        marks: true,
-        negativeMarks: true,
-        question: {
-          select: {
-            id: true,
-            kind: true,
-            stem: true,
-            difficulty: true,
-            options: {
-              orderBy: { position: "asc" },
-              select: { key: true, content: true, position: true },
+    const questionsData =
+      attempt.status === "IN_PROGRESS"
+        ? await prisma.assessmentQuestion.findMany({
+            where: {
+              assessmentId: attempt.assessmentId,
+              workspaceId: attempt.workspaceId,
             },
-          },
-        },
-      },
-    })
+            orderBy: { position: "asc" },
+            select: {
+              id: true,
+              section: true,
+              position: true,
+              marks: true,
+              negativeMarks: true,
+              question: {
+                select: {
+                  id: true,
+                  kind: true,
+                  stem: true,
+                  difficulty: true,
+                  options: {
+                    orderBy: { position: "asc" },
+                    select: { key: true, content: true, position: true },
+                  },
+                },
+              },
+            },
+          })
+        : []
 
     const responsesByQuestion = new Map(
       attempt.responses.map((response) => [
         response.questionId,
         {
           answerText: response.answerText,
+          timeSpentSeconds: response.timeSpentSeconds,
           selectedKeys: response.selectedOptions.map(
             (option) => option.questionOption.key
           ),
@@ -704,41 +833,48 @@ export const getAttemptForPlayer = cache(
     const calculatorAllowed = Boolean(blueprintObj.calculatorAllowed)
 
     return {
-      attemptId: attempt.id,
-      attemptStatus:
-        attempt.status.toLowerCase() as PlayerAttempt["attemptStatus"],
-      assessmentId: attempt.assessmentId,
-      assessmentTitle: attempt.assessment.block.title,
-      durationMinutes: attempt.assessment.durationMinutes,
-      instructions: attempt.assessment.instructions,
-      startedAt: attempt.startedAt.toISOString(),
-      submittedAt: attempt.submittedAt?.toISOString() ?? null,
-      score: toNumber(attempt.score),
-      maxScore: toNumber(attempt.maxScore),
-      candidateName: attempt.user?.displayName ?? null,
-      candidateAvatarUrl: attempt.user?.avatarUrl ?? null,
-      organizerName: attempt.workspace?.name ?? null,
-      sections,
-      calculatorAllowed,
-      questions: questionsData.map((row) => {
-        const saved = responsesByQuestion.get(row.question.id)
-        return {
-          id: row.question.id,
-          kind: row.question.kind as QuestionKind,
-          stem: row.question.stem,
-          difficulty: row.question.difficulty,
-          options: row.question.options.map((option) => ({
-            key: option.key,
-            content: option.content,
-          })),
-          position: row.position,
-          section: row.section,
-          marks: toNumber(row.marks) ?? 0,
-          negativeMarks: toNumber(row.negativeMarks) ?? 0,
-          selectedKeys: saved?.selectedKeys ?? [],
-          answerText: saved?.answerText ?? null,
-        }
-      }),
+      workspaceSlug: attempt.workspace.slug,
+      attempt: {
+        attemptId: attempt.id,
+        attemptStatus:
+          attempt.status.toLowerCase() as PlayerAttempt["attemptStatus"],
+        assessmentId: attempt.assessmentId,
+        assessmentTitle: attempt.assessment.block.title,
+        durationMinutes: attempt.assessment.durationMinutes,
+        instructions: attempt.assessment.instructions,
+        startedAt: attempt.startedAt.toISOString(),
+        deadlineAt: attempt.deadlineAt?.toISOString() ?? null,
+        serverNow: new Date().toISOString(),
+        answerRevision: attempt.answerRevision,
+        submittedAt: attempt.submittedAt?.toISOString() ?? null,
+        score: toNumber(attempt.score),
+        maxScore: toNumber(attempt.maxScore),
+        candidateName: attempt.user?.displayName ?? null,
+        candidateAvatarUrl: attempt.user?.avatarUrl ?? null,
+        organizerName: attempt.workspace?.name ?? null,
+        sections,
+        calculatorAllowed,
+        questions: questionsData.map((row) => {
+          const saved = responsesByQuestion.get(row.question.id)
+          return {
+            id: row.question.id,
+            kind: row.question.kind as QuestionKind,
+            stem: row.question.stem,
+            difficulty: row.question.difficulty,
+            options: row.question.options.map((option) => ({
+              key: option.key,
+              content: option.content,
+            })),
+            position: row.position,
+            section: row.section,
+            marks: toNumber(row.marks) ?? 0,
+            negativeMarks: toNumber(row.negativeMarks) ?? 0,
+            selectedKeys: saved?.selectedKeys ?? [],
+            answerText: saved?.answerText ?? null,
+            timeSpentSeconds: saved?.timeSpentSeconds ?? null,
+          }
+        }),
+      },
     }
   }
 )
@@ -861,10 +997,8 @@ export const getAttemptAnalysis = cache(
 
     const weakTopics = await getWeakTopics(workspaceId, userId, 10)
 
-    const attemptBlockProps = (attempt.assessment.block.properties ?? {}) as Record<
-      string,
-      unknown
-    >
+    const attemptBlockProps = (attempt.assessment.block.properties ??
+      {}) as Record<string, unknown>
     const passingBenchmark =
       typeof attemptBlockProps.passingBenchmark === "number"
         ? attemptBlockProps.passingBenchmark
@@ -1073,7 +1207,24 @@ export async function getWeakTopics(
   agentOnly = false
 ): Promise<WeakTopic[]> {
   const rows = await prisma.topicProgress.findMany({
-    where: { workspaceId, userId, ...(agentOnly ? { block: { workspaceId, allowAgentAccess: true, status: "ACTIVE" as const, archivedAt: null, originToolInstallation: { workspaceId, status: "ACTIVE" as const } } } : {}) },
+    where: {
+      workspaceId,
+      userId,
+      ...(agentOnly
+        ? {
+            block: {
+              workspaceId,
+              allowAgentAccess: true,
+              status: "ACTIVE" as const,
+              archivedAt: null,
+              originToolInstallation: {
+                workspaceId,
+                status: "ACTIVE" as const,
+              },
+            },
+          }
+        : {}),
+    },
     orderBy: [{ proficiency: "asc" }, { confidence: "asc" }],
     take: Math.min(50, Math.max(1, limit)),
     select: {
@@ -1099,38 +1250,6 @@ export async function getWeakTopics(
     evidenceCount: row.evidenceCount,
   }))
 }
-
-export const getAttemptForExamRoom = cache(
-  async (
-    attemptId: string
-  ): Promise<{ attempt: PlayerAttempt; workspaceSlug: string } | null> => {
-    const parsed = z.uuid().safeParse(attemptId)
-    if (!parsed.success) return null
-
-    const attemptRow = await prisma.attempt.findUnique({
-      where: { id: attemptId },
-      select: {
-        id: true,
-        workspaceId: true,
-        userId: true,
-        workspace: { select: { slug: true } },
-      },
-    })
-    if (!attemptRow) return null
-
-    const playerAttempt = await getAttemptForPlayer(
-      attemptRow.workspaceId,
-      attemptRow.id,
-      attemptRow.userId
-    )
-    if (!playerAttempt) return null
-
-    return {
-      attempt: playerAttempt,
-      workspaceSlug: attemptRow.workspace.slug,
-    }
-  }
-)
 
 export const getCommunityMockTests = cache(
   async (): Promise<CommunityMockTestItem[]> => {
@@ -1261,6 +1380,16 @@ export type CommunityPaperDetailView = CommunityMockTestItem & {
   }>
 }
 
+const sharedPaperWhere = {
+  status: "PUBLISHED",
+  block: { status: "ACTIVE", archivedAt: null },
+  workspace: { archivedAt: null },
+  OR: [
+    { blueprint: { path: ["visibility"], equals: "public" } },
+    { blueprint: { path: ["visibility"], equals: "unlisted" } },
+  ],
+} satisfies Prisma.AssessmentWhereInput
+
 export const getCommunityPaperDetail = cache(
   async (assessmentId: string): Promise<CommunityPaperDetailView | null> => {
     const parsed = z.string().uuid().safeParse(assessmentId)
@@ -1269,11 +1398,7 @@ export const getCommunityPaperDetail = cache(
     const row = await prisma.assessment.findFirst({
       where: {
         blockId: assessmentId,
-        status: "PUBLISHED",
-        block: {
-          status: "ACTIVE",
-          archivedAt: null,
-        },
+        ...sharedPaperWhere,
       },
       select: {
         blockId: true,
@@ -1410,12 +1535,11 @@ export const getCommunityPaperLeaderboard = cache(
     const attempts = await prisma.attempt.findMany({
       where: {
         assessmentId,
+        assessment: sharedPaperWhere,
         status: "EVALUATED",
         score: { not: null },
       },
       select: {
-        id: true,
-        userId: true,
         score: true,
         maxScore: true,
         timeSpentSeconds: true,
@@ -1441,10 +1565,7 @@ export const getCommunityPaperLeaderboard = cache(
 
       return {
         rank: index + 1,
-        attemptId: att.id,
-        userId: att.userId,
-        userName:
-          att.user.displayName ?? `Candidate ${att.userId.slice(0, 5)}`,
+        userName: att.user.displayName ?? `Candidate ${index + 1}`,
         userAvatarUrl: att.user.avatarUrl ?? null,
         score,
         maxScore,
@@ -1455,4 +1576,3 @@ export const getCommunityPaperLeaderboard = cache(
     })
   }
 )
-

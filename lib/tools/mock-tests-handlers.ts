@@ -34,11 +34,19 @@ import {
   ToolRunStatus,
 } from "../../generated/prisma/client"
 
-import { markResponse } from "./definitions/mock-tests/calculations/scoring"
-import { writeAttemptEvidence } from "./definitions/mock-tests/calculations/evidence"
+import { freezeAttempts } from "./mock-tests/submission"
+import {
+  lockAssessmentPaper,
+  requireUnusedPaper,
+} from "./mock-tests/paper-lock"
 import { getWeakTopics } from "./definitions/mock-tests/repository"
 import { equivalentQuestionRevision } from "./mock-tests/question-revision"
 import { REVISION_CONFLICT_MESSAGE } from "./mock-tests/revision-conflict"
+import {
+  getAttemptDeadline,
+  requireAnswerRevision,
+  requireOpenAnswerWindow,
+} from "./mock-tests/attempt-state"
 import {
   completeMockTestsRun,
   failMockTestsRunAndThrow,
@@ -55,11 +63,8 @@ const QUESTION_KIND = {
   NUMERIC: "NUMERIC",
   SHORT_ANSWER: "SHORT_ANSWER",
 } as const
+const ASSESSMENT_TRANSACTION_MAX_WAIT_MS = 15_000
 type QuestionKind = keyof typeof QUESTION_KIND
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100
-}
 
 /** Prisma Decimal → number without crashing on undefined. */
 function num(value: unknown): number | null {
@@ -466,6 +471,7 @@ async function runWriteAction(args: {
   actionInput: object
   fallback: string
   validate?: () => void
+  atomicReservation?: boolean
   execute: (
     tx: Prisma.TransactionClient,
     reservation: ReservedToolRun,
@@ -475,6 +481,35 @@ async function runWriteAction(args: {
   let reservation: ReservedToolRun | undefined
   try {
     args.validate?.()
+    if (args.atomicReservation) {
+      const accept = () =>
+        withMockTestsSerializableTransaction(async (tx) => {
+          const reserved = await reserveMockTestsRun(
+            args.input,
+            args.principal,
+            args.handlerVersion,
+            args.actionKey,
+            args.actionInput,
+            tx
+          )
+          return (
+            reserved.replay ??
+            args.execute(tx, reserved, args.principal.actorId as string)
+          )
+        }, ASSESSMENT_TRANSACTION_MAX_WAIT_MS)
+      try {
+        return await accept()
+      } catch (error) {
+        // Parallel requests using the same key can race while inserting the
+        // audit row. Once the winner commits, replay its durable receipt.
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2002"
+        )
+          return await accept()
+        throw error
+      }
+    }
     reservation = await reserveMockTestsRun(
       args.input,
       args.principal,
@@ -639,6 +674,11 @@ export const executeMockTestsQuestionUpdate = {
         const actionInput = input.input as QuestionPayload & {
           questionId: string
         }
+        await tx.$queryRaw`
+          SELECT id FROM questions
+          WHERE id = ${actionInput.questionId}::uuid AND workspace_id = ${input.workspaceId}::uuid
+          FOR UPDATE
+        `
         const existing = await tx.question.findFirst({
           where: {
             id: actionInput.questionId,
@@ -664,7 +704,11 @@ export const executeMockTestsQuestionUpdate = {
               select: {
                 responses: true,
                 assessments: {
-                  where: { assessment: { attempts: { some: {} } } },
+                  where: {
+                    assessment: {
+                      OR: [{ status: "PUBLISHED" }, { attempts: { some: {} } }],
+                    },
+                  },
                 },
               },
             },
@@ -703,7 +747,7 @@ export const executeMockTestsQuestionUpdate = {
           }
           if (!equivalentQuestionRevision(previousContent, actionInput)) {
             throw new ToolActionExecutionError(
-              "This question has saved attempts. Create a new question to change its question text, choices, or answer key and preserve previous results.",
+              "This question belongs to a published paper or has saved attempts. Create a new question to change its text, choices, or answer key.",
               "INVALID_INPUT"
             )
           }
@@ -964,7 +1008,12 @@ export const executeMockTestsAssessmentCreate = {
           distinctionBenchmark?: number | null
         }
         if (actionInput.examBlockId) {
-          await assertAssessmentStudyContext(tx, input.workspaceId, actionInput.examBlockId, principal.invocationSource !== "web")
+          await assertAssessmentStudyContext(
+            tx,
+            input.workspaceId,
+            actionInput.examBlockId,
+            principal.invocationSource !== "web"
+          )
         }
 
         const blockId = crypto.randomUUID()
@@ -1159,7 +1208,12 @@ export const executeMockTestsAssessmentUpdate = {
           expectedRevision: actionInput.expectedRevision,
         })
         if (actionInput.examBlockId) {
-          await assertAssessmentStudyContext(tx, input.workspaceId, actionInput.examBlockId, principal.invocationSource !== "web")
+          await assertAssessmentStudyContext(
+            tx,
+            input.workspaceId,
+            actionInput.examBlockId,
+            principal.invocationSource !== "web"
+          )
         }
 
         const existingBlock = await tx.block.findUnique({
@@ -1203,7 +1257,9 @@ export const executeMockTestsAssessmentUpdate = {
         await tx.assessment.update({
           where: { blockId: actionInput.assessmentId },
           data: {
-            ...(actionInput.examBlockId !== undefined ? { examBlockId: actionInput.examBlockId } : {}),
+            ...(actionInput.examBlockId !== undefined
+              ? { examBlockId: actionInput.examBlockId }
+              : {}),
             durationMinutes: actionInput.durationMinutes ?? null,
             totalMarks: actionInput.totalMarks ?? null,
             instructions: actionInput.instructions ?? null,
@@ -1554,11 +1610,23 @@ export const executeMockTestsAssessmentAddQuestions = {
           expectedRevision: actionInput.expectedRevision,
         })
 
+        await requireUnusedPaper(
+          tx,
+          input.workspaceId,
+          actionInput.assessmentId
+        )
         // Validate every referenced question belongs to the workspace and is
         // not archived.
         const questionIds = actionInput.questions.map(
           (entry) => entry.questionId
         )
+        if (questionIds.length)
+          await tx.$queryRaw`
+          SELECT id FROM questions
+          WHERE workspace_id = ${input.workspaceId}::uuid
+            AND id IN (${Prisma.join(questionIds.map((id) => Prisma.sql`${id}::uuid`))})
+          ORDER BY id FOR SHARE
+        `
         const questions = await tx.question.findMany({
           where: { id: { in: questionIds }, workspaceId: input.workspaceId },
           select: { id: true, status: true },
@@ -1648,6 +1716,11 @@ export const executeMockTestsAssessmentRemoveQuestion = {
           expectedRevision: number
           questionId: string
         }
+        await requireUnusedPaper(
+          tx,
+          input.workspaceId,
+          actionInput.assessmentId
+        )
         const actualRevision = await requireAssessmentRevision(tx, {
           workspaceId: input.workspaceId,
           assessmentId: actionInput.assessmentId,
@@ -1721,6 +1794,11 @@ export const executeMockTestsAssessmentReorderQuestions = {
           expectedRevision: number
           questionIds: string[]
         }
+        await requireUnusedPaper(
+          tx,
+          input.workspaceId,
+          actionInput.assessmentId
+        )
         const actualRevision = await requireAssessmentRevision(tx, {
           workspaceId: input.workspaceId,
           assessmentId: actionInput.assessmentId,
@@ -1821,6 +1899,12 @@ export const executeMockTestsAssessmentPublish = {
           assessmentId: string
           expectedRevision: number
         }
+        await lockAssessmentPaper(
+          tx,
+          input.workspaceId,
+          actionInput.assessmentId,
+          true
+        )
         const actualRevision = await requireAssessmentRevision(tx, {
           workspaceId: input.workspaceId,
           assessmentId: actionInput.assessmentId,
@@ -1852,6 +1936,13 @@ export const executeMockTestsAssessmentPublish = {
             "INVALID_INPUT"
           )
         }
+        await tx.$queryRaw`
+          SELECT q.id FROM assessment_questions aq
+          JOIN questions q ON q.id = aq.question_id
+          WHERE aq.assessment_id = ${actionInput.assessmentId}::uuid
+            AND aq.workspace_id = ${input.workspaceId}::uuid
+          ORDER BY q.id FOR SHARE OF q
+        `
 
         await tx.assessment.update({
           where: { blockId: actionInput.assessmentId },
@@ -1893,6 +1984,50 @@ export const executeMockTestsAssessmentPublish = {
 // Attempt player
 // ---------------------------------------------------------------------------
 
+const attemptMutationSelect = {
+  id: true,
+  assessmentId: true,
+  status: true,
+  deadlineAt: true,
+  submittedAt: true,
+  answerRevision: true,
+} satisfies Prisma.AttemptSelect
+
+async function lockOwnAttempt(
+  tx: Prisma.TransactionClient,
+  {
+    id,
+    workspaceId,
+    userId,
+  }: { id: string; workspaceId: string; userId: string }
+) {
+  const scope = { id, workspaceId, userId }
+  type OpenAttempt = Omit<
+    Prisma.AttemptGetPayload<{ select: typeof attemptMutationSelect }>,
+    "status"
+  >
+  // Recheck the predicate after competing saves and finalization release the row.
+  const [open] = await tx.$queryRaw<OpenAttempt[]>`
+    SELECT id, assessment_id AS "assessmentId", submitted_at AS "submittedAt",
+      deadline_at AS "deadlineAt", answer_revision AS "answerRevision"
+    FROM attempts
+    WHERE id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid
+      AND user_id = ${userId}::uuid AND status = 'in_progress'
+    FOR UPDATE
+  `
+  if (open) return { ...open, status: "IN_PROGRESS" as const }
+  const attempt = await tx.attempt.findFirst({
+    where: scope,
+    select: attemptMutationSelect,
+  })
+  if (!attempt)
+    throw new ToolActionExecutionError(
+      "The attempt is not available.",
+      "NOT_AVAILABLE"
+    )
+  return attempt
+}
+
 export const executeMockTestsAttemptCreate = {
   handlerVersion: "mock-tests.attempt.create.v1",
   execute: async (
@@ -1905,17 +2040,24 @@ export const executeMockTestsAttemptCreate = {
       principal,
       handlerVersion,
       actionKey: "attempt.create",
+      atomicReservation: true,
       actionInput: input.input as object,
       fallback: "Failed to start the attempt.",
       execute: async (tx, reservation, actorId) => {
         const actionInput = input.input as { assessmentId: string }
+        await lockAssessmentPaper(
+          tx,
+          input.workspaceId,
+          actionInput.assessmentId,
+          false
+        )
         const assessment = await tx.assessment.findFirst({
           where: {
             blockId: actionInput.assessmentId,
             workspaceId: input.workspaceId,
             status: "PUBLISHED",
           },
-          select: { blockId: true },
+          select: { blockId: true, durationMinutes: true },
         })
         if (!assessment) {
           throw new ToolActionExecutionError(
@@ -1925,6 +2067,11 @@ export const executeMockTestsAttemptCreate = {
         }
 
         const attemptId = crypto.randomUUID()
+        const startedAt = new Date()
+        const deadlineAt = getAttemptDeadline(
+          startedAt,
+          assessment.durationMinutes
+        )
         await tx.attempt.create({
           data: {
             id: attemptId,
@@ -1932,8 +2079,8 @@ export const executeMockTestsAttemptCreate = {
             assessmentId: actionInput.assessmentId,
             userId: actorId,
             status: "IN_PROGRESS",
-            metadata: {},
-            startedAt: new Date(),
+            deadlineAt,
+            startedAt,
           },
         })
 
@@ -1942,6 +2089,8 @@ export const executeMockTestsAttemptCreate = {
             id: attemptId,
             assessmentId: actionInput.assessmentId,
             status: "in_progress",
+            answerRevision: 0,
+            deadlineAt: deadlineAt?.toISOString() ?? null,
           },
         }
         await completeMockTestsRun(tx, reservation.runId, {
@@ -1960,163 +2109,202 @@ export const executeMockTestsAttemptCreate = {
     }),
 }
 
-export const executeMockTestsAttemptRecordAnswer = {
-  handlerVersion: "mock-tests.attempt.record-answer.v1",
-  execute: async (
+type AnswerEdit = {
+  questionId: string
+  selectedOptionKeys?: string[]
+  answerText?: string | null
+  timeSpentSeconds?: number | null
+}
+
+type AnswerActionInput =
+  | (AnswerEdit & { attemptId: string })
+  | { attemptId: string; expectedRevision: number; answers: AnswerEdit[] }
+
+function createRecordAnswersExecutor(
+  actionKey: "attempt.record-answer" | "attempt.record-answers"
+) {
+  return async (
     input: ExecuteToolActionInput,
     principal: ToolExecutionPrincipal,
     handlerVersion: string
-  ): Promise<ToolActionResult> =>
-    runWriteAction({
+  ): Promise<ToolActionResult> => {
+    const actionInput = input.input as AnswerActionInput
+    const edits = "answers" in actionInput ? actionInput.answers : [actionInput]
+
+    return runWriteAction({
       input,
       principal,
       handlerVersion,
-      actionKey: "attempt.record-answer",
-      actionInput: input.input as object,
-      fallback: "Failed to save the answer.",
+      actionKey,
+      actionInput,
+      fallback: "Failed to save the answers.",
+      atomicReservation: true,
       execute: async (tx, reservation, actorId) => {
-        const actionInput = input.input as {
-          attemptId: string
-          questionId: string
-          selectedOptionKeys?: string[]
-          answerText?: string | null
-          timeSpentSeconds?: number | null
-        }
-        const attempt = await tx.attempt.findFirst({
-          where: {
-            id: actionInput.attemptId,
-            workspaceId: input.workspaceId,
-            userId: actorId,
-          },
-          select: { id: true, assessmentId: true, status: true },
+        const { workspaceId } = input
+        const attempt = await lockOwnAttempt(tx, {
+          id: actionInput.attemptId,
+          workspaceId,
+          userId: actorId,
         })
-        if (!attempt) {
-          throw new ToolActionExecutionError(
-            "The attempt is not available.",
-            "NOT_AVAILABLE"
-          )
-        }
         if (attempt.status !== "IN_PROGRESS") {
           throw new ToolActionExecutionError(
             "This attempt is no longer in progress.",
-            "RUN_FAILED"
+            "ATTEMPT_CLOSED"
           )
         }
-        const inAssessment = await tx.assessmentQuestion.findFirst({
-          where: {
-            assessmentId: attempt.assessmentId,
-            questionId: actionInput.questionId,
-            workspaceId: input.workspaceId,
-          },
-          select: { id: true },
-        })
-        if (!inAssessment) {
+
+        const now = new Date()
+        requireOpenAnswerWindow(attempt.deadlineAt, now)
+        requireAnswerRevision(
+          attempt.answerRevision,
+          "expectedRevision" in actionInput
+            ? actionInput.expectedRevision
+            : undefined
+        )
+
+        const questionIds = [...new Set(edits.map((edit) => edit.questionId))]
+        if (questionIds.length !== edits.length) {
           throw new ToolActionExecutionError(
-            "This question is not part of the test.",
+            "Each question can be saved once per batch.",
             "INVALID_INPUT"
           )
         }
-
-        const question = await tx.question.findFirst({
-          where: { id: actionInput.questionId, workspaceId: input.workspaceId },
-          select: { kind: true },
+        const configs = await tx.assessmentQuestion.findMany({
+          where: {
+            workspaceId,
+            assessmentId: attempt.assessmentId,
+            questionId: { in: questionIds },
+          },
+          select: {
+            question: {
+              select: {
+                id: true,
+                kind: true,
+                options: { select: { id: true, key: true } },
+              },
+            },
+          },
         })
-        if (!question) {
+        if (configs.length !== questionIds.length) {
           throw new ToolActionExecutionError(
-            "The question is not available in this workspace.",
-            "NOT_AVAILABLE"
+            "One or more questions are not part of this test.",
+            "INVALID_INPUT"
           )
         }
-
-        const isChoice = (
-          [
-            QUESTION_KIND.SINGLE_CHOICE,
-            QUESTION_KIND.MULTIPLE_CHOICE,
-            QUESTION_KIND.TRUE_FALSE,
-          ] as QuestionKind[]
-        ).includes(question.kind as QuestionKind)
-
-        let response = await tx.attemptResponse.findUnique({
+        const questions = new Map(
+          configs.map(({ question }) => [question.id, question])
+        )
+        const existingResponses = await tx.attemptResponse.findMany({
           where: {
-            attemptId_questionId: {
-              attemptId: attempt.id,
-              questionId: actionInput.questionId,
-            },
+            workspaceId,
+            attemptId: attempt.id,
+            questionId: { in: questionIds },
           },
+          select: { id: true, questionId: true },
         })
-        if (!response) {
-          response = await tx.attemptResponse.create({
-            data: {
-              id: crypto.randomUUID(),
-              workspaceId: input.workspaceId,
-              attemptId: attempt.id,
-              questionId: actionInput.questionId,
-              metadata: {},
-            },
-          })
-        }
+        const existingIds = new Map(
+          existingResponses.map((response) => [
+            response.questionId,
+            response.id,
+          ])
+        )
+        const creates: Prisma.AttemptResponseCreateManyInput[] = []
+        const updates: Array<{
+          id: string
+          data: Prisma.AttemptResponseUpdateInput
+        }> = []
+        const choiceResponseIds: string[] = []
+        const selectedOptions: Prisma.AttemptResponseOptionCreateManyInput[] =
+          []
 
-        if (isChoice) {
-          const selectedKeys = actionInput.selectedOptionKeys ?? []
-          await tx.attemptResponseOption.deleteMany({
-            where: { responseId: response.id },
-          })
-
-          if (selectedKeys.length > 0) {
-            const options = await tx.questionOption.findMany({
-              where: {
-                questionId: actionInput.questionId,
-                workspaceId: input.workspaceId,
-                key: { in: selectedKeys },
-              },
-              select: { id: true, key: true },
-            })
-
-            if (options.length !== selectedKeys.length) {
-              const foundKeys = new Set(options.map((o) => o.key))
-              const missingKey = selectedKeys.find((k) => !foundKeys.has(k))
-              throw new ToolActionExecutionError(
-                `Option "${missingKey ?? "unknown"}" is not part of this question.`,
-                "INVALID_INPUT"
-              )
-            }
-
-            await tx.attemptResponseOption.createMany({
-              data: options.map((option) => ({
-                workspaceId: input.workspaceId,
-                responseId: response.id,
-                questionOptionId: option.id,
-              })),
-            })
+        for (const edit of edits) {
+          const question = questions.get(edit.questionId)!
+          const isChoice =
+            question.kind === "SINGLE_CHOICE" ||
+            question.kind === "MULTIPLE_CHOICE" ||
+            question.kind === "TRUE_FALSE"
+          const keys = new Set(edit.selectedOptionKeys ?? [])
+          const options = isChoice
+            ? question.options.filter((option) => keys.has(option.key))
+            : []
+          if (
+            isChoice &&
+            (options.length !== keys.size ||
+              (question.kind !== "MULTIPLE_CHOICE" && keys.size > 1))
+          ) {
+            throw new ToolActionExecutionError(
+              "The selected choices are invalid for this question.",
+              "INVALID_INPUT"
+            )
           }
 
-          await tx.attemptResponse.update({
-            where: { id: response.id },
-            data: {
-              answerText: null,
-              timeSpentSeconds: actionInput.timeSpentSeconds ?? null,
-              answeredAt: selectedKeys.length > 0 ? new Date() : null,
-            },
-          })
-        } else {
-          const answered = Boolean(actionInput.answerText?.trim())
-          await tx.attemptResponse.update({
-            where: { id: response.id },
-            data: {
-              answerText: actionInput.answerText ?? null,
-              timeSpentSeconds: actionInput.timeSpentSeconds ?? null,
-              answeredAt: answered ? new Date() : null,
-            },
-          })
+          const existingId = existingIds.get(question.id)
+          const responseId = existingId ?? crypto.randomUUID()
+          const answerText = isChoice ? null : (edit.answerText ?? null)
+          const answered = isChoice
+            ? options.length > 0
+            : Boolean(answerText?.trim())
+          const data = {
+            answerText,
+            timeSpentSeconds: edit.timeSpentSeconds ?? null,
+            answeredAt: answered ? now : null,
+          }
+          if (existingId) updates.push({ id: responseId, data })
+          else
+            creates.push({
+              id: responseId,
+              workspaceId,
+              attemptId: attempt.id,
+              questionId: question.id,
+              ...data,
+            })
+
+          if (isChoice) {
+            if (existingId) choiceResponseIds.push(responseId)
+            selectedOptions.push(
+              ...options.map((option) => ({
+                workspaceId,
+                responseId,
+                questionOptionId: option.id,
+              }))
+            )
+          }
         }
 
-        const data = {
-          response: {
-            attemptId: attempt.id,
-            questionId: actionInput.questionId,
-            saved: true,
-          },
+        if (creates.length)
+          await tx.attemptResponse.createMany({ data: creates })
+        for (const update of updates) {
+          await tx.attemptResponse.update({
+            where: { id: update.id },
+            data: update.data,
+          })
         }
+        if (choiceResponseIds.length) {
+          await tx.attemptResponseOption.deleteMany({
+            where: { workspaceId, responseId: { in: choiceResponseIds } },
+          })
+        }
+        if (selectedOptions.length)
+          await tx.attemptResponseOption.createMany({ data: selectedOptions })
+
+        const answerRevision = attempt.answerRevision + 1
+        await tx.attempt.update({
+          where: { id: attempt.id },
+          data: { answerRevision },
+        })
+        const data: NonNullable<ToolActionResult["data"]> =
+          "answers" in actionInput
+            ? {
+                answers: { attemptId: attempt.id, answerRevision, questionIds },
+              }
+            : {
+                response: {
+                  attemptId: attempt.id,
+                  questionId: actionInput.questionId,
+                  saved: true,
+                  answerRevision,
+                },
+              }
         await completeMockTestsRun(tx, reservation.runId, {
           createdBlockIds: [],
           evidenceIds: [],
@@ -2130,7 +2318,18 @@ export const executeMockTestsAttemptRecordAnswer = {
           data,
         }
       },
-    }),
+    })
+  }
+}
+
+export const executeMockTestsAttemptRecordAnswer = {
+  handlerVersion: "mock-tests.attempt.record-answer.v1",
+  execute: createRecordAnswersExecutor("attempt.record-answer"),
+}
+
+export const executeMockTestsAttemptRecordAnswers = {
+  handlerVersion: "mock-tests.attempt.record-answers.v1",
+  execute: createRecordAnswersExecutor("attempt.record-answers"),
 }
 
 export const executeMockTestsAttemptSubmit = {
@@ -2145,249 +2344,68 @@ export const executeMockTestsAttemptSubmit = {
       principal,
       handlerVersion,
       actionKey: "attempt.submit",
+      atomicReservation: true,
       actionInput: input.input as object,
       fallback: "Failed to submit the attempt.",
       execute: async (tx, reservation, actorId) => {
-        const actionInput = input.input as { attemptId: string }
-        const attempt = await tx.attempt.findFirst({
-          where: {
-            id: actionInput.attemptId,
-            workspaceId: input.workspaceId,
-            userId: actorId,
-          },
-          select: {
-            id: true,
-            assessmentId: true,
-            status: true,
-            startedAt: true,
-            score: true,
-            maxScore: true,
-          },
-        })
-        if (!attempt) {
-          throw new ToolActionExecutionError(
-            "The attempt is not available.",
-            "NOT_AVAILABLE"
-          )
+        const actionInput = input.input as {
+          attemptId: string
+          expectedAnswerRevision?: number
         }
-        // A submitted/evaluated attempt is a safe no-op replay.
-        if (attempt.status === "SUBMITTED" || attempt.status === "EVALUATED") {
-          const data = {
-            attempt: {
-              id: attempt.id,
-              assessmentId: attempt.assessmentId,
-              status: "evaluated",
-              score: num(attempt.score),
-              maxScore: num(attempt.maxScore),
-            },
-          }
-          await completeMockTestsRun(tx, reservation.runId, {
-            createdBlockIds: [],
-            evidenceIds: [],
-            data,
-          })
-          return {
-            status: "succeeded",
-            runId: reservation.runId,
-            createdBlockIds: [],
-            evidenceIds: [],
-            data,
-          }
-        }
-        if (attempt.status !== "IN_PROGRESS") {
-          throw new ToolActionExecutionError(
-            "This attempt can no longer be submitted.",
-            "RUN_FAILED"
-          )
-        }
-
-        const configs = await tx.assessmentQuestion.findMany({
-          where: {
-            assessmentId: attempt.assessmentId,
-            workspaceId: input.workspaceId,
-          },
-          orderBy: { position: "asc" },
-          select: { questionId: true, marks: true, negativeMarks: true },
-        })
-        const questionIds = configs.map((config) => config.questionId)
-        const questions = await tx.question.findMany({
-          where: { id: { in: questionIds }, workspaceId: input.workspaceId },
-          select: {
-            id: true,
-            kind: true,
-            options: { select: { id: true, key: true } },
-            solution: {
-              select: {
-                numericAnswer: true,
-                textAnswer: true,
-                correctOptions: { select: { questionOptionId: true } },
-              },
-            },
-            targets: { select: { blockId: true, weight: true } },
-          },
-        })
-        const responses = await tx.attemptResponse.findMany({
-          where: { attemptId: attempt.id, workspaceId: input.workspaceId },
-          select: {
-            id: true,
-            questionId: true,
-            answerText: true,
-            timeSpentSeconds: true,
-            selectedOptions: {
-              select: { questionOption: { select: { key: true } } },
-            },
-          },
-        })
-        const responsesByQuestion = new Map(
-          responses.map((response) => [response.questionId, response])
-        )
-
-        const submittedAt = new Date()
-        const evidenceQuestions: Array<{
-          questionId: string
-          awardedMarks: number
-          marks: number
-          isCorrect: boolean | null
-          targets: Array<{ blockId: string; weight: number }>
-        }> = []
-        let totalScore = 0
-        let totalMaxScore = 0
-        let correctCount = 0
-        let incorrectCount = 0
-        let unansweredCount = 0
-
-        for (const config of configs) {
-          const question = questions.find((q) => q.id === config.questionId)
-          if (!question) continue
-          const response = responsesByQuestion.get(config.questionId)
-          const optionIdToKey = new Map(
-            question.options.map((option) => [option.id, option.key])
-          )
-          const correctKeys = (question.solution?.correctOptions ?? []).map(
-            (solutionOption) =>
-              optionIdToKey.get(solutionOption.questionOptionId) ??
-              solutionOption.questionOptionId
-          )
-
-          const marks = num(config.marks) ?? 0
-          const negativeMarks = num(config.negativeMarks) ?? 0
-          const verdict = markResponse({
-            kind: question.kind as QuestionKind,
-            selectedKeys:
-              response?.selectedOptions.map(
-                (selected) => selected.questionOption.key
-              ) ?? [],
-            answerText: response?.answerText ?? null,
-            correctKeys,
-            numericAnswer: question.solution
-              ? num(question.solution.numericAnswer)
-              : null,
-            textAnswer: question.solution?.textAnswer ?? null,
-            marks,
-            negativeMarks,
-          })
-          totalScore += verdict.awardedMarks
-          totalMaxScore += marks
-          if (verdict.isCorrect === true) correctCount += 1
-          else if (verdict.isCorrect === false) incorrectCount += 1
-          else unansweredCount += 1
-
-          // Ensure every question has a response row so the analysis can
-          // render unanswered questions too.
-          await tx.attemptResponse.upsert({
-            where: {
-              attemptId_questionId: {
-                attemptId: attempt.id,
-                questionId: config.questionId,
-              },
-            },
-            create: {
-              id: crypto.randomUUID(),
-              workspaceId: input.workspaceId,
-              attemptId: attempt.id,
-              questionId: config.questionId,
-              isCorrect: verdict.isCorrect,
-              awardedMarks: verdict.awardedMarks,
-              timeSpentSeconds: response
-                ? (num(response.timeSpentSeconds) ?? null)
-                : null,
-              answeredAt: verdict.unanswered ? null : submittedAt,
-              metadata: {},
-            },
-            update: {
-              isCorrect: verdict.isCorrect,
-              awardedMarks: verdict.awardedMarks,
-            },
-          })
-
-          evidenceQuestions.push({
-            questionId: config.questionId,
-            awardedMarks: verdict.awardedMarks,
-            marks,
-            isCorrect: verdict.isCorrect,
-            targets: question.targets.map((target) => ({
-              blockId: target.blockId,
-              weight: num(target.weight) ?? 100,
-            })),
-          })
-        }
-
-        const elapsedSeconds = Math.max(
-          1,
-          Math.round(
-            (submittedAt.getTime() - attempt.startedAt.getTime()) / 1000
-          )
-        )
-        const evidenceIds = await writeAttemptEvidence(tx, {
+        const attempt = await lockOwnAttempt(tx, {
+          id: actionInput.attemptId,
           workspaceId: input.workspaceId,
           userId: actorId,
-          attemptId: attempt.id,
-          occurredAt: submittedAt,
-          questions: evidenceQuestions,
         })
-
-        await tx.attempt.update({
-          where: { id: attempt.id },
-          data: {
-            status: "EVALUATED",
-            score: round2(totalScore),
-            maxScore: round2(totalMaxScore),
-            correctCount,
-            incorrectCount,
-            unansweredCount,
-            timeSpentSeconds: elapsedSeconds,
-            submittedAt,
-            evaluatedAt: submittedAt,
-          },
-        })
-
+        const { answerRevision } = attempt
+        let submittedAt = attempt.submittedAt
+        if (attempt.status === "IN_PROGRESS") {
+          requireAnswerRevision(
+            answerRevision,
+            actionInput.expectedAnswerRevision
+          )
+          submittedAt = new Date()
+          if (
+            principal.invocationSource === "web" &&
+            actionInput.expectedAnswerRevision === undefined &&
+            (!attempt.deadlineAt || submittedAt < attempt.deadlineAt)
+          ) {
+            throw new ToolActionExecutionError(
+              "Confirm the latest saved answers before submitting.",
+              "INVALID_INPUT"
+            )
+          }
+          await freezeAttempts(tx, [attempt.id], submittedAt, reservation.runId)
+        } else if (
+          attempt.status !== "SUBMITTED" &&
+          attempt.status !== "EVALUATED"
+        ) {
+          throw new ToolActionExecutionError(
+            "This attempt can no longer be submitted.",
+            "ATTEMPT_CLOSED"
+          )
+        }
+        if (!submittedAt)
+          throw new Error("The submission timestamp is missing.")
         const data = {
           attempt: {
             id: attempt.id,
             assessmentId: attempt.assessmentId,
-            status: "evaluated",
-            score: round2(totalScore),
-            maxScore: round2(totalMaxScore),
-            correctCount,
-            incorrectCount,
-            unansweredCount,
-            percentage:
-              totalMaxScore > 0
-                ? round2((totalScore / totalMaxScore) * 100)
-                : 0,
-            evidenceCount: evidenceIds.length,
+            status: attempt.status === "EVALUATED" ? "evaluated" : "submitted",
+            submittedAt: submittedAt.toISOString(),
+            answerRevision,
           },
         }
         await completeMockTestsRun(tx, reservation.runId, {
           createdBlockIds: [],
-          evidenceIds,
+          evidenceIds: [],
           data,
         })
         return {
           status: "succeeded",
           runId: reservation.runId,
           createdBlockIds: [],
-          evidenceIds,
+          evidenceIds: [],
           data,
         }
       },
@@ -2406,24 +2424,16 @@ export const executeMockTestsAttemptAbandon = {
       principal,
       handlerVersion,
       actionKey: "attempt.abandon",
+      atomicReservation: true,
       actionInput: input.input as object,
       fallback: "Failed to abandon the attempt.",
       execute: async (tx, reservation, actorId) => {
         const actionInput = input.input as { attemptId: string }
-        const attempt = await tx.attempt.findFirst({
-          where: {
-            id: actionInput.attemptId,
-            workspaceId: input.workspaceId,
-            userId: actorId,
-          },
-          select: { id: true, status: true },
+        const attempt = await lockOwnAttempt(tx, {
+          id: actionInput.attemptId,
+          workspaceId: input.workspaceId,
+          userId: actorId,
         })
-        if (!attempt) {
-          throw new ToolActionExecutionError(
-            "The attempt is not available.",
-            "NOT_AVAILABLE"
-          )
-        }
         if (attempt.status !== "IN_PROGRESS") {
           throw new ToolActionExecutionError(
             "Only an in-progress attempt can be abandoned.",
@@ -2609,7 +2619,12 @@ export const executeMockTestsAttemptGetAnalysis = {
         }
         questions.sort((left, right) => left.position - right.position)
 
-        const weakTopics = await getWeakTopics(input.workspaceId, actorId, 10, principal.invocationSource !== "web")
+        const weakTopics = await getWeakTopics(
+          input.workspaceId,
+          actorId,
+          10,
+          principal.invocationSource !== "web"
+        )
 
         return {
           rootBlockId: attempt.assessmentId,
@@ -2661,7 +2676,12 @@ export const executeMockTestsAssessmentGetWeakTopics = {
     const limit = actionInput.limit ?? 20
 
     try {
-      const weakTopics = await getWeakTopics(input.workspaceId, actorId, limit, principal.invocationSource !== "web")
+      const weakTopics = await getWeakTopics(
+        input.workspaceId,
+        actorId,
+        limit,
+        principal.invocationSource !== "web"
+      )
       const result = {
         rootBlockId: undefined,
         data: { weakTopics },

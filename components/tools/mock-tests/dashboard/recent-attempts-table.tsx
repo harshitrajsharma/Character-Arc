@@ -87,7 +87,9 @@ export function RecentAttemptsTable({
               </h3>
               <ul className="min-w-0 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
                 {group.items.map((attempt) => {
-                  const canReview = attempt.status === "evaluated"
+                  const canReview =
+                    attempt.status === "evaluated" ||
+                    attempt.status === "submitted"
                   const canResume = attempt.status === "in_progress" && canWrite
                   return (
                     <li

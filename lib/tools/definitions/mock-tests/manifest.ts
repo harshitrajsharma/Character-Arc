@@ -316,22 +316,23 @@ const reorderQuestionsInputSchema = {
   },
 }
 
+const answerProperties = {
+  ...questionIdInput,
+  selectedOptionKeys: {
+    type: "array",
+    maxItems: 26,
+    uniqueItems: true,
+    items: { type: "string", minLength: 1, maxLength: 2 },
+  },
+  answerText: { type: ["string", "null"], maxLength: 8000 },
+  timeSpentSeconds: { type: ["integer", "null"], minimum: 0, maximum: 86400 },
+}
+
 const recordAnswerInputSchema = {
   type: "object",
   additionalProperties: false,
   required: ["attemptId", "questionId"],
-  properties: {
-    ...attemptIdInput,
-    ...questionIdInput,
-    selectedOptionKeys: {
-      type: "array",
-      maxItems: 26,
-      uniqueItems: true,
-      items: { type: "string", minLength: 1, maxLength: 2 },
-    },
-    answerText: { type: ["string", "null"], maxLength: 8000 },
-    timeSpentSeconds: { type: ["integer", "null"], minimum: 0, maximum: 86400 },
-  },
+  properties: { ...attemptIdInput, ...answerProperties },
 }
 
 const weakTopicsInputSchema = {
@@ -364,7 +365,7 @@ export const mockTestsManifest = parseToolManifest({
     category: "practice",
   },
   release: {
-    version: "1.2.0",
+    version: "1.3.0",
     schemaVersion: 1,
   },
   routes: {
@@ -738,17 +739,53 @@ export const mockTestsManifest = parseToolManifest({
       },
     },
     {
+      key: "attempt.record-answers",
+      name: "Record answers",
+      description:
+        "Saves a batch of answers atomically for the acting user's attempt if its answer revision still matches.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["attemptId", "expectedRevision", "answers"],
+        properties: {
+          ...attemptIdInput,
+          expectedRevision: { type: "integer", minimum: 0 },
+          answers: {
+            type: "array",
+            minItems: 1,
+            maxItems: 50,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["questionId"],
+              properties: answerProperties,
+            },
+          },
+        },
+      },
+      output: {
+        rootBlockTypeKey: "mock-tests.attempt",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: ["mock-tests.attempt"],
+      },
+    },
+    {
       key: "attempt.submit",
       name: "Submit attempt",
       description:
-        "Grades every recorded answer, finalizes the attempt, and writes progress evidence for targeted study blocks.",
+        "Freezes saved answers and returns a durable submission receipt. Grading and progress evidence run asynchronously. Use attempt.list for status and attempt.get-analysis when evaluated.",
       execution: "deterministic",
       requiredPermissions: ["blocks.write.owned"],
       inputSchema: {
         type: "object",
         additionalProperties: false,
         required: ["attemptId"],
-        properties: attemptIdInput,
+        properties: {
+          ...attemptIdInput,
+          expectedAnswerRevision: { type: "integer", minimum: 0 },
+        },
       },
       output: {
         rootBlockTypeKey: "mock-tests.attempt",
@@ -838,7 +875,7 @@ export const mockTestsManifest = parseToolManifest({
       key: "attempt.list",
       name: "List your assessment attempts",
       description:
-        "Find your own attempt history or active attempts on agent-visible workspace assessments, newest first. Bounded cursor pages return final evaluated scores only and no responses, answer keys or solutions.",
+        "Find your own attempts and grading status on agent-visible assessments. Results include scores once evaluated, without responses or solutions.",
       execution: "deterministic",
       readOnly: true,
       requiredPermissions: ["blocks.read.owned"],
