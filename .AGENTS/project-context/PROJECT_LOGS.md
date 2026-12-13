@@ -17,6 +17,13 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-12 — Assessment client reliability and asynchronous grading
+
+- Moved candidate interactions into a dedicated exam room and added local draft recovery with revisioned, coalesced answer writes.
+- Added a durable submission receipt, deadline sweep and a PostgreSQL worker for grading and subsequent progress evidence. Reused the canonical tool actions for browser and MCP clients.
+- Reduced checklist write and render churn while preserving optimistic feedback and reconciliation.
+- See the [assessment architecture](mock-tests-community-architecture.md#durable-assessment-submission-and-grading) and [validation record](../engineering/VALIDATION.md) for deployment requirements and measured fixture results.
+
 ### 2026-12-12 — Cloud product engineering pass
 
 - Moved Assessments data loading to the active tab and parallelized independent exam hierarchy reads while preserving workspace and installation authorization.

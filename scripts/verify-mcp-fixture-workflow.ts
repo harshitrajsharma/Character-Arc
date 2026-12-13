@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import { setTimeout as sleep } from "node:timers/promises"
 import type { McpTool, McpToolCallResult } from "../lib/mcp/contracts"
 
 const protocolVersion = "2025-11-25"
-const appOrigin = "http://127.0.0.1:3200"
+const appOrigin = process.env.E2E_BASE_URL ?? ""
 const authOrigin = "http://127.0.0.1:55421"
 
 function isFixtureDatabase(value?: string) {
@@ -21,7 +22,8 @@ function isFixtureDatabase(value?: string) {
 
 async function run() {
   assert.ok(
-    process.env.E2E_BASE_URL === appOrigin &&
+    /^http:\/\/127\.0\.0\.1:32[0-9]{2}$/.test(appOrigin) &&
+      process.env.E2E_ALLOW_MUTATIONS === "1" &&
       process.env.NEXT_PUBLIC_SUPABASE_URL === authOrigin &&
       isFixtureDatabase(process.env.DATABASE_URL) &&
       isFixtureDatabase(process.env.DIRECT_URL),
@@ -238,6 +240,87 @@ async function run() {
       "PASS exam discovery, subject creation, typed subject discovery and context"
     )
     console.log(`Fixture navigation IDs: exam=${examId} subject=${subjectId}`)
+
+    const assessment = await success("core_mock_tests__assessment_create", {
+      title: `MCP grading fixture ${key.slice(0, 8)}`,
+      durationMinutes: 10,
+      _idempotencyKey: randomUUID(),
+    })
+    const assessmentId = assessment.rootBlockId
+    assert.ok(typeof assessmentId === "string")
+    const added = await success("core_mock_tests__assessment_create_question", {
+      assessmentId,
+      expectedRevision: 1,
+      stem: "Enter 42.",
+      kind: "NUMERIC",
+      numericAnswer: 42,
+      marks: 1,
+      negativeMarks: 0,
+      _idempotencyKey: randomUUID(),
+    })
+    const allocation = added.data as {
+      question: { id: string }
+      assessment: { revision: number }
+    }
+    await success("core_mock_tests__assessment_publish", {
+      assessmentId,
+      expectedRevision: allocation.assessment.revision,
+      _idempotencyKey: randomUUID(),
+    })
+    const begun = await success("core_mock_tests__attempt_create", {
+      assessmentId,
+      _idempotencyKey: randomUUID(),
+    })
+    const attemptId = (begun.data as { attempt: { id: string } }).attempt.id
+    await success("core_mock_tests__attempt_record_answers", {
+      attemptId,
+      expectedRevision: 0,
+      answers: [{ questionId: allocation.question.id, answerText: "42" }],
+      _idempotencyKey: randomUUID(),
+    })
+    const request = {
+      attemptId,
+      expectedAnswerRevision: 1,
+      _idempotencyKey: randomUUID(),
+    }
+    const receipt = await success("core_mock_tests__attempt_submit", request)
+    const replay = await success("core_mock_tests__attempt_submit", request)
+    assert.equal(receipt.runId, replay.runId)
+    assert.deepEqual(receipt.data, replay.data)
+    const result = (receipt.data as { attempt: Record<string, unknown> })
+      .attempt
+    assert.equal(result.status, "submitted")
+    assert.equal(typeof result.submittedAt, "string")
+    assert.ok(
+      !("score" in result),
+      "Submission must return a receipt before evaluation"
+    )
+    const stop = Date.now() + 15_000
+    while (Date.now() < stop) {
+      const job = await prisma.assessmentGradingJob.findUnique({
+        where: { attemptId },
+        select: { status: true },
+      })
+      if (job?.status === "COMPLETE") break
+      assert.ok(
+        job && job.status !== "FAILED",
+        "Durable assessment job did not complete"
+      )
+      await sleep(150)
+    }
+    const analysis = await success("core_mock_tests__attempt_get_analysis", {
+      attemptId,
+    })
+    const graded = (
+      analysis.data as {
+        analysis: { status: string; questions: { awardedMarks: number }[] }
+      }
+    ).analysis
+    assert.equal(graded.status, "EVALUATED")
+    assert.equal(graded.questions[0]?.awardedMarks, 1)
+    console.log(
+      "PASS authenticated assessment draft, publication, batched answer, durable receipt replay and worker grade"
+    )
   } finally {
     await prisma.$disconnect()
   }
