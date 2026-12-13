@@ -735,6 +735,11 @@ async function main() {
     )
 
     console.log("[Step 7] Opening Share Assessment Dialog...")
+    const privateShare = await fetch(
+      `${BASE_URL}/assessments/share/${assessmentId}`,
+      { redirect: "manual" }
+    )
+    assert.equal(privateShare.status, 404)
     await page.goto(
       `${BASE_URL}/workspace/${WORKSPACE_SLUG}/assessments/${assessmentId}`,
       { waitUntil: "domcontentloaded" }
@@ -879,6 +884,12 @@ async function main() {
       new URL(publicPage.url()).pathname,
       `/assessments/share/${assessmentId}`
     )
+    const anonymousAttempt = await fetch(
+      `${BASE_URL}/assessments/${attemptId}`,
+      { redirect: "manual" }
+    )
+    assert.equal(anonymousAttempt.status, 307)
+    assert.match(anonymousAttempt.headers.get("location") ?? "", /^\/login\?/)
     await capture(publicPage, "16-public-community-landing-page")
 
     if (hydrationErrors.length > 0) {

@@ -3,7 +3,6 @@ import { z } from "zod"
 import { prisma } from "@/lib/prisma"
 import type { Prisma, PrismaClient } from "@/generated/prisma/client"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
-import { readAttemptState } from "@/lib/tools/mock-tests/attempt-state"
 import { gradingStatus } from "@/lib/tools/mock-tests/submission-receipt"
 import { agentStudyBlockWhere } from "@/lib/tools/agent-action-access"
 import type {
@@ -834,14 +833,13 @@ export function createAgentReadExecutor(
             deadlineAt: true,
             submittedAt: true,
             evaluatedAt: true,
-            metadata: true,
+            answerRevision: true,
             gradingJob: { select: { status: true } },
             score: true,
             maxScore: true,
             timeSpentSeconds: true,
             assessment: {
               select: {
-                durationMinutes: true,
                 block: { select: { title: true } },
               },
             },
@@ -850,34 +848,27 @@ export function createAgentReadExecutor(
         const items = rows.slice(0, args.limit)
         const last = items.at(-1)
         result = {
-          items: items.map((row) => {
-            const { answerRevision } = readAttemptState(
-              row.metadata,
-              row.startedAt,
-              row.assessment.durationMinutes
-            )
-            return {
-              id: row.id,
-              assessmentId: row.assessmentId,
-              assessmentTitle: row.assessment.block.title,
-              status: row.status,
-              answerRevision,
-              deadlineAt: row.deadlineAt?.toISOString() ?? null,
-              gradingStatus: gradingStatus(row.status, row.gradingJob?.status),
-              startedAt: row.startedAt.toISOString(),
-              submittedAt: row.submittedAt?.toISOString() ?? null,
-              evaluatedAt: row.evaluatedAt?.toISOString() ?? null,
-              score:
-                row.status === "EVALUATED"
-                  ? (row.score?.toNumber() ?? null)
-                  : null,
-              maxScore:
-                row.status === "EVALUATED"
-                  ? (row.maxScore?.toNumber() ?? null)
-                  : null,
-              timeSpentSeconds: row.timeSpentSeconds,
-            }
-          }),
+          items: items.map((row) => ({
+            id: row.id,
+            assessmentId: row.assessmentId,
+            assessmentTitle: row.assessment.block.title,
+            status: row.status,
+            answerRevision: row.answerRevision,
+            deadlineAt: row.deadlineAt?.toISOString() ?? null,
+            gradingStatus: gradingStatus(row.status, row.gradingJob?.status),
+            startedAt: row.startedAt.toISOString(),
+            submittedAt: row.submittedAt?.toISOString() ?? null,
+            evaluatedAt: row.evaluatedAt?.toISOString() ?? null,
+            score:
+              row.status === "EVALUATED"
+                ? (row.score?.toNumber() ?? null)
+                : null,
+            maxScore:
+              row.status === "EVALUATED"
+                ? (row.maxScore?.toNumber() ?? null)
+                : null,
+            timeSpentSeconds: row.timeSpentSeconds,
+          })),
           nextCursor:
             rows.length > args.limit && last
               ? encode({

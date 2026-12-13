@@ -26,6 +26,8 @@ const row = (index: number, status = "EVALUATED") => ({
   userId: actorId,
   assessmentId,
   status,
+  answerRevision: 2,
+  deadlineAt: new Date("2026-11-04T13:00:00Z"),
   startedAt: new Date(`2026-11-0${4 - index}T12:00:00Z`),
   submittedAt: new Date("2026-11-04T13:00:00Z"),
   evaluatedAt: new Date("2026-11-04T13:01:00Z"),
@@ -116,7 +118,14 @@ describe("personal bounded attempt discovery", () => {
     )
     expect(result.data).toMatchObject({
       items: [
-        { id: id(10), status: "IN_PROGRESS", score: null, maxScore: null },
+        {
+          id: id(10),
+          status: "IN_PROGRESS",
+          answerRevision: 2,
+          deadlineAt: "2026-11-04T13:00:00.000Z",
+          score: null,
+          maxScore: null,
+        },
         { id: id(11), status: "EVALUATED", score: 33, maxScore: 50 },
       ],
     })

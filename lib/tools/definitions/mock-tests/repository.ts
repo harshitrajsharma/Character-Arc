@@ -5,7 +5,7 @@ import { z } from "zod"
 
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { prisma } from "@/lib/prisma"
-import { readAttemptState } from "@/lib/tools/mock-tests/attempt-state"
+import type { Prisma } from "@/generated/prisma/client"
 import { buildAnalysis, type AnalysisDoc } from "./calculations/analysis"
 import type { QuestionKind } from "./calculations/scoring"
 
@@ -64,8 +64,6 @@ export type CommunityMockTestItem = {
 
 export type CommunityLeaderboardEntry = {
   rank: number
-  attemptId: string
-  userId: string
   userName: string
   userAvatarUrl: string | null
   score: number | null
@@ -722,7 +720,16 @@ export const getAttemptForExamRoom = cache(
       where: {
         id: attemptId,
         userId,
-        workspace: { archivedAt: null, members: { some: { userId } } },
+        workspace: {
+          archivedAt: null,
+          members: { some: { userId } },
+          toolInstallations: {
+            some: {
+              status: "ACTIVE",
+              toolDefinition: { key: "core.mock-tests" },
+            },
+          },
+        },
       },
       select: {
         id: true,
@@ -733,7 +740,7 @@ export const getAttemptForExamRoom = cache(
         maxScore: true,
         startedAt: true,
         deadlineAt: true,
-        metadata: true,
+        answerRevision: true,
         submittedAt: true,
         user: {
           select: {
@@ -824,11 +831,6 @@ export const getAttemptForExamRoom = cache(
         ? (attempt.assessment.blueprint as Record<string, unknown>)
         : {}
     const calculatorAllowed = Boolean(blueprintObj.calculatorAllowed)
-    const { answerRevision } = readAttemptState(
-      attempt.metadata,
-      attempt.startedAt,
-      null
-    )
 
     return {
       workspaceSlug: attempt.workspace.slug,
@@ -843,7 +845,7 @@ export const getAttemptForExamRoom = cache(
         startedAt: attempt.startedAt.toISOString(),
         deadlineAt: attempt.deadlineAt?.toISOString() ?? null,
         serverNow: new Date().toISOString(),
-        answerRevision,
+        answerRevision: attempt.answerRevision,
         submittedAt: attempt.submittedAt?.toISOString() ?? null,
         score: toNumber(attempt.score),
         maxScore: toNumber(attempt.maxScore),
@@ -1378,6 +1380,16 @@ export type CommunityPaperDetailView = CommunityMockTestItem & {
   }>
 }
 
+const sharedPaperWhere = {
+  status: "PUBLISHED",
+  block: { status: "ACTIVE", archivedAt: null },
+  workspace: { archivedAt: null },
+  OR: [
+    { blueprint: { path: ["visibility"], equals: "public" } },
+    { blueprint: { path: ["visibility"], equals: "unlisted" } },
+  ],
+} satisfies Prisma.AssessmentWhereInput
+
 export const getCommunityPaperDetail = cache(
   async (assessmentId: string): Promise<CommunityPaperDetailView | null> => {
     const parsed = z.string().uuid().safeParse(assessmentId)
@@ -1386,11 +1398,7 @@ export const getCommunityPaperDetail = cache(
     const row = await prisma.assessment.findFirst({
       where: {
         blockId: assessmentId,
-        status: "PUBLISHED",
-        block: {
-          status: "ACTIVE",
-          archivedAt: null,
-        },
+        ...sharedPaperWhere,
       },
       select: {
         blockId: true,
@@ -1527,12 +1535,11 @@ export const getCommunityPaperLeaderboard = cache(
     const attempts = await prisma.attempt.findMany({
       where: {
         assessmentId,
+        assessment: sharedPaperWhere,
         status: "EVALUATED",
         score: { not: null },
       },
       select: {
-        id: true,
-        userId: true,
         score: true,
         maxScore: true,
         timeSpentSeconds: true,
@@ -1558,9 +1565,7 @@ export const getCommunityPaperLeaderboard = cache(
 
       return {
         rank: index + 1,
-        attemptId: att.id,
-        userId: att.userId,
-        userName: att.user.displayName ?? `Candidate ${att.userId.slice(0, 5)}`,
+        userName: att.user.displayName ?? `Candidate ${index + 1}`,
         userAvatarUrl: att.user.avatarUrl ?? null,
         score,
         maxScore,

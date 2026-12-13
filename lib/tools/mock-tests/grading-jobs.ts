@@ -68,6 +68,7 @@ export function runClaimedGradingJob(job: Job) {
           workspaceId: true,
           assessmentId: true,
           startedAt: true,
+          deadlineAt: true,
           submittedAt: true,
         },
       })

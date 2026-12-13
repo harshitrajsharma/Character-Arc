@@ -35,15 +35,13 @@ export default async function CommunityPaperSharePage({
   params: Promise<{ assessmentId: string }>
 }) {
   const { assessmentId } = await params
-  const [paper, leaderboard, memberships] = await Promise.all([
-    getCommunityPaperDetail(assessmentId),
+  const paper = await getCommunityPaperDetail(assessmentId)
+  if (!paper) notFound()
+
+  const [leaderboard, memberships] = await Promise.all([
     getCommunityPaperLeaderboard(assessmentId),
     getVerifiedClaims().then((claims) => (claims ? getAppShellData() : [])),
   ])
-
-  if (!paper) {
-    notFound()
-  }
 
   // Find user's active/default workspace slug
   const userWorkspaceSlug = memberships[0]?.slug

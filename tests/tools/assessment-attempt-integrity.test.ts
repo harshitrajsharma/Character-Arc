@@ -4,7 +4,7 @@ import type { Prisma } from "@/generated/prisma/client"
 import { validateToolActionInput } from "@/lib/tools/action-contract"
 import { mockTestsManifest } from "@/lib/tools/definitions/mock-tests/manifest"
 import {
-  readAttemptState,
+  getAttemptDeadline,
   requireAnswerRevision,
   requireOpenAnswerWindow,
 } from "@/lib/tools/mock-tests/attempt-state"
@@ -26,7 +26,7 @@ const ownerRead = mock(async (args: Prisma.AttemptFindFirstArgs) => {
     status: "IN_PROGRESS",
     startedAt,
     deadlineAt: new Date("2026-12-12T10:00:00.000Z"),
-    metadata: { answerRevision: 2 },
+    answerRevision: 2,
     workspace: { name: "Fixture", slug: "fixture" },
     assessment: {
       durationMinutes: 60,
@@ -80,24 +80,19 @@ describe("exam-room read scope", () => {
 })
 
 describe("attempt deadline and answer revision", () => {
-  test("uses the fixed deadline for an existing timed attempt", () => {
-    const frozen = "2026-12-12T10:00:00.000Z"
-    expect(
-      readAttemptState({ deadlineAt: frozen }, startedAt, 120).deadlineAt
-    ).toBe(frozen)
-    expect(
-      readAttemptState({ deadlineAt: null }, startedAt, 120).deadlineAt
-    ).toBeNull()
-    expect(readAttemptState({}, startedAt, 60).deadlineAt).toBe(frozen)
-    expect(readAttemptState({}, startedAt, null).deadlineAt).toBeNull()
+  test("derives the deadline only for timed attempts", () => {
+    expect(getAttemptDeadline(startedAt, 60)?.toISOString()).toBe(
+      "2026-12-12T10:00:00.000Z"
+    )
+    expect(getAttemptDeadline(startedAt, null)).toBeNull()
   })
 
   test("allows a save immediately before the deadline and rejects it at or after", () => {
-    const deadline = "2026-12-12T10:00:00.000Z"
+    const deadline = new Date("2026-12-12T10:00:00.000Z")
     expect(() =>
       requireOpenAnswerWindow(deadline, new Date("2026-12-12T09:59:59.999Z"))
     ).not.toThrow()
-    for (const timestamp of [deadline, "2026-12-12T10:00:00.001Z"]) {
+    for (const timestamp of [deadline, new Date("2026-12-12T10:00:00.001Z")]) {
       try {
         requireOpenAnswerWindow(deadline, new Date(timestamp))
         throw new Error("Expected rejection")

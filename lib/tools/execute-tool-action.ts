@@ -3,6 +3,7 @@ import "server-only"
 import { z } from "zod"
 
 import { requireVerifiedClaims } from "@/lib/auth/session"
+import { withAssessmentAdmission } from "./mock-tests/attempt-admission"
 import { prisma } from "@/lib/prisma"
 import {
   resolveToolActionStrict,
@@ -598,6 +599,14 @@ export async function executeToolAction(input: ExecuteToolActionInput) {
   return executeToolActionForPrincipal(parsed.data, principal)
 }
 
+const assessmentMutations = new Set([
+  "attempt.create",
+  "attempt.record-answer",
+  "attempt.record-answers",
+  "attempt.submit",
+  "attempt.abandon",
+])
+
 export async function executeToolActionForPrincipal(
   input: ExecuteToolActionInput,
   principal: ToolExecutionPrincipal
@@ -618,6 +627,17 @@ export async function executeToolActionForPrincipal(
     )
   }
 
+  const execute = () => executeAuthorizedToolAction(parsed.data, principal)
+  return parsed.data.toolKey === "core.mock-tests" &&
+    assessmentMutations.has(parsed.data.actionKey)
+    ? withAssessmentAdmission(execute)
+    : execute()
+}
+
+async function executeAuthorizedToolAction(
+  input: ExecuteToolActionInput,
+  principal: ToolExecutionPrincipal
+) {
   const membership = await prisma.workspaceMember.findUnique({
     where: {
       workspaceId_userId: {
@@ -635,7 +655,7 @@ export async function executeToolActionForPrincipal(
     )
   }
 
-  const localManifest = getFirstPartyToolManifest(parsed.data.toolKey)
+  const localManifest = getFirstPartyToolManifest(input.toolKey)
   if (!localManifest) {
     throw new ToolActionExecutionError(
       "This tool is not available in this application release.",
@@ -643,7 +663,7 @@ export async function executeToolActionForPrincipal(
     )
   }
 
-  const action = resolveToolActionStrict(localManifest, parsed.data.actionKey)
+  const action = resolveToolActionStrict(localManifest, input.actionKey)
   if (
     membership.role === "VIEWER" &&
     action.requiredPermissions.some((permission) =>
@@ -655,7 +675,7 @@ export async function executeToolActionForPrincipal(
       "FORBIDDEN"
     )
   }
-  const inputValidation = validateActionInput(action, parsed.data.input)
+  const inputValidation = validateActionInput(action, input.input)
   if (!inputValidation.success) {
     throw new ToolActionExecutionError(
       inputValidation.issues[0]?.message ?? "The action input is invalid.",
@@ -663,7 +683,7 @@ export async function executeToolActionForPrincipal(
     )
   }
 
-  const handlerKey = `${parsed.data.toolKey}@${localManifest.release.version}:${parsed.data.actionKey}`
+  const handlerKey = `${input.toolKey}@${localManifest.release.version}:${input.actionKey}`
   const handler = handlers.get(handlerKey)
   if (!handler) {
     throw new ToolActionExecutionError(
@@ -675,8 +695,8 @@ export async function executeToolActionForPrincipal(
   const installed = await prisma.toolInstallation
     .findUnique({
       where: {
-        id: parsed.data.installationId,
-        workspaceId: parsed.data.workspaceId,
+        id: input.installationId,
+        workspaceId: input.workspaceId,
       },
       select: {
         id: true,
@@ -687,7 +707,7 @@ export async function executeToolActionForPrincipal(
         toolDefinition: { select: { id: true, key: true } },
         toolRelease: { select: { id: true, version: true, manifest: true } },
         grants: {
-          where: { workspaceId: parsed.data.workspaceId },
+          where: { workspaceId: input.workspaceId },
           select: { permissionKey: true, effect: true, constraints: true },
         },
       },
@@ -727,7 +747,7 @@ export async function executeToolActionForPrincipal(
   if (
     !definition.success ||
     !release.success ||
-    definition.data.key !== parsed.data.toolKey ||
+    definition.data.key !== input.toolKey ||
     release.data.version !== localManifest.release.version
   ) {
     throw new ToolActionExecutionError(
@@ -761,8 +781,8 @@ export async function executeToolActionForPrincipal(
     })),
     action.requiredPermissions,
     {
-      installationId: parsed.data.installationId,
-      originInstallationId: parsed.data.installationId,
+      installationId: input.installationId,
+      originInstallationId: input.installationId,
       blockTypeKeys: [
         action.output.rootBlockTypeKey,
         ...action.output.createsBlockTypeKeys,
@@ -780,20 +800,20 @@ export async function executeToolActionForPrincipal(
 
   return executeLegacyAgentWithReplay(
     prisma,
-    parsed.data,
+    input,
     principal,
     handler.handlerVersion,
     {
       releaseId: installation.data.tool_release_id,
-      authorize: () => assertAgentActionAccess(prisma, parsed.data, principal),
+      authorize: () => assertAgentActionAccess(prisma, input, principal),
       authorizeResult: (result) =>
-        assertAgentResultBlockAccess(prisma, parsed.data, [
+        assertAgentResultBlockAccess(prisma, input, [
           ...(result.rootBlockId ? [result.rootBlockId] : []),
           ...result.createdBlockIds,
         ]),
       execute: async () => {
         const result = await handler.execute(
-          parsed.data,
+          input,
           principal,
           handler.handlerVersion
         )
@@ -802,10 +822,10 @@ export async function executeToolActionForPrincipal(
         if (
           principal.invocationSource !== "web" &&
           ["exam.create", "assessment.create", "assessment.clone"].includes(
-            parsed.data.actionKey
+            input.actionKey
           )
         ) {
-          await assertAgentResultBlockAccess(prisma, parsed.data, [
+          await assertAgentResultBlockAccess(prisma, input, [
             ...(result.rootBlockId ? [result.rootBlockId] : []),
             ...result.createdBlockIds,
           ])

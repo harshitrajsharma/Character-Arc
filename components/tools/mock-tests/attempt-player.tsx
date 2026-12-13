@@ -124,6 +124,15 @@ function countPaletteStatuses(
   return counts
 }
 
+function subscribeToConnection(onChange: () => void) {
+  window.addEventListener("online", onChange)
+  window.addEventListener("offline", onChange)
+  return () => {
+    window.removeEventListener("online", onChange)
+    window.removeEventListener("offline", onChange)
+  }
+}
+
 function AttemptAnswerSaveStatus({
   queue,
   localBackupAvailable,
@@ -136,6 +145,11 @@ function AttemptAnswerSaveStatus({
     queue.getSnapshot,
     queue.getSnapshot
   )
+  const online = useSyncExternalStore(
+    subscribeToConnection,
+    () => navigator.onLine,
+    () => true
+  )
   const [discardFailed, setDiscardFailed] = useState(false)
   const showBackupWarning = !localBackupAvailable || backupFailed
   if (status === "idle" && !showBackupWarning) return null
@@ -147,7 +161,9 @@ function AttemptAnswerSaveStatus({
         title={failure?.error}
         className="inline-flex items-center gap-1"
       >
-        {status === "saving" ? (
+        {status === "saving" && !online ? (
+          "Waiting for connection"
+        ) : status === "saving" ? (
           <>
             <Loader2Icon aria-hidden="true" className="size-2.5 animate-spin" />{" "}
             Saving...

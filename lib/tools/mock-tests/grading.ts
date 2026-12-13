@@ -17,6 +17,7 @@ export async function gradeFrozenAttempt(
     assessmentId: string
     workspaceId: string
     startedAt: Date
+    deadlineAt: Date | null
     submittedAt: Date
   }
 ): Promise<QuestionEvidenceInput[]> {
@@ -172,7 +173,12 @@ export async function gradeFrozenAttempt(
       timeSpentSeconds: Math.max(
         1,
         Math.round(
-          (attempt.submittedAt.getTime() - attempt.startedAt.getTime()) / 1000
+          (Math.min(
+            attempt.submittedAt.getTime(),
+            attempt.deadlineAt?.getTime() ?? Infinity
+          ) -
+            attempt.startedAt.getTime()) /
+            1000
         )
       ),
       evaluatedAt: new Date(),

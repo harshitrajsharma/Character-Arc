@@ -43,7 +43,7 @@ import { getWeakTopics } from "./definitions/mock-tests/repository"
 import { equivalentQuestionRevision } from "./mock-tests/question-revision"
 import { REVISION_CONFLICT_MESSAGE } from "./mock-tests/revision-conflict"
 import {
-  readAttemptState,
+  getAttemptDeadline,
   requireAnswerRevision,
   requireOpenAnswerWindow,
 } from "./mock-tests/attempt-state"
@@ -1988,10 +1988,9 @@ const attemptMutationSelect = {
   id: true,
   assessmentId: true,
   status: true,
-  startedAt: true,
   deadlineAt: true,
   submittedAt: true,
-  metadata: true,
+  answerRevision: true,
 } satisfies Prisma.AttemptSelect
 
 async function lockOwnAttempt(
@@ -2003,19 +2002,24 @@ async function lockOwnAttempt(
   }: { id: string; workspaceId: string; userId: string }
 ) {
   const scope = { id, workspaceId, userId }
-  // Updating the matching in-progress row acquires its write lock. The status
-  // predicate is rechecked after concurrent finalization or abandonment.
-  const [open] = await tx.attempt.updateManyAndReturn({
-    where: { ...scope, status: "IN_PROGRESS" },
-    data: { status: "IN_PROGRESS" },
+  type OpenAttempt = Omit<
+    Prisma.AttemptGetPayload<{ select: typeof attemptMutationSelect }>,
+    "status"
+  >
+  // Recheck the predicate after competing saves and finalization release the row.
+  const [open] = await tx.$queryRaw<OpenAttempt[]>`
+    SELECT id, assessment_id AS "assessmentId", submitted_at AS "submittedAt",
+      deadline_at AS "deadlineAt", answer_revision AS "answerRevision"
+    FROM attempts
+    WHERE id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid
+      AND user_id = ${userId}::uuid AND status = 'in_progress'
+    FOR UPDATE
+  `
+  if (open) return { ...open, status: "IN_PROGRESS" as const }
+  const attempt = await tx.attempt.findFirst({
+    where: scope,
     select: attemptMutationSelect,
   })
-  const attempt =
-    open ??
-    (await tx.attempt.findFirst({
-      where: scope,
-      select: attemptMutationSelect,
-    }))
   if (!attempt)
     throw new ToolActionExecutionError(
       "The attempt is not available.",
@@ -2064,8 +2068,7 @@ export const executeMockTestsAttemptCreate = {
 
         const attemptId = crypto.randomUUID()
         const startedAt = new Date()
-        const { deadlineAt } = readAttemptState(
-          null,
+        const deadlineAt = getAttemptDeadline(
           startedAt,
           assessment.durationMinutes
         )
@@ -2076,8 +2079,7 @@ export const executeMockTestsAttemptCreate = {
             assessmentId: actionInput.assessmentId,
             userId: actorId,
             status: "IN_PROGRESS",
-            metadata: { answerRevision: 0 },
-            deadlineAt: deadlineAt ? new Date(deadlineAt) : null,
+            deadlineAt,
             startedAt,
           },
         })
@@ -2088,7 +2090,7 @@ export const executeMockTestsAttemptCreate = {
             assessmentId: actionInput.assessmentId,
             status: "in_progress",
             answerRevision: 0,
-            deadlineAt,
+            deadlineAt: deadlineAt?.toISOString() ?? null,
           },
         }
         await completeMockTestsRun(tx, reservation.runId, {
@@ -2151,15 +2153,10 @@ function createRecordAnswersExecutor(
           )
         }
 
-        const state = readAttemptState(
-          attempt.metadata,
-          attempt.startedAt,
-          null
-        )
         const now = new Date()
-        requireOpenAnswerWindow(attempt.deadlineAt?.toISOString() ?? null, now)
+        requireOpenAnswerWindow(attempt.deadlineAt, now)
         requireAnswerRevision(
-          state.answerRevision,
+          attempt.answerRevision,
           "expectedRevision" in actionInput
             ? actionInput.expectedRevision
             : undefined
@@ -2290,15 +2287,10 @@ function createRecordAnswersExecutor(
         if (selectedOptions.length)
           await tx.attemptResponseOption.createMany({ data: selectedOptions })
 
-        const answerRevision = state.answerRevision + 1
+        const answerRevision = attempt.answerRevision + 1
         await tx.attempt.update({
           where: { id: attempt.id },
-          data: {
-            metadata: {
-              ...state.metadata,
-              answerRevision,
-            } as Prisma.InputJsonObject,
-          },
+          data: { answerRevision },
         })
         const data: NonNullable<ToolActionResult["data"]> =
           "answers" in actionInput
@@ -2365,11 +2357,7 @@ export const executeMockTestsAttemptSubmit = {
           workspaceId: input.workspaceId,
           userId: actorId,
         })
-        const { answerRevision } = readAttemptState(
-          attempt.metadata,
-          attempt.startedAt,
-          null
-        )
+        const { answerRevision } = attempt
         let submittedAt = attempt.submittedAt
         if (attempt.status === "IN_PROGRESS") {
           requireAnswerRevision(
