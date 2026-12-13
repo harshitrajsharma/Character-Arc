@@ -14,6 +14,7 @@ export const config = {
     "/forgot-password",
     "/update-password",
     "/auth/:path*",
+    "/integrations/consent",
     "/dashboard/:path*",
     "/workspace/:path*",
     "/tools/:path*",

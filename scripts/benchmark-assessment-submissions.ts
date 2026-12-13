@@ -12,8 +12,14 @@ import { z } from "zod"
 // to synthetic benchmark data.
 const databaseSuffix = process.env.ASSESSMENT_BENCHMARK_DB_SUFFIX ?? ""
 const databaseName = `character_arc_submission_benchmark${databaseSuffix ? `_${databaseSuffix}` : ""}`
-const questionCount = z.coerce.number().int().min(1).max(200).parse(process.env.ASSESSMENT_BENCHMARK_QUESTIONS ?? "20")
+const questionCount = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(200)
+  .parse(process.env.ASSESSMENT_BENCHMARK_QUESTIONS ?? "20")
 const fullPaper = process.env.ASSESSMENT_BENCHMARK_QUESTIONS !== undefined
+const versioned = process.env.ASSESSMENT_BENCHMARK_VERSIONED === "1"
 const waveSizes = [50, 100, 250, 500, 1_000]
 const workSlots = 4
 const allManual = process.env.ASSESSMENT_BENCHMARK_ALL_MANUAL === "1"
@@ -74,12 +80,6 @@ async function prepareDatabase() {
   command("Apply benchmark migrations", "./node_modules/.bin/prisma", [
     "migrate",
     "deploy",
-  ])
-  command("Install fixture indexes", "./node_modules/.bin/prisma", [
-    "db",
-    "execute",
-    "--file",
-    "scripts/cloud-fixture/schema-indexes.sql",
   ])
   command("Sync benchmark tool registry", "bun", ["run", "db:sync-registry"])
 }
@@ -261,6 +261,7 @@ async function run() {
     { parseToolManifest },
     { claimGradingJob, processNextGradingJob, runClaimedGradingJob },
     { finalizeExpiredAttempts },
+    { publishAssessmentVersion },
   ] = await Promise.all([
     import("../lib/prisma"),
     import("../lib/tools/execute-tool-action"),
@@ -268,6 +269,7 @@ async function run() {
     import("../lib/tools/contracts"),
     import("../lib/tools/mock-tests/grading-jobs"),
     import("../lib/tools/mock-tests/submission"),
+    import("../lib/tools/mock-tests/publication"),
   ])
   const monitor = new Pool({ connectionString: process.env.DIRECT_URL, max: 1 })
   try {
@@ -406,6 +408,8 @@ async function run() {
               position,
             })),
           })
+          if (versioned)
+            await publishAssessmentVersion(tx, workspaceId, assessmentId, 1)
           return mockTests
         },
         { timeout: 20_000 }
@@ -456,6 +460,7 @@ async function run() {
                 automatic: !allManual && index % 5 === 0,
                 revision: 0,
                 saveKey: randomUUID(),
+                extraSaveKeys: fullPaper ? Array.from({ length: Math.ceil((questions.length - 1) / 50) }, () => randomUUID()) : [],
                 submitKey: randomUUID(),
               },
             ]
@@ -495,12 +500,26 @@ async function run() {
             .parse(result.data).answers.answerRevision as number
           if (fullPaper) {
             for (let start = 1; start < questions.length; start += 50) {
-              const data = await execute(entry.userId, "attempt.record-answers", {
-                attemptId: entry.attemptId,
-                expectedRevision: revision,
-                answers: questions.slice(start, start + 50).map((questionId) => ({ questionId, answerText: entry.answer })),
-              }, randomUUID())
-              revision = z.object({ answers: z.object({ answerRevision: z.number().int() }) }).parse(data.data).answers.answerRevision
+              const data = await execute(
+                entry.userId,
+                "attempt.record-answers",
+                {
+                  attemptId: entry.attemptId,
+                  expectedRevision: revision,
+                  answers: questions
+                    .slice(start, start + 50)
+                    .map((questionId) => ({
+                      questionId,
+                      answerText: entry.answer,
+                    })),
+                },
+                entry.extraSaveKeys[(start - 1) / 50]
+              )
+              revision = z
+                .object({
+                  answers: z.object({ answerRevision: z.number().int() }),
+                })
+                .parse(data.data).answers.answerRevision
             }
           }
           return revision
@@ -769,14 +788,20 @@ async function run() {
       assert.equal(grading.result, submitted.length)
       for (const entry of submitted) {
         const row = attemptsById.get(entry.attemptId)
-        assert.equal(row?.score?.toNumber(), entry.answer === "42" ? (fullPaper ? questionCount : 1) : 0)
+        assert.equal(
+          row?.score?.toNumber(),
+          entry.answer === "42" ? (fullPaper ? questionCount : 1) : 0
+        )
         assert.equal(row.responses.length, questionCount)
         assert.equal(
           row.responses.find(({ questionId }) => questionId === questions[0])
             ?.answerText,
           entry.answer
         )
-        if (fullPaper) assert.ok(row.responses.every(({ answerText }) => answerText === entry.answer))
+        if (fullPaper)
+          assert.ok(
+            row.responses.every(({ answerText }) => answerText === entry.answer)
+          )
         assert.equal(row._count.progressEvidence, questionCount)
         assert.equal(row.gradingJob?.autoSubmitted, entry.automatic)
         if (entry.automatic) {
@@ -820,6 +845,7 @@ async function run() {
         JSON.stringify({
           size,
           questionCount,
+          versioned,
           candidatesWithReceipts: submitted.length,
           manual: accepted.length,
           automatic: automatic.length,

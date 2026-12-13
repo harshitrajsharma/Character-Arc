@@ -85,43 +85,36 @@ export async function withMockTestsSerializableTransaction<T>(
   throw lastError
 }
 
-async function requireMockTestsInstallation(
-  tx: Prisma.TransactionClient,
-  input: ExecuteToolActionInput
-) {
-  return tx.toolInstallation.findFirstOrThrow({
-    where: {
-      id: input.installationId,
-      workspaceId: input.workspaceId,
-      status: "ACTIVE",
-      toolDefinition: { key: "core.mock-tests" },
-    },
-    include: { toolRelease: true },
-  })
-}
-
 async function requireRuntimeAuthorization(
   tx: Prisma.TransactionClient,
   input: ExecuteToolActionInput,
   actorId: string
 ) {
-  const membership = await tx.workspaceMember.findUnique({
+  const installation = await tx.toolInstallation.findFirst({
     where: {
-      workspaceId_userId: {
-        workspaceId: input.workspaceId,
-        userId: actorId,
+      id: input.installationId,
+      workspaceId: input.workspaceId,
+      status: "ACTIVE",
+      toolDefinition: { key: "core.mock-tests", enabled: true },
+      toolRelease: { status: "PUBLISHED" },
+      workspace: {
+        archivedAt: null,
+        members: {
+          some: { userId: actorId, role: { in: ["OWNER", "EDITOR"] } },
+        },
       },
-      workspace: { archivedAt: null },
     },
-    select: { role: true },
+    select: {
+      toolReleaseId: true,
+      toolRelease: { select: { manifest: true } },
+    },
   })
-  if (!membership || membership.role === "VIEWER") {
+  if (!installation)
     throw new ToolActionExecutionError(
-      "Workspace write access is required.",
+      "Current workspace write access and an active Assessments module are required.",
       "FORBIDDEN"
     )
-  }
-  return requireMockTestsInstallation(tx, input)
+  return installation
 }
 
 export type ReservedToolRun = {
@@ -275,6 +268,8 @@ export async function reserveMockTestsRun(
         actionKey,
         handlerVersion,
         invocationSource: principal.invocationSource,
+        credentialId: principal.credential?.id,
+        credentialSource: principal.credential?.source,
         idempotencyKey: scopedIdempotencyKey,
         inputHash,
         manifestHash: hashInput(installation.toolRelease.manifest),

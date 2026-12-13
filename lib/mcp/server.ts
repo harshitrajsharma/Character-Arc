@@ -11,6 +11,7 @@ import {
   type ToolGrantLike,
 } from "@/lib/tools/permissions"
 import type { ToolManifest } from "@/lib/tools/contracts"
+import { isOAuthActionAllowed } from "./oauth/scopes"
 import { matchesTrustedManifest } from "@/lib/tools/manifest-identity"
 import type { AuthenticatedMcpPrincipal } from "./auth"
 import type { McpJsonRpcResponse, McpToolCallResult } from "./contracts"
@@ -114,9 +115,10 @@ function selectTrustedInstallation(
 function actionAllowed(
   installation: Installation,
   action: ToolManifest["actions"][number],
-  role: AuthenticatedMcpPrincipal["role"]
+  principal: AuthenticatedMcpPrincipal
 ) {
-  if (role === "VIEWER" && !isReadOnly(action)) return false
+  if (principal.role === "VIEWER" && !isReadOnly(action)) return false
+  if (principal.credential?.source === "oauth" && !isOAuthActionAllowed(installation.toolKey, action, Boolean(principal.oauthCanWrite))) return false
   return evaluateToolPermissions(
     installation.grants,
     action.requiredPermissions,
@@ -147,7 +149,7 @@ export async function listMcpToolsForWorkspace(
         .filter(
           ({ action, trustedHandler }) =>
             trustedHandler &&
-            actionAllowed(installation, action, principal.role)
+            actionAllowed(installation, action, principal)
         )
         .map(({ tool }) => tool)
     })
@@ -184,7 +186,7 @@ export async function handleMcpToolCall(
   if (
     !installation ||
     !target.trustedHandler ||
-    !actionAllowed(installation, target.action, principal.role)
+    !actionAllowed(installation, target.action, principal)
   )
     return toolError(
       "FORBIDDEN",
@@ -234,6 +236,7 @@ export async function handleMcpToolCall(
         actorId: principal.userId,
         workspaceId: principal.workspaceId,
         invocationSource: "mcp",
+        ...(principal.credential ? { credential: principal.credential } : {}),
       }
     )
     return {

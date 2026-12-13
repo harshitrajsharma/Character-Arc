@@ -29,34 +29,53 @@ export async function canReadQuestionImage(
     ...sharedPaperWhere,
     workspaceId: file.workspaceId,
   }
-  const paperAccess: Prisma.AssessmentWhereInput = userId
+  const ownedAttempt: Prisma.AttemptWhereInput | undefined = userId
+    ? {
+        userId,
+        status: { in: ["IN_PROGRESS", "SUBMITTED", "EVALUATED"] },
+        workspace: { archivedAt: null, members: { some: { userId } } },
+      }
+    : undefined
+  const paperAccess: Prisma.AssessmentWhereInput = ownedAttempt
     ? {
         OR: [
           publicAssessment,
           {
             workspaceId: file.workspaceId,
-            attempts: {
-              some: {
-                userId,
-                workspace: { archivedAt: null, members: { some: { userId } } },
-              },
-            },
+            attempts: { some: { ...ownedAttempt, versionId: null } },
           },
         ],
+        versions: { none: {} },
       }
-    : publicAssessment
+    : { ...publicAssessment, versions: { none: {} } }
+  const versionAccess: Prisma.AssessmentVersionWhereInput = ownedAttempt
+    ? {
+        OR: [
+          { assessment: publicAssessment },
+          { attempts: { some: ownedAttempt } },
+        ],
+      }
+    : { assessment: publicAssessment }
   const question = await prisma.question.findFirst({
     where: {
       workspaceId: file.workspaceId,
-      status: { in: ["DRAFT", "PUBLISHED"] },
       OR: [
         // Question/option illustrations are visible with the shared paper.
         {
-          OR: [
-            { stem: { contains: src } },
-            { options: { some: { content: { contains: src } } } },
+          AND: [
+            {
+              OR: [
+                { stem: { contains: src } },
+                { options: { some: { content: { contains: src } } } },
+              ],
+            },
+            {
+              OR: [
+                { assessments: { some: { assessment: paperAccess } } },
+                { publishedVersions: { some: { version: versionAccess } } },
+              ],
+            },
           ],
-          assessments: { some: { assessment: paperAccess } },
         },
         // Solution images never become anonymously available merely because a
         // question appears in a shared paper. Require the reader's own result.

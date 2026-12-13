@@ -20,6 +20,9 @@ try {
     // Fixed identifiers prevent arbitrary schema commands from CLI input.
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`ALTER TABLE public.mcp_tokens ENABLE ROW LEVEL SECURITY`
+      await tx.$executeRaw`ALTER TABLE public.mcp_connections ENABLE ROW LEVEL SECURITY`
+      await tx.$executeRaw`ALTER TABLE public.assessment_versions ENABLE ROW LEVEL SECURITY`
+      await tx.$executeRaw`ALTER TABLE public.assessment_version_questions ENABLE ROW LEVEL SECURITY`
       await tx.$executeRaw`ALTER TABLE public.tool_run_payloads ENABLE ROW LEVEL SECURITY`
     })
   }

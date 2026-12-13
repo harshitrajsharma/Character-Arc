@@ -791,6 +791,11 @@ export function AssessmentBuilder({
   const operationLock = useRef(false)
   const revisionRef = useRef(assessment.revision)
   const [published, setPublished] = useState(assessment.status === "published")
+  const [publishedRevision, setPublishedRevision] = useState(
+    assessment.publishedRevision
+  )
+  const canPublishRevision =
+    published && (isDirty || publishedRevision !== revision)
   const [showErrors, setShowErrors] = useState(false)
   const [reviewMode, setReviewMode] = useState<"publish" | "test" | null>(null)
   const [saveError, setSaveError] = useState("")
@@ -888,13 +893,15 @@ export function AssessmentBuilder({
     return () => observer.disconnect()
   }, [focusRequest])
 
-  function openReview() {
-    if (published && !canUseAssessmentDisplayNow()) {
+  function openReview(
+    mode: "publish" | "test" = published ? "test" : "publish"
+  ) {
+    if (mode === "test" && !canUseAssessmentDisplayNow()) {
       setDisplayNotice(true)
       return
     }
     setShowErrors(true)
-    setReviewMode(published ? "test" : "publish")
+    setReviewMode(mode)
   }
 
   const [, startSaveTransition] = useTransition()
@@ -996,7 +1003,7 @@ export function AssessmentBuilder({
         )
       }
       stage = mode
-      if (mode === "publish" && !published) {
+      if (mode === "publish") {
         const result = await publishAssessmentAction({
           workspaceSlug,
           assessmentId: assessment.id,
@@ -1006,10 +1013,10 @@ export function AssessmentBuilder({
         revisionRef.current = result.revision
         setRevision(result.revision)
         setPublished(true)
+        setPublishedRevision(result.revision)
         setReviewMode(null)
         toast.success("Assessment published", {
-          description:
-            "You can share it from the assessment page. No test attempt was started.",
+          description: "New attempts will use this published version.",
         })
       } else if (mode === "test") {
         if (!published)
@@ -1417,13 +1424,23 @@ export function AssessmentBuilder({
                 variant="outline"
                 className="h-11"
                 disabled={busy}
-                onClick={openReview}
+                onClick={() => openReview()}
               >
                 {published ? "Test run" : "Review & publish"}
               </Button>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+            {canPublishRevision ? (
+              <Button
+                variant="outline"
+                className="h-11"
+                disabled={busy}
+                onClick={() => openReview("publish")}
+              >
+                Publish revision
+              </Button>
+            ) : null}
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
               <span>
                 {entries.length}{" "}
@@ -1465,7 +1482,7 @@ export function AssessmentBuilder({
               <Button
                 variant="ghost"
                 className="h-11 lg:hidden"
-                onClick={openReview}
+                onClick={() => openReview()}
               >
                 {published ? "Test run" : "Review & publish"}
               </Button>
@@ -1707,7 +1724,7 @@ export function AssessmentBuilder({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {reviewMode === "test"
-                ? "This starts a real CBT attempt and adds it to your attempt history. Unsaved edits will be saved first."
+                ? "This adds an attempt to your history. If you have published a version, the test uses that paper. Publish a revision to test new edits."
                 : "Save your changes and publish this assessment. Publishing does not start a test or change its sharing settings."}
             </AlertDialogDescription>
           </AlertDialogHeader>

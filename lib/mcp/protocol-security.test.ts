@@ -83,7 +83,7 @@ describe("MCP explicit authentication boundary", () => {
     const result = await authenticateMcpRequest(request(), auth())
     expect(result).toEqual({
       success: true,
-      principal: { userId, workspaceId, role: "EDITOR" },
+      principal: { userId, workspaceId, role: "EDITOR", credential: { id: "token-1", source: "developer-key" } },
     })
     expect(
       (
@@ -125,6 +125,25 @@ describe("MCP explicit authentication boundary", () => {
       expect(unavailable.status).toBe(503)
       expect(unavailable.errorMessage).not.toContain("secret")
     }
+  })
+  test("OAuth resolves one approved workspace and can never fall through to browser JWT auth", async () => {
+    const jwt = `header.${Buffer.from(JSON.stringify({ client_id: "provider-client" })).toString("base64url")}.signature`
+    const verification = { userId, clientId: "provider-client", grantVersion: "approved-version" }
+    const deps = auth({
+      verifyJwt: async () => { throw new Error("Unexpected legacy JWT path") },
+      verifyOAuth: async () => verification,
+      findConnection: async (scope) => scope === verification
+        ? { id: "connection-id", workspaceId, canWrite: false, lastUsedAt: null }
+        : null,
+    })
+    const headers = { Authorization: `Bearer ${jwt}` }
+    expect(await authenticateMcpRequest(request(headers), deps)).toEqual({
+      success: true,
+      principal: { userId, workspaceId, role: "EDITOR", credential: { id: "connection-id", source: "oauth" }, oauthCanWrite: false },
+    })
+    expect(await authenticateMcpRequest(request(headers), { ...deps, findConnection: async () => null })).toMatchObject({ success: false, status: 401 })
+    expect(await authenticateMcpRequest(request({ ...headers, "x-workspace-id": userId }), deps)).toMatchObject({ success: false, status: 403 })
+    expect(await authenticateMcpRequest(request({ Authorization: "", "x-api-key": jwt }), deps)).toMatchObject({ success: false, status: 401 })
   })
   test("explicit workspace mismatch is denied without another-workspace fallback", async () => {
     const result = await authenticateMcpRequest(
@@ -291,6 +310,25 @@ describe("MCP protocol and capability boundary", () => {
     )
     expect(failed?.error?.code).toBe(-32603)
     expect(JSON.stringify(failed)).not.toContain("secret")
+  })
+  test("OAuth discovery and invocation enforce scoped writes and preserve audit identity", async () => {
+    const delegated = { ...principal, credential: { id: "consent", source: "oauth" as const }, oauthCanWrite: false }
+    const readOnly = await listMcpToolsForWorkspace(delegated, server())
+    expect(readOnly.length).toBeGreaterThan(0)
+    expect(readOnly.every((tool) => tool.annotations?.readOnlyHint)).toBe(true)
+    let credential: unknown
+    const deps = server({ execute: async (_, context) => {
+      credential = context.credential
+      return { runId: "run", status: "succeeded", createdBlockIds: [], evidenceIds: [] }
+    } })
+    const create = { name: "core_exam_prep__exam_create", arguments: { title: "Synthetic plan", _idempotencyKey: "oauth-create-plan" } }
+    expect((await handleMcpToolCall(create, delegated, deps)).isError).toBe(true)
+    expect(credential).toBeUndefined()
+    expect((await handleMcpToolCall(create, { ...delegated, oauthCanWrite: true }, deps)).isError).toBe(false)
+    expect(credential).toEqual(delegated.credential)
+    const writes = await listMcpToolsForWorkspace({ ...delegated, oauthCanWrite: true }, deps)
+    expect(writes.some((tool) => tool.name === create.name)).toBe(true)
+    expect(writes.some((tool) => tool.name === "core_exam_prep__exam_delete")).toBe(false)
   })
   test("same-version invalid or drifted manifests are never advertised or dispatched", async () => {
     const manifest = manifests.find(

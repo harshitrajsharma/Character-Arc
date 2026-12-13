@@ -1,3 +1,4 @@
+import { getMcpOAuthConfig } from "./oauth/config"
 import { MCP_ERROR_CODES, MCP_PROTOCOL_VERSIONS } from "./contracts"
 
 export const MCP_MAX_BODY_BYTES = 1024 * 1024
@@ -63,8 +64,12 @@ export function mcpHttpError(
   message: string
 ) {
   const headers = mcpHeaders(req)
-  if (status === 401)
-    headers.set("WWW-Authenticate", 'Bearer realm="Character Arc MCP"')
+  if (status === 401) {
+    const oauth = getMcpOAuthConfig()
+    headers.set("WWW-Authenticate", oauth
+      ? `Bearer realm="Character Arc MCP", resource_metadata="${oauth.metadata}"`
+      : 'Bearer realm="Character Arc MCP"')
+  }
   if (status === 405) headers.set("Allow", "POST, OPTIONS")
   return Response.json(
     { jsonrpc: "2.0", id: null, error: { code, message } },

@@ -6,6 +6,7 @@ mock.module("@/lib/prisma", () => ({ prisma: {} }))
 const changes: Array<Record<string, unknown>> = []
 const contextChecks: string[] = []
 const tx = {
+  $queryRaw: async () => [],
   assessment: {
     findFirst: async () => ({
       blockId: "paper",

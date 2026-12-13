@@ -930,6 +930,8 @@ export function createAgentReadExecutor(
           actionKey: input.actionKey,
           handlerVersion,
           invocationSource: principal.invocationSource,
+          credentialId: principal.credential?.id,
+          credentialSource: principal.credential?.source,
           idempotencyKey: input.idempotencyKey,
           inputHash: createHash("sha256")
             .update(JSON.stringify(input.input))

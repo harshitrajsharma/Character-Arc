@@ -55,7 +55,6 @@ export DATABASE_URL="postgresql://postgres:${FIXTURE_DB_PASSWORD}@127.0.0.1:5543
 export DIRECT_URL="$DATABASE_URL"
 unset FIXTURE_DB_PASSWORD FIXTURE_JWT_SECRET
 ./node_modules/.bin/prisma migrate deploy
-./node_modules/.bin/prisma db execute --file scripts/cloud-fixture/schema-indexes.sql
 ./node_modules/.bin/prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 npm run db:secure-isolation
 npm run db:sync-registry

@@ -262,7 +262,7 @@ async function run() {
       question: { id: string }
       assessment: { revision: number }
     }
-    await success("core_mock_tests__assessment_publish", {
+    const publication = await success("core_mock_tests__assessment_publish", {
       assessmentId,
       expectedRevision: allocation.assessment.revision,
       _idempotencyKey: randomUUID(),
@@ -278,6 +278,49 @@ async function run() {
       answers: [{ questionId: allocation.question.id, answerText: "42" }],
       _idempotencyKey: randomUUID(),
     })
+    const published = (
+      publication.data as {
+        assessment: { versionId: string; revision: number }
+      }
+    ).assessment
+    const edited = await success("core_mock_tests__assessment_add_questions", {
+      assessmentId,
+      expectedRevision: published.revision,
+      questions: [
+        {
+          questionId: allocation.question.id,
+          position: 0,
+          marks: 5,
+          negativeMarks: 0,
+        },
+      ],
+      _idempotencyKey: randomUUID(),
+    })
+    const republication = await success("core_mock_tests__assessment_publish", {
+      assessmentId,
+      expectedRevision: (edited.data as { assessment: { revision: number } })
+        .assessment.revision,
+      _idempotencyKey: randomUUID(),
+    })
+    const secondVersion = (
+      republication.data as { assessment: { versionId: string } }
+    ).assessment.versionId
+    assert.notEqual(secondVersion, published.versionId)
+    const later = await success("core_mock_tests__attempt_create", {
+      assessmentId,
+      _idempotencyKey: randomUUID(),
+    })
+    const nextAttemptId = (later.data as { attempt: { id: string } }).attempt.id
+    assert.equal(
+      (await prisma.attempt.findUniqueOrThrow({ where: { id: attemptId } }))
+        .versionId,
+      published.versionId
+    )
+    assert.equal(
+      (await prisma.attempt.findUniqueOrThrow({ where: { id: nextAttemptId } }))
+        .versionId,
+      secondVersion
+    )
     const request = {
       attemptId,
       expectedAnswerRevision: 1,
@@ -319,7 +362,7 @@ async function run() {
     assert.equal(graded.status, "EVALUATED")
     assert.equal(graded.questions[0]?.awardedMarks, 1)
     console.log(
-      "PASS authenticated assessment draft, publication, batched answer, durable receipt replay and worker grade"
+      "PASS authenticated draft, republished paper with different marks, preserved original version and grade, and durable receipt replay"
     )
   } finally {
     await prisma.$disconnect()

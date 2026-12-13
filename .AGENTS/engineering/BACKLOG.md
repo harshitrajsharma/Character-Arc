@@ -23,11 +23,12 @@
 
 | Priority | Acceptance | State |
 | --- | --- | --- |
-| P0 | Authoring confidentiality, resource-scoped shared practice and revision enforcement in web and MCP | Implementation in this branch. Verify real browser role boundaries and worker-graded cross-workspace attempts. |
-| P0 | Bounded hosted grading, automatic deadlines, queue health and recovery | Node route prepared. Verify loopback HTTP and actual authorized Vercel/Supabase scheduler before release. |
-| P1 | Native provisioning and navigation | Repair only absent records. Verify first-login and existing-workspace journeys. |
-| P1 | Immutable publication, shared sessions, release policy and historical provenance | Pending. Scheduled assessments must pin a version and protect every score/solution read, including cloning and image grants. |
-| P1 | Pool and admission tuning, production profile | Runtime budgets implemented. 65-question local measurement pending. Confirm hosted pool settings, region, cost, and latency. |
+| P0 | Authoring confidentiality, resource-scoped shared practice and revision enforcement in web and MCP | Passed isolated Chromium authoring-denial and real MCP cross-workspace grading, ownership and revision tests. |
+| P0 | Bounded hosted grading, automatic deadlines, queue health and recovery | Protected loopback HTTP worker verified. Activate and verify the Vercel/Supabase scheduler in authorized staging. |
+| P1 | Native provisioning and navigation | Native navigation and normal use passed Chromium. Provisioning tests cover absent installations, existing grants and concurrent initialization. |
+| P1 | Immutable publication and historical provenance | Passed authenticated publication, republishing and original-grade checks. Legacy attempts retain their current association. |
+| P1 | Scheduled sessions and result and solution release | Pending. Pin the published version and gate every score, solution and evidence surface. |
+| P1 | Pool and admission tuning, production profile | Validated initial budgets and local 65-question waves. The 500-candidate receipt target remains open. Verify a production-like HTTPS load and actual hosted connection limits. |
 | P1 | Learner overview, Exam Prep, navigation and checklist performance | Preserve existing measured behaviour. Profile representative real routes before larger changes. |
 | P2 | MCP interoperability and explicit cross-workspace learning evidence mapping | Preserve shared services and current protocol. Validate actual external clients and authorize any future mapping explicitly. |
-| P1 | Universal MCP OAuth and developer-key coexistence | Supabase OAuth metadata disabled or unavailable in the configured hosted project. Implement gated provider integration, consent, scoped principal, resource audience and independent protocol tests. Verify external clients after staging HTTPS configuration. |
+| P1 | Universal MCP OAuth and developer-key coexistence | Supabase OAuth metadata disabled or unavailable in the configured hosted project. Implemented gated provider integration and workspace consent. Signature, scope and metadata tests pass. Verify live provider flow and actual external clients after staging HTTPS configuration. |

@@ -125,6 +125,8 @@ export function validateDeploymentEnvironment(
       "Question-image uploads are unavailable until a server-only storage key and private bucket are configured."
     )
   }
+  if (environment.MCP_OAUTH_ENABLED === "1" && (!environment.MCP_OAUTH_HOOK_SECRET || !site || !supabase || site.protocol !== "https:" || supabase.protocol !== "https:"))
+    errors.push("MCP OAuth requires a signed token-hook secret and canonical HTTPS application and Supabase origins.")
   if (production && database && !environment.DIRECT_URL)
     warnings.push(
       "Set DIRECT_URL to the migration connection before running Prisma migrations."

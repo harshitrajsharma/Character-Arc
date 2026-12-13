@@ -631,11 +631,47 @@ async function main() {
       "Answers must survive resize and blocked keyboard input"
     )
 
-    const saveNextBtn = page.locator('button:has-text("Save & Next")').first()
-    if (await saveNextBtn.isVisible()) {
-      await saveNextBtn.click()
-      await page.waitForTimeout(800)
-    }
+    await page
+      .getByRole("button", { name: "Mark for Review & Next", exact: true })
+      .click()
+    const activeQuestion = page.locator(
+      'button[title^="Question 2"][aria-current="step"]'
+    )
+    await activeQuestion.waitFor()
+    await page.waitForFunction(
+      () =>
+        new Promise<boolean>((resolve) => {
+          const id = location.pathname.split("/").at(-1)
+          const request = indexedDB.open("character-arc-exam-room", 1)
+          request.onerror = () => resolve(false)
+          request.onsuccess = () => {
+            const db = request.result
+            const reading = db
+              .transaction("attempt-answer-drafts")
+              .objectStore("attempt-answer-drafts")
+              .get(`position:${id}`)
+            reading.onsuccess = () => {
+              db.close()
+              resolve(
+                reading.result?.marked?.length === 1 &&
+                  reading.result?.visited?.length === 2
+              )
+            }
+            reading.onerror = () => {
+              db.close()
+              resolve(false)
+            }
+          }
+        })
+    )
+    await page.reload()
+    await activeQuestion.waitFor()
+    await page
+      .locator('button[title^="Question 1"][data-status="answeredAndMarked"]')
+      .waitFor()
+    console.log(
+      "[Step 6] Restored the current question and marked response after reload."
+    )
 
     console.log("[Step 6] Answering question 2 using keyboard 1...")
     await page.keyboard.press("1")

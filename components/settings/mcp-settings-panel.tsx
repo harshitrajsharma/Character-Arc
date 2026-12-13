@@ -1,5 +1,9 @@
 "use client"
 
+import {
+  McpOAuthConnections,
+  useMcpOAuthConnections,
+} from "./mcp-oauth-connections"
 import { CopyIcon, KeyRoundIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -24,7 +28,10 @@ export type McpTokenMetadata = {
 }
 
 export function McpSettingsPanel({
-  endpoint,
+  endpoint: fallbackEndpoint,
+  workspaceId,
+  workspaceName,
+  viewerKey,
   canManageKeys,
   tokens,
   latestKey,
@@ -38,6 +45,9 @@ export function McpSettingsPanel({
   onDismissKey,
 }: {
   endpoint: string
+  workspaceId: string
+  workspaceName: string
+  viewerKey: string
   canManageKeys: boolean
   tokens: McpTokenMetadata[]
   latestKey: string | null
@@ -50,6 +60,8 @@ export function McpSettingsPanel({
   onCopy: (value: string, label: string) => void
   onDismissKey: () => void
 }) {
+  const oauth = useMcpOAuthConnections(workspaceId, viewerKey)
+  const endpoint = oauth.data?.endpoint ?? fallbackEndpoint
   const configuration = JSON.stringify(
     {
       mcpServers: {
@@ -71,20 +83,7 @@ export function McpSettingsPanel({
             Connect an assistant to the enabled tools in this workspace.
           </p>
         </div>
-        <Button
-          className="min-h-11"
-          disabled={!canManageKeys || pending || loading || unavailable}
-          onClick={onCreate}
-        >
-          <PlusIcon data-icon="inline-start" />
-          Create key
-        </Button>
       </div>
-      {!canManageKeys && !loading ? (
-        <p className="text-sm text-muted-foreground">
-          Only the workspace owner can create or revoke agent keys.
-        </p>
-      ) : null}
       {latestKey ? (
         <Alert>
           <KeyRoundIcon />
@@ -153,9 +152,63 @@ export function McpSettingsPanel({
           </div>
         </Field>
         <p className="text-sm text-muted-foreground">
-          Add the key separately as an Authorization Bearer header. Keep keys
-          out of URLs and shared configuration files.
+          {oauth.data?.enabled
+            ? "Paste this URL into your assistant’s remote MCP settings. Sign in to Character Arc and approve the workspace and permissions you want to share."
+            : "This deployment uses developer API keys for remote MCP. Add the key in your client’s authorization settings."}
         </p>
+        {oauth.data?.enabled ? (
+          <details className="rounded-lg border border-border p-4 text-sm">
+            <summary className="cursor-pointer font-medium">
+              Connect from your AI assistant
+            </summary>
+            <ul className="mt-3 list-disc space-y-2 pl-5 text-muted-foreground">
+              <li>
+                ChatGPT and Claude have custom integration settings for remote
+                MCP URLs.
+              </li>
+              <li>
+                In Codex, add the server by URL and run{" "}
+                <code>codex mcp login character-arc</code>.
+              </li>
+              <li>
+                For a Gemini or other client that asks for registered OAuth
+                credentials, use the client credentials issued for that
+                integration.
+              </li>
+            </ul>
+          </details>
+        ) : null}
+      </section>
+      <McpOAuthConnections
+        workspaceId={workspaceId}
+        workspaceName={workspaceName}
+        query={oauth}
+      />
+      <details
+        className="space-y-4 rounded-lg border border-border p-4"
+        open={!oauth.data?.enabled}
+      >
+        <summary className="cursor-pointer text-sm font-semibold">
+          Developer API keys
+        </summary>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">
+            Use a Bearer header with an API key in developer clients.
+          </p>
+          <Button
+            className="min-h-11"
+            disabled={!canManageKeys || pending || loading || unavailable}
+            onClick={onCreate}
+          >
+            <PlusIcon data-icon="inline-start" />
+            Create key
+          </Button>
+        </div>
+        {!canManageKeys && !loading ? (
+          <p className="text-sm text-muted-foreground">
+            The workspace owner manages developer keys.
+          </p>
+        ) : null}
         <details className="min-w-0 rounded-lg border border-border p-4">
           <summary className="min-h-11 cursor-pointer text-sm font-medium">
             Example client configuration
@@ -172,87 +225,86 @@ export function McpSettingsPanel({
             Copy template
           </Button>
         </details>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Use a client that supports custom authorization headers. OAuth-only
-          connections and legacy SSE are not supported in this release.
-        </p>
-      </section>
-      <section
-        className="flex min-w-0 flex-col gap-3"
-        aria-labelledby="mcp-keys-heading"
-      >
-        <h3 id="mcp-keys-heading" className="text-sm font-semibold">
-          Active keys · {tokens.length}
-        </h3>
-        <p className="text-sm text-muted-foreground">
-          Keys act with their creator’s current workspace access. Enabled tools,
-          grants and each item’s agent-access setting still apply.
-        </p>
-        {unavailable ? (
-          <Alert>
-            <AlertTitle>Could not load agent keys</AlertTitle>
-            <AlertDescription>
-              Try again before creating or managing keys.
-            </AlertDescription>
-            {onReload ? (
-              <Button
-                className="mt-3 min-h-11"
-                variant="outline"
-                disabled={loading}
-                onClick={onReload}
-              >
-                Retry
-              </Button>
-            ) : null}
-          </Alert>
-        ) : loading && !tokens.length ? (
-          <Skeleton className="h-24 w-full" />
-        ) : tokens.length ? (
-          <ul className="min-w-0 divide-y divide-border rounded-lg border border-border">
-            {tokens.map((token) => (
-              <li key={token.id} className="flex min-w-0 items-start gap-3 p-4">
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <p className="truncate text-sm font-medium">{token.name}</p>
-                  <p className="font-mono text-xs text-muted-foreground">
-                    {maskMcpTokenPrefix(token.keyPrefix)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Created{" "}
-                    {new Date(token.createdAt).toLocaleDateString("en-GB", {
-                      timeZone: "Asia/Kolkata",
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })}
-                    {token.lastUsedAt
-                      ? ` · Last used ${new Date(token.lastUsedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}`
-                      : " · Not used yet"}
-                  </p>
-                </div>
+        <section
+          className="flex min-w-0 flex-col gap-3"
+          aria-labelledby="mcp-keys-heading"
+        >
+          <h3 id="mcp-keys-heading" className="text-sm font-semibold">
+            Active keys · {tokens.length}
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            Keys act with their creator’s current workspace access. Enabled
+            tools, grants and each item’s agent-access setting still apply.
+          </p>
+          {unavailable ? (
+            <Alert>
+              <AlertTitle>Could not load agent keys</AlertTitle>
+              <AlertDescription>
+                Try again before creating or managing keys.
+              </AlertDescription>
+              {onReload ? (
                 <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-11"
-                  disabled={!canManageKeys || pending}
-                  aria-label={`Revoke ${token.name}`}
-                  onClick={() => onRevoke(token)}
+                  className="mt-3 min-h-11"
+                  variant="outline"
+                  disabled={loading}
+                  onClick={onReload}
                 >
-                  <Trash2Icon />
+                  Retry
                 </Button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Empty variant="compact">
-            <EmptyHeader>
-              <EmptyTitle>No agent keys</EmptyTitle>
-              <EmptyDescription>
-                Create a key when you’re ready to connect an assistant.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
-      </section>
+              ) : null}
+            </Alert>
+          ) : loading && !tokens.length ? (
+            <Skeleton className="h-24 w-full" />
+          ) : tokens.length ? (
+            <ul className="min-w-0 divide-y divide-border rounded-lg border border-border">
+              {tokens.map((token) => (
+                <li
+                  key={token.id}
+                  className="flex min-w-0 items-start gap-3 p-4"
+                >
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <p className="truncate text-sm font-medium">{token.name}</p>
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {maskMcpTokenPrefix(token.keyPrefix)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Created{" "}
+                      {new Date(token.createdAt).toLocaleDateString("en-GB", {
+                        timeZone: "Asia/Kolkata",
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                      {token.lastUsedAt
+                        ? ` · Last used ${new Date(token.lastUsedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}`
+                        : " · Not used yet"}
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-11"
+                    disabled={!canManageKeys || pending}
+                    aria-label={`Revoke ${token.name}`}
+                    onClick={() => onRevoke(token)}
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Empty variant="compact">
+              <EmptyHeader>
+                <EmptyTitle>No agent keys</EmptyTitle>
+                <EmptyDescription>
+                  Create a key when you’re ready to connect an assistant.
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
+        </section>
+      </details>
     </div>
   )
 }

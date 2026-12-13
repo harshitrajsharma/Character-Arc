@@ -31,6 +31,7 @@ export async function getCandidateSubmissionReceipt(
       status: true,
       assessmentId: true,
       gradingJob: { select: { status: true } },
+      version: { select: { title: true } },
       assessment: {
         select: { workspaceId: true, block: { select: { title: true } } },
       },
@@ -40,7 +41,7 @@ export async function getCandidateSubmissionReceipt(
   return {
     id: row.id,
     assessmentId: row.assessmentId,
-    title: row.assessment.block.title,
+    title: row.version?.title ?? row.assessment.block.title,
     isShared: row.workspaceId !== row.assessment.workspaceId,
     submittedAt: row.submittedAt.toISOString(),
     processing: gradingStatus(row.status, row.gradingJob?.status),

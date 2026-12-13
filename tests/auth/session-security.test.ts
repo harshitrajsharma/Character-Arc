@@ -6,10 +6,11 @@ const getUser = mock(async (): Promise<UserResult> => ({
   data: { user: { id: "user-1" } },
   error: null,
 }))
+const getSession = mock(async () => ({ data: { session: { access_token: "synthetic-session" } } }))
 const provision = mock(async () => {})
 mock.module("server-only", () => ({}))
 mock.module("@/lib/supabase/server", () => ({
-  createServerSupabaseClient: async () => ({ auth: { getUser } }),
+  createServerSupabaseClient: async () => ({ auth: { getUser, getSession } }),
 }))
 mock.module("@/lib/auth/provision", () => ({
   ensureUserProvisioned: provision,
@@ -57,6 +58,12 @@ describe("verified browser session", () => {
   test("only a matching verified identity reaches provisioning", async () => {
     expect(await requireVerifiedClaims()).toEqual({ sub: "user-1" })
     expect(provision).toHaveBeenCalledWith({ id: "user-1" })
+  })
+  test("a provider OAuth credential in a browser cookie never becomes a user session", async () => {
+    const claims = Buffer.from(JSON.stringify({ client_id: "synthetic-oauth-client" })).toString("base64url")
+    getSession.mockResolvedValueOnce({ data: { session: { access_token: `fixture.${claims}.signature` } } })
+    expect(await getVerifiedClaims()).toBeNull()
+    expect(provision).not.toHaveBeenCalled()
   })
   test("a transient current-user outage cannot authorize or redirect a valid session to logout", async () => {
     getUser.mockResolvedValue({

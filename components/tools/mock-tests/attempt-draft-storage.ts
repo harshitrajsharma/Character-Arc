@@ -3,12 +3,20 @@ import type { AttemptAnswerDraft } from "./attempt-answer-queue"
 const databaseName = "character-arc-exam-room"
 const storeName = "attempt-answer-drafts"
 
+export type AttemptLocalPosition = {
+  questionId: string
+  marked: string[]
+  visited: string[]
+}
+
 export type AttemptDraftSession =
   | { kind: "busy" }
   | { kind: "unavailable" }
   | {
       kind: "ready"
       draft: AttemptAnswerDraft | null
+      position: AttemptLocalPosition | null
+      persistPosition: (position: AttemptLocalPosition | null) => Promise<void>
       persist: (draft: AttemptAnswerDraft | null) => Promise<void>
     }
 
@@ -34,24 +42,23 @@ function openDraftDatabase(signal: AbortSignal) {
   })
 }
 
-function readDraft(db: IDBDatabase, attemptId: string) {
-  return new Promise<AttemptAnswerDraft | null>((resolve, reject) => {
-    const reading = db
-      .transaction(storeName)
-      .objectStore(storeName)
-      .get(attemptId)
-    reading.onsuccess = () => {
-      const draft = reading.result as AttemptAnswerDraft | undefined
-      resolve(draft?.version === 1 ? draft : null)
-    }
+function readStored<T>(db: IDBDatabase, key: string) {
+  return new Promise<T | undefined>((resolve, reject) => {
+    const reading = db.transaction(storeName).objectStore(storeName).get(key)
+    reading.onsuccess = () => resolve(reading.result as T | undefined)
     reading.onerror = () => reject(reading.error)
   })
+}
+
+async function readDraft(db: IDBDatabase, attemptId: string) {
+  const draft = await readStored<AttemptAnswerDraft>(db, attemptId)
+  return draft?.version === 1 ? draft : null
 }
 
 function writeDraft(
   db: IDBDatabase,
   attemptId: string,
-  draft: AttemptAnswerDraft | null
+  draft: AttemptAnswerDraft | AttemptLocalPosition | null
 ) {
   return new Promise<void>((resolve, reject) => {
     const transaction = db.transaction(storeName, "readwrite")
@@ -112,10 +119,16 @@ export async function openAttemptDraft(
     }
     const opened = db
     signal.addEventListener("abort", () => opened.close(), { once: true })
-    const draft = await readDraft(opened, attemptId)
+    const positionKey = `position:${attemptId}`
+    const [draft, position] = await Promise.all([
+      readDraft(opened, attemptId),
+      readStored<AttemptLocalPosition>(opened, positionKey),
+    ])
     return {
       kind: "ready",
       draft,
+      position: position ?? null,
+      persistPosition: (next) => writeDraft(opened, positionKey, next),
       persist: (next) => writeDraft(opened, attemptId, next),
     }
   } catch {

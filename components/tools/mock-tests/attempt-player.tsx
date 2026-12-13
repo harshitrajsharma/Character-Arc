@@ -254,6 +254,8 @@ const QuestionPaletteButton = memo(function QuestionPaletteButton({
       type="button"
       onClick={() => navigate(index, Date.now())}
       title={`Question ${index + 1}${sectionTitle ? ` (${sectionTitle})` : ""}`}
+      aria-current={current ? "step" : undefined}
+      data-status={status}
       className={cn(
         "relative flex size-9 cursor-pointer items-center justify-center font-mono text-xs font-bold shadow-none transition-all select-none",
         paletteShapes[status],
@@ -387,8 +389,58 @@ export function AttemptPlayer({
     getMountedSnapshot,
     getServerMountedSnapshot
   )
-  const [current, setCurrent] = useState(0)
-  const currentRef = useRef(0)
+  const [initialPosition] = useState(() => {
+    const position =
+      draftSession.kind === "ready" ? draftSession.position : null
+    const index = Math.max(
+      0,
+      attempt.questions.findIndex(({ id }) => id === position?.questionId)
+    )
+    const valid = new Set(attempt.questions.map(({ id }) => id))
+    return {
+      index,
+      marked: new Set(
+        (Array.isArray(position?.marked) ? position.marked : []).filter((id) =>
+          valid.has(id)
+        )
+      ),
+      visited: new Set(
+        (Array.isArray(position?.visited) ? position.visited : []).filter(
+          (id) => valid.has(id)
+        )
+      ),
+    }
+  })
+  const [current, setCurrent] = useState(initialPosition.index)
+  const currentRef = useRef(initialPosition.index)
+  const remembered = useRef<{
+    marked: Set<string>
+    visited: Set<string>
+  } | null>(null)
+  if (remembered.current == null) {
+    remembered.current = {
+      marked: new Set(initialPosition.marked),
+      visited: new Set(initialPosition.visited),
+    }
+  }
+  const persistPosition = useCallback(
+    (questionId: string | null) => {
+      const position = remembered.current
+      if (draftSession.kind !== "ready" || !position) return
+      void draftSession
+        .persistPosition(
+          questionId
+            ? {
+                questionId,
+                marked: [...position.marked],
+                visited: [...position.visited],
+              }
+            : null
+        )
+        .catch(() => undefined)
+    },
+    [draftSession]
+  )
   const storedDraft = draftSession.kind === "ready" ? draftSession.draft : null
   const [restoredAnswers] = useState(
     () =>
@@ -406,15 +458,18 @@ export function AttemptPlayer({
                 ? restored.selectedOptionKeys
                 : question.selectedKeys,
               answerText: restored ? restored.answerText : question.answerText,
-              isMarkedForReview: false,
-              visited: index === 0,
+              isMarkedForReview: initialPosition.marked.has(question.id),
+              visited:
+                index === initialPosition.index ||
+                initialPosition.visited.has(question.id),
             },
           ]
         })
       )
   )
   const [answer, setDisplayedAnswer] = useState(
-    () => drafts.get(attempt.questions[0]?.id) ?? EMPTY_ANSWER
+    () =>
+      drafts.get(attempt.questions[initialPosition.index]?.id) ?? EMPTY_ANSWER
   )
   const [statuses, setStatuses] = useState<Record<string, PaletteStatus>>(() =>
     Object.fromEntries(
@@ -481,6 +536,10 @@ export function AttemptPlayer({
   }, [attempt.sections, attempt.questions])
 
   const [activeSection, setActiveSection] = useState<string>(() => {
+    const resumedSection = sections.find((section) =>
+      matchesSection(attempt.questions[initialPosition.index]?.section, section)
+    )
+    if (resumedSection) return resumedSection.key
     if (attempt.sections && attempt.sections.length > 0) {
       return attempt.sections[0].key
     }
@@ -641,10 +700,16 @@ export function AttemptPlayer({
         }))
       }
       drafts.set(question.id, next)
+      remembered.current?.visited.add(question.id)
+      if (previous.isMarkedForReview !== next.isMarkedForReview) {
+        if (next.isMarkedForReview) remembered.current?.marked.add(question.id)
+        else remembered.current?.marked.delete(question.id)
+        persistPosition(question.id)
+      }
       setDisplayedAnswer(next)
       return next
     },
-    [drafts]
+    [drafts, persistPosition]
   )
 
   function persistAnswer(
@@ -719,8 +784,17 @@ export function AttemptPlayer({
       if (section) setActiveSection(section.key)
       currentRef.current = index
       setCurrent(index)
+      remembered.current?.visited.add(target.id)
+      persistPosition(target.id)
     },
-    [attempt.questions, drafts, questionSections, spendTime, updateLocalAnswer]
+    [
+      attempt.questions,
+      drafts,
+      questionSections,
+      spendTime,
+      updateLocalAnswer,
+      persistPosition,
+    ]
   )
 
   function handleSelectSection(secKey: string, now: number) {
@@ -858,6 +932,7 @@ export function AttemptPlayer({
 
       submitted = true
       if (queue.getSnapshot().pendingCount === 0) await queue.clearDraft()
+      persistPosition(null)
       router.push(
         withSubjectReturn(
           workspaceRoutes.mockTests.analysis(workspaceSlug, result.attemptId),
@@ -874,7 +949,15 @@ export function AttemptPlayer({
         setSubmitting(false)
       }
     }
-  }, [attempt.attemptId, flushPending, queue, router, workspaceSlug, returnTo])
+  }, [
+    attempt.attemptId,
+    flushPending,
+    queue,
+    router,
+    workspaceSlug,
+    returnTo,
+    persistPosition,
+  ])
 
   const beginSubmit = useCallback(() => {
     if (submitStarted.current) return
@@ -925,12 +1008,16 @@ export function AttemptPlayer({
         idempotencyKey: createIdempotencyKey(),
       })
       await queue.clearDraft()
+      persistPosition(null)
       toast.info("Attempt abandoned.")
       router.push(
         returnTo ??
           (attempt.isShared
             ? workspaceRoutes.mockTests.share(attempt.assessmentId)
-            : workspaceRoutes.mockTests.detail(workspaceSlug, attempt.assessmentId))
+            : workspaceRoutes.mockTests.detail(
+                workspaceSlug,
+                attempt.assessmentId
+              ))
       )
     } catch (error) {
       setAbandoning(false)

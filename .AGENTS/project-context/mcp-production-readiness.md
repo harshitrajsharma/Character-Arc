@@ -218,3 +218,7 @@ Primary protocol references checked for this implementation:
 and [Supabase verified getUser](https://supabase.com/docs/reference/javascript/auth-getuser).
 The lightweight Supabase changelog fetch was attempted but unavailable; no
 Supabase configuration, SDK contract or RLS policy was introduced by this work.
+
+### Scoped OAuth connections
+
+The same Streamable HTTP endpoint can advertise OAuth protected-resource metadata. A Supabase authorization-server integration issues resource-bound, short-lived credentials after the user approves a workspace grant. Developer keys continue using the existing hashed and revocable credentials. Authoritative workspace, action and resource permissions apply to both. See [OAuth deployment and validation](mcp-oauth-deployment.md) for prerequisites, compatibility evidence, and provider-specific checks. OAuth stays disabled on the existing deployment until its configured provider passes verification.
