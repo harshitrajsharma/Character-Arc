@@ -53,7 +53,11 @@ export async function publishAssessmentVersion(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   assessmentId: string,
-  revision: number
+  revision: number,
+  policy: { resultReleaseAt: Date | null; revealSolutions: boolean } = {
+    resultReleaseAt: null,
+    revealSolutions: true,
+  }
 ) {
   const paper = await tx.assessment.findFirstOrThrow({
     where: { blockId: assessmentId, workspaceId },
@@ -106,6 +110,7 @@ export async function publishAssessmentVersion(
     data: {
       assessmentId,
       revision: BigInt(revision),
+      ...policy,
       title: paper.block.title,
       durationMinutes: paper.durationMinutes,
       instructions: paper.instructions,
@@ -145,4 +150,15 @@ export async function publishAssessmentVersion(
     })),
   })
   return version.id
+}
+
+export function publicationAllowsCloning(version?: {
+  revealSolutions: boolean
+  resultReleaseAt: Date | null
+}) {
+  return (
+    !version ||
+    (version.revealSolutions &&
+      (!version.resultReleaseAt || version.resultReleaseAt <= new Date()))
+  )
 }

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { z } from "zod"
 import { Prisma, type AssessmentJobPhase } from "@/generated/prisma/client"
 import { prisma } from "@/lib/prisma"
 import {
@@ -45,6 +46,26 @@ export async function claimGradingJob() {
 
 type Job = NonNullable<Awaited<ReturnType<typeof claimGradingJob>>>
 
+const releasePayload = z.object({
+  totals: z.object({
+    score: z.number(),
+    maxScore: z.number(),
+    correctCount: z.number().int().nonnegative(),
+    incorrectCount: z.number().int().nonnegative(),
+    unansweredCount: z.number().int().nonnegative(),
+    timeSpentSeconds: z.number().int().positive(),
+  }),
+  evidence: z.array(
+    z.object({
+      questionId: z.uuid(),
+      awardedMarks: z.number(),
+      marks: z.number(),
+      isCorrect: z.boolean().nullable(),
+      targets: z.array(z.object({ blockId: z.uuid(), weight: z.number() })),
+    })
+  ),
+})
+
 export function runClaimedGradingJob(job: Job) {
   return prisma.$transaction(
     async (tx) => {
@@ -68,7 +89,7 @@ export function runClaimedGradingJob(job: Job) {
           workspaceId: true,
           assessmentId: true,
           versionId: true,
-          version: { select: { gradingRules: true } },
+          version: { select: { gradingRules: true, resultReleaseAt: true } },
           assessment: { select: { workspaceId: true } },
           startedAt: true,
           deadlineAt: true,
@@ -84,28 +105,60 @@ export function runClaimedGradingJob(job: Job) {
         lastError: null,
         failures: 0,
       }
-      const now = new Date()
-      if (locked.phase === "GRADE") {
+      let now = new Date()
+      const releaseAt = attempt.version?.resultReleaseAt
+      if (locked.phase !== "EVIDENCE") {
         if (attempt.status !== "SUBMITTED")
-          throw new Error("Attempt is not awaiting a grade")
-        const evidence = await gradeFrozenAttempt(tx, {
-          ...attempt,
-          submittedAt: attempt.submittedAt,
-          paperWorkspaceId: attempt.assessment.workspaceId,
-          gradingRules: attempt.version?.gradingRules,
+          throw new Error("Attempt is not awaiting a result")
+        const grade =
+          locked.phase === "GRADE"
+            ? await gradeFrozenAttempt(tx, {
+                ...attempt,
+                submittedAt: attempt.submittedAt,
+                paperWorkspaceId: attempt.assessment.workspaceId,
+                gradingRules: attempt.version?.gradingRules,
+              })
+            : releasePayload.parse(locked.evidencePayload)
+        if (releaseAt) {
+          const [clock] = await tx.$queryRaw<Array<{ observedAt: Date }>>`
+            SELECT statement_timestamp() AS "observedAt"
+          `
+          if (!clock) throw new Error("The evaluation clock is unavailable")
+          now = clock.observedAt
+          if (now < releaseAt) {
+            await tx.assessmentGradingJob.update({
+              where: { attemptId: attempt.id },
+              data: {
+                ...released,
+                status: "PENDING",
+                phase: "RELEASE",
+                availableAt: releaseAt,
+                evidencePayload: grade,
+              },
+            })
+            return { processed: true }
+          }
+        }
+        await tx.attempt.update({
+          where: { id: attempt.id, status: "SUBMITTED" },
+          data: { ...grade.totals, status: "EVALUATED", evaluatedAt: now },
         })
-        const needsEvidence = evidence.some(({ targets }) => targets.length > 0)
         await tx.assessmentGradingJob.update({
           where: { attemptId: attempt.id },
-          data: needsEvidence
+          data: grade.evidence.some(({ targets }) => targets.length > 0)
             ? {
                 ...released,
                 phase: "EVIDENCE",
                 status: "PENDING",
                 availableAt: now,
-                evidencePayload: evidence,
+                evidencePayload: grade.evidence,
               }
-            : { ...released, status: "COMPLETE", completedAt: now },
+            : {
+                ...released,
+                status: "COMPLETE",
+                completedAt: now,
+                evidencePayload: Prisma.DbNull,
+              },
         })
       } else {
         if (

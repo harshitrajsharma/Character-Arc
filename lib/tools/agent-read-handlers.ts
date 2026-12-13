@@ -838,7 +838,8 @@ export function createAgentReadExecutor(
             submittedAt: true,
             evaluatedAt: true,
             answerRevision: true,
-            gradingJob: { select: { status: true } },
+            gradingJob: { select: { status: true, phase: true } },
+            version: { select: { resultReleaseAt: true } },
             score: true,
             maxScore: true,
             timeSpentSeconds: true,
@@ -859,7 +860,13 @@ export function createAgentReadExecutor(
             status: row.status,
             answerRevision: row.answerRevision,
             deadlineAt: row.deadlineAt?.toISOString() ?? null,
-            gradingStatus: gradingStatus(row.status, row.gradingJob?.status),
+            gradingStatus: gradingStatus(
+              row.status,
+              row.gradingJob?.status,
+              row.gradingJob?.phase
+            ),
+            resultReleaseAt:
+              row.version?.resultReleaseAt?.toISOString() ?? null,
             startedAt: row.startedAt.toISOString(),
             submittedAt: row.submittedAt?.toISOString() ?? null,
             evaluatedAt: row.evaluatedAt?.toISOString() ?? null,

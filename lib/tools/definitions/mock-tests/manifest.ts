@@ -675,7 +675,7 @@ export const mockTestsManifest = parseToolManifest({
       key: "assessment.publish",
       name: "Publish mock test",
       description:
-        "Publishes a draft mock test so users can attempt it. Requires at least one question.",
+        "Publishes an immutable version. Set resultReleaseAt to a UTC ISO timestamp to hold scores until release. Set revealSolutions to false to omit worked solutions from review.",
       execution: "deterministic",
       requiredPermissions: ["blocks.write.owned"],
       inputSchema: {
@@ -685,6 +685,8 @@ export const mockTestsManifest = parseToolManifest({
         properties: {
           ...assessmentIdInput,
           expectedRevision: { type: "integer", minimum: 1 },
+          resultReleaseAt: { type: ["string", "null"], maxLength: 40 },
+          revealSolutions: { type: "boolean" },
         },
       },
       output: {

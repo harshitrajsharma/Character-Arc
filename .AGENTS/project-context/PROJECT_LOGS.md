@@ -17,6 +17,12 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-13 — Assessment publication and result release
+
+- Added an immutable result-release time and personal solution visibility to published versions. Revisions preserve their policy unless the author changes it explicitly.
+- Reused the PostgreSQL grading queue to hold computed scores and evidence until the database clock permits release. The candidate retains a durable receipt and can check the scheduled release from the web and MCP.
+- Extended the browser workflow to verify restored response and review state after reload, including numerical questions. See the [validation record](../engineering/VALIDATION.md) and [worker guide](assessment-worker-deployment.md) for fixture evidence and deployment ordering.
+
 ### 2026-12-12 — Assessment client reliability and asynchronous grading
 
 - Moved candidate interactions into a dedicated exam room and added local draft recovery with revisioned, coalesced answer writes.

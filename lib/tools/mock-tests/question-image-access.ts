@@ -99,6 +99,10 @@ export async function canReadQuestionImage(
                           userId,
                           workspaceId: file.workspaceId,
                           status: "EVALUATED" as const,
+                          OR: [
+                            { versionId: null },
+                            { version: { revealSolutions: true } },
+                          ],
                         },
                       },
                     },

@@ -791,11 +791,11 @@ export function AssessmentBuilder({
   const operationLock = useRef(false)
   const revisionRef = useRef(assessment.revision)
   const [published, setPublished] = useState(assessment.status === "published")
-  const [publishedRevision, setPublishedRevision] = useState(
-    assessment.publishedRevision
+  const publishedReleaseDate = assessment.resultReleaseAt?.slice(0, 19) ?? ""
+  const [releaseDate, setReleaseDate] = useState(publishedReleaseDate)
+  const [revealSolutions, setRevealSolutions] = useState(
+    assessment.revealSolutions ?? true
   )
-  const canPublishRevision =
-    published && (isDirty || publishedRevision !== revision)
   const [showErrors, setShowErrors] = useState(false)
   const [reviewMode, setReviewMode] = useState<"publish" | "test" | null>(null)
   const [saveError, setSaveError] = useState("")
@@ -1009,11 +1009,17 @@ export function AssessmentBuilder({
           assessmentId: assessment.id,
           expectedRevision: revisionRef.current,
           idempotencyKey: createIdempotencyKey(),
+          resultReleaseAt:
+            releaseDate === publishedReleaseDate
+              ? (assessment.resultReleaseAt ?? null)
+              : releaseDate
+                ? new Date(`${releaseDate}Z`).toISOString()
+                : null,
+          revealSolutions,
         })
         revisionRef.current = result.revision
         setRevision(result.revision)
         setPublished(true)
-        setPublishedRevision(result.revision)
         setReviewMode(null)
         toast.success("Assessment published", {
           description: "New attempts will use this published version.",
@@ -1431,7 +1437,7 @@ export function AssessmentBuilder({
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-            {canPublishRevision ? (
+            {published ? (
               <Button
                 variant="outline"
                 className="h-11"
@@ -1750,6 +1756,33 @@ export function AssessmentBuilder({
                   </li>
                 ))}
               </ul>
+            </div>
+          ) : null}
+          {reviewMode === "publish" ? (
+            <div className="space-y-3 border-t border-border pt-3">
+              <label className="block space-y-1 text-sm font-medium">
+                <span>Result release time (UTC)</span>
+                <Input
+                  type="datetime-local"
+                  step={1}
+                  value={releaseDate}
+                  onChange={(event) => setReleaseDate(event.target.value)}
+                  disabled={busy}
+                />
+              </label>
+              <p className="text-xs text-muted-foreground">
+                Enter the date and time in UTC. Leave blank to release when
+                grading finishes.
+              </p>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={revealSolutions}
+                  disabled={busy}
+                  onChange={(event) => setRevealSolutions(event.target.checked)}
+                />
+                Show solutions in personal result review
+              </label>
             </div>
           ) : null}
           {targetMismatch ? (

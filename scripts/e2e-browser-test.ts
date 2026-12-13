@@ -29,6 +29,18 @@ async function capture(page: Page, name: string) {
   console.log(`[Screenshot Captured] ${name}.png`)
 }
 
+async function answerCurrentQuestion(page: Page) {
+  const numericalAnswer = page.locator("#nat-input")
+  if (await numericalAnswer.isVisible()) {
+    await numericalAnswer.fill("1")
+  } else {
+    await page.keyboard.press("1")
+  }
+  await page
+    .locator('button[aria-current="step"][data-status="answered"]')
+    .waitFor()
+}
+
 async function main() {
   const reviewModes = [
     process.env.ASSESSMENT_SECTION_REVIEW_ID,
@@ -600,17 +612,21 @@ async function main() {
     }
 
     // Answer questions in CBT player
-    console.log("[Step 6] Answering question 1 using keyboard 1...")
-    await page.keyboard.press("1")
-    await page.waitForTimeout(800)
+    console.log("[Step 6] Answering question 1...")
+    await answerCurrentQuestion(page)
 
     // Resizing keeps the same attempt/answers but disables live controls.
-    const choices = page.locator(
-      '.cbt-exam-root input[type="radio"], .cbt-exam-root input[type="checkbox"]'
+    const answerInputs = page.locator(
+      '.cbt-exam-root input[type="radio"], .cbt-exam-root input[type="checkbox"], #nat-input'
     )
-    const selectedBeforeResize = await choices.evaluateAll((inputs) =>
-      inputs.map((input) => (input as HTMLInputElement).checked)
-    )
+    const readAnswers = () =>
+      answerInputs.evaluateAll((inputs) =>
+        inputs.map((element) => {
+          const input = element as HTMLInputElement
+          return input.type === "text" ? input.value : input.checked
+        })
+      )
+    const selectedBeforeResize = await readAnswers()
     await page.setViewportSize({ width: 390, height: 844 })
     await page
       .getByRole("heading", {
@@ -624,9 +640,7 @@ async function main() {
     await page.locator(".cbt-exam-root").waitFor({ state: "visible" })
     assert.equal(page.url(), examUrl)
     assert.deepEqual(
-      await choices.evaluateAll((inputs) =>
-        inputs.map((input) => (input as HTMLInputElement).checked)
-      ),
+      await readAnswers(),
       selectedBeforeResize,
       "Answers must survive resize and blocked keyboard input"
     )
@@ -673,9 +687,8 @@ async function main() {
       "[Step 6] Restored the current question and marked response after reload."
     )
 
-    console.log("[Step 6] Answering question 2 using keyboard 1...")
-    await page.keyboard.press("1")
-    await page.waitForTimeout(800)
+    console.log("[Step 6] Answering question 2...")
+    await answerCurrentQuestion(page)
 
     // Submit Attempt
     console.log("[Step 6] Submitting test attempt...")

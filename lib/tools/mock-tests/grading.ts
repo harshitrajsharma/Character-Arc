@@ -24,7 +24,7 @@ export async function gradeFrozenAttempt(
     deadlineAt: Date | null
     submittedAt: Date
   }
-): Promise<QuestionEvidenceInput[]> {
+) {
   const rules = attempt.versionId
     ? readPublishedGradingRules(attempt.gradingRules)
     : undefined
@@ -185,10 +185,9 @@ export async function gradeFrozenAttempt(
     })
   }
 
-  await tx.attempt.update({
-    where: { id: attempt.id, status: "SUBMITTED" },
-    data: {
-      status: "EVALUATED",
+  return {
+    evidence: evidenceQuestions,
+    totals: {
       score: round2(totalScore),
       maxScore: round2(totalMaxScore),
       correctCount,
@@ -205,8 +204,6 @@ export async function gradeFrozenAttempt(
             1000
         )
       ),
-      evaluatedAt: new Date(),
     },
-  })
-  return evidenceQuestions
+  }
 }

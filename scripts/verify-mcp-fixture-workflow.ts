@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { randomUUID } from "node:crypto"
+import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { setTimeout as sleep } from "node:timers/promises"
 import type { McpTool, McpToolCallResult } from "../lib/mcp/contracts"
 
@@ -120,6 +120,49 @@ async function run() {
     const pausedReply = await paused.json()
     assert.equal(pausedReply.error?.code, -32602)
     assert.equal(pausedReply.error?.message, "Unknown tool name.")
+    const developerKey = `mcp_sec_${randomBytes(32).toString("hex")}`
+    const storedDeveloperKey = await prisma.mcpToken.create({
+      data: {
+        workspaceId: workspace.id,
+        createdById: session.user.id,
+        name: "Isolated developer-key verifier",
+        keyPrefix: developerKey.slice(0, 12),
+        keyHash: createHash("sha256").update(developerKey).digest("hex"),
+      },
+      select: { id: true },
+    })
+    const developerRequest = (scopedWorkspace = workspace.id) =>
+      fetch(`${appOrigin}/api/mcp`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          Authorization: `Bearer ${developerKey}`,
+          "x-workspace-id": scopedWorkspace,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/list",
+          params: {},
+        }),
+        signal: AbortSignal.timeout(15_000),
+      })
+    try {
+      const tools = await developerRequest()
+      assert.equal(tools.status, 200)
+      assert.ok((await tools.json()).result?.tools?.length > 0)
+      assert.equal((await developerRequest(randomUUID())).status, 403)
+    } finally {
+      await prisma.mcpToken.update({
+        where: { id: storedDeveloperKey.id },
+        data: { revokedAt: new Date() },
+      })
+    }
+    assert.equal((await developerRequest()).status, 401)
+    console.log(
+      "PASS existing hashed developer keys, workspace binding, and revocation over HTTP"
+    )
+
     console.log("PASS paused Goals & Paths discovery and invocation")
 
     const examList = "core_exam_prep__exam_list"
@@ -248,12 +291,15 @@ async function run() {
     })
     const assessmentId = assessment.rootBlockId
     assert.ok(typeof assessmentId === "string")
+    const workedSolution = "Fixture explanation for the answer key."
     const added = await success("core_mock_tests__assessment_create_question", {
       assessmentId,
       expectedRevision: 1,
       stem: "Enter 42.",
       kind: "NUMERIC",
       numericAnswer: 42,
+      explanation: workedSolution,
+      targets: [{ blockId: subjectId, weight: 100 }],
       marks: 1,
       negativeMarks: 0,
       _idempotencyKey: randomUUID(),
@@ -296,16 +342,31 @@ async function run() {
       ],
       _idempotencyKey: randomUUID(),
     })
+    const releaseAt = new Date(Date.now() + 24_000)
     const republication = await success("core_mock_tests__assessment_publish", {
       assessmentId,
       expectedRevision: (edited.data as { assessment: { revision: number } })
         .assessment.revision,
+      resultReleaseAt: releaseAt.toISOString(),
+      revealSolutions: false,
       _idempotencyKey: randomUUID(),
     })
-    const secondVersion = (
-      republication.data as { assessment: { versionId: string } }
-    ).assessment.versionId
+    const { versionId: secondVersion, revision: secondRevision } = (
+      republication.data as {
+        assessment: { versionId: string; revision: number }
+      }
+    ).assessment
     assert.notEqual(secondVersion, published.versionId)
+    const unchanged = await call("core_mock_tests__assessment_publish", {
+      assessmentId,
+      expectedRevision: secondRevision,
+      _idempotencyKey: randomUUID(),
+    })
+    assert.equal(
+      unchanged.isError,
+      true,
+      "An omitted policy must preserve the latest release and solution settings"
+    )
     const later = await success("core_mock_tests__attempt_create", {
       assessmentId,
       _idempotencyKey: randomUUID(),
@@ -321,6 +382,17 @@ async function run() {
         .versionId,
       secondVersion
     )
+    await success("core_mock_tests__attempt_record_answers", {
+      attemptId: nextAttemptId,
+      expectedRevision: 0,
+      answers: [{ questionId: allocation.question.id, answerText: "42" }],
+      _idempotencyKey: randomUUID(),
+    })
+    await success("core_mock_tests__attempt_submit", {
+      attemptId: nextAttemptId,
+      expectedAnswerRevision: 1,
+      _idempotencyKey: randomUUID(),
+    })
     const request = {
       attemptId,
       expectedAnswerRevision: 1,
@@ -356,11 +428,101 @@ async function run() {
     })
     const graded = (
       analysis.data as {
-        analysis: { status: string; questions: { awardedMarks: number }[] }
+        analysis: {
+          status: string
+          questions: { awardedMarks: number; explanation: string | null }[]
+        }
       }
     ).analysis
     assert.equal(graded.status, "EVALUATED")
     assert.equal(graded.questions[0]?.awardedMarks, 1)
+    assert.equal(graded.questions[0]?.explanation, workedSolution)
+    while (Date.now() < releaseAt.getTime() - 1_000) {
+      const job = await prisma.assessmentGradingJob.findUniqueOrThrow({
+        where: { attemptId: nextAttemptId },
+      })
+      if (job.phase === "RELEASE") break
+      assert.notEqual(job.status, "FAILED")
+      await sleep(100)
+    }
+    const held = await prisma.attempt.findUniqueOrThrow({
+      where: { id: nextAttemptId },
+      include: { gradingJob: true, responses: true },
+    })
+    assert.equal(
+      held.gradingJob?.phase,
+      "RELEASE",
+      "The grade must be ready before release"
+    )
+    assert.equal(held.status, "SUBMITTED")
+    assert.equal(held.score, null)
+    assert.equal(held.responses[0]?.awardedMarks?.toNumber(), 5)
+    assert.equal(
+      await prisma.progressEvidence.count({
+        where: { attemptId: nextAttemptId },
+      }),
+      0
+    )
+    assert.equal(
+      (
+        await call("core_mock_tests__attempt_get_analysis", {
+          attemptId: nextAttemptId,
+        })
+      ).isError,
+      true
+    )
+    const summary = await success("core_mock_tests__attempt_list", {
+      assessmentId,
+      limit: 3,
+    })
+    const heldSummary = (
+      summary.data as {
+        items: { id: string; score: number | null; gradingStatus: string }[]
+      }
+    ).items.find((row) => row.id === nextAttemptId)
+    assert.equal(heldSummary?.gradingStatus, "scheduled")
+    assert.equal(heldSummary?.score, null)
+    const wait = releaseAt.getTime() + 10_000
+    while (Date.now() < wait) {
+      const publishedResult = await prisma.attempt.findUniqueOrThrow({
+        where: { id: nextAttemptId },
+        include: { gradingJob: { select: { status: true } } },
+      })
+      assert.notEqual(publishedResult.gradingJob?.status, "FAILED")
+      if (publishedResult.gradingJob?.status === "COMPLETE") {
+        assert.equal(publishedResult.status, "EVALUATED")
+        assert.equal(publishedResult.score?.toNumber(), 5)
+        assert.ok(publishedResult.evaluatedAt! >= releaseAt)
+        break
+      }
+      await sleep(400)
+    }
+    const released = await success("core_mock_tests__attempt_get_analysis", {
+      attemptId: nextAttemptId,
+    })
+    const revisedQuestions = (
+      released.data as {
+        analysis: {
+          questions: {
+            awardedMarks: number
+            correctKeys: string[]
+            explanation: string | null
+          }[]
+        }
+      }
+    ).analysis.questions
+    assert.equal(revisedQuestions[0]?.awardedMarks, 5)
+    assert.deepEqual(revisedQuestions[0]?.correctKeys, [])
+    assert.equal(revisedQuestions[0]?.explanation, null)
+    assert.equal(
+      await prisma.progressEvidence.count({
+        where: { attemptId: nextAttemptId },
+      }),
+      1
+    )
+    console.log(
+      "PASS guarded result release retained the committed grade and kept scores private until the configured time"
+    )
     console.log(
       "PASS authenticated draft, republished paper with different marks, preserved original version and grade, and durable receipt replay"
     )

@@ -158,6 +158,7 @@ enum AssessmentJobStatus {
 
 enum AssessmentJobPhase {
   GRADE
+  RELEASE
   EVIDENCE
 
   @@map("assessment_job_phase")
@@ -765,16 +766,18 @@ model AssessmentQuestion {
 
 /// Immutable publication of an assessment's candidate material and grading inputs.
 model AssessmentVersion {
-  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  assessmentId    String   @map("assessment_id") @db.Uuid
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  assessmentId    String    @map("assessment_id") @db.Uuid
   revision        BigInt
   title           String
-  durationMinutes Int?     @map("duration_minutes")
+  durationMinutes Int?      @map("duration_minutes")
   instructions    String?
   blueprint       Json
   benchmarks      Json
-  gradingRules    Json     @map("grading_rules")
-  publishedAt     DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+  gradingRules    Json      @map("grading_rules")
+  resultReleaseAt DateTime? @map("result_release_at") @db.Timestamptz(3)
+  revealSolutions Boolean   @default(true) @map("reveal_solutions")
+  publishedAt     DateTime  @default(now()) @map("published_at") @db.Timestamptz(3)
 
   assessment Assessment                  @relation(fields: [assessmentId], references: [blockId], onDelete: Cascade)
   questions  AssessmentVersionQuestion[]

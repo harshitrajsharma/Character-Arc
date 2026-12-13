@@ -104,6 +104,7 @@ export default async function AttemptAnalysisPage({
           key={receipt.processing}
           attemptId={receipt.id}
           initialState={receipt.processing}
+          releaseAt={receipt.releaseAt}
         />
         <UnconfirmedAnswerNotice attemptId={receipt.id} />
         <Link href={href} className="inline-flex text-sm underline">

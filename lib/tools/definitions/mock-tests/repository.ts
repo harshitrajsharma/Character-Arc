@@ -8,7 +8,10 @@ import { prisma } from "@/lib/prisma"
 import { sharedPaperWhere } from "@/lib/tools/mock-tests/community-access"
 import { Prisma } from "@/generated/prisma/client"
 import { requireMockTestsAuthoringAccess } from "./action-context"
-import { readPublishedQuestion } from "@/lib/tools/mock-tests/publication"
+import {
+  publicationAllowsCloning,
+  readPublishedQuestion,
+} from "@/lib/tools/mock-tests/publication"
 import { buildAnalysis, type AnalysisDoc } from "./calculations/analysis"
 import type { QuestionKind } from "./calculations/scoring"
 
@@ -165,7 +168,8 @@ export type AssessmentDetail = {
   summary: string | null
   status: MockTestStatus
   revision: number
-  publishedRevision?: number
+  resultReleaseAt?: string | null
+  revealSolutions?: boolean
   durationMinutes: number | null
   totalMarks: number | null
   instructions: string | null
@@ -469,7 +473,11 @@ export const getAssessmentDetail = cache(
         blueprint: true,
         publishedAt: true,
         versions: {
-          select: { revision: true },
+          select: {
+            revision: true,
+            resultReleaseAt: true,
+            revealSolutions: true,
+          },
           take: 1,
           orderBy: { revision: "desc" },
         },
@@ -661,9 +669,9 @@ export const getAssessmentDetail = cache(
       summary: assessment.block.summary,
       status: statusOf(assessment.status),
       revision: Number(assessment.block.revision),
-      publishedRevision: assessment.versions[0]
-        ? Number(assessment.versions[0].revision)
-        : undefined,
+      resultReleaseAt:
+        assessment.versions[0]?.resultReleaseAt?.toISOString() ?? null,
+      revealSolutions: assessment.versions[0]?.revealSolutions ?? true,
       durationMinutes: assessment.durationMinutes,
       totalMarks: toNumber(assessment.totalMarks),
       instructions: assessment.instructions,
@@ -949,6 +957,7 @@ export const getAttemptAnalysis = cache(
             title: true,
             durationMinutes: true,
             benchmarks: true,
+            revealSolutions: true,
           },
         },
         assessment: {
@@ -996,6 +1005,7 @@ export const getAttemptAnalysis = cache(
     if (!attempt) return null
 
     const isShared = attempt.assessment.workspaceId !== workspaceId
+    const hideSolutions = isShared || attempt.version?.revealSolutions === false
     const versionQuestions = attempt.version
       ? await prisma.assessmentVersionQuestion.findMany({
           where: { versionId: attempt.version.id },
@@ -1041,7 +1051,7 @@ export const getAttemptAnalysis = cache(
         question.options.map((option) => [option.id, option.key])
       )
       const correctKeys = (
-        isShared ? [] : (question.solution?.correctOptions ?? [])
+        hideSolutions ? [] : (question.solution?.correctOptions ?? [])
       ).map(
         (solutionOption) =>
           optionIdToKey.get(solutionOption.questionOptionId) ??
@@ -1069,11 +1079,15 @@ export const getAttemptAnalysis = cache(
         isCorrect: response.isCorrect,
         awardedMarks: toNumber(response.awardedMarks) ?? 0,
         correctKeys,
-        explanation: isShared ? null : (question.solution?.explanation ?? null),
-        numericAnswer: isShared
+        explanation: hideSolutions
+          ? null
+          : (question.solution?.explanation ?? null),
+        numericAnswer: hideSolutions
           ? null
           : toNumber(question.solution?.numericAnswer ?? null),
-        modelAnswer: isShared ? null : (question.solution?.textAnswer ?? null),
+        modelAnswer: hideSolutions
+          ? null
+          : (question.solution?.textAnswer ?? null),
       }
     })
 
@@ -1423,6 +1437,8 @@ export const getCommunityPaperDetail = cache(
           orderBy: { revision: "desc" },
           select: {
             title: true,
+            revealSolutions: true,
+            resultReleaseAt: true,
             durationMinutes: true,
             instructions: true,
             blueprint: true,
@@ -1538,7 +1554,7 @@ export const getCommunityPaperDetail = cache(
       workspaceSlug: row.workspace.slug,
       taxonomy,
       visibility,
-      allowCloning,
+      allowCloning: allowCloning && publicationAllowsCloning(version),
       calculatorAllowed,
       avgScorePercentage,
       sections,

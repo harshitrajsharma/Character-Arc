@@ -12,6 +12,7 @@
  * `executeToolAction` through the future MCP server.
  */
 import crypto from "node:crypto"
+import { z } from "zod"
 import { manageAssessment } from "./mock-tests/assessment-management"
 import { assertAssessmentStudyContext } from "./exam-prep/assessment-study-validation"
 import {
@@ -39,6 +40,7 @@ import {
   sharedPaperWhere,
 } from "./mock-tests/community-access"
 import {
+  publicationAllowsCloning,
   publishAssessmentVersion,
   readPublishedQuestion,
 } from "./mock-tests/publication"
@@ -1409,6 +1411,7 @@ export const executeMockTestsAssessmentClone = {
           !isSameWorkspace &&
           (!isPublicOrUnlisted ||
             !isCloningAllowed ||
+            !publicationAllowsCloning(source.versions[0]) ||
             source.status !== "PUBLISHED" ||
             source.workspace.archivedAt)
         ) {
@@ -1938,7 +1941,19 @@ export const executeMockTestsAssessmentPublish = {
         const actionInput = input.input as {
           assessmentId: string
           expectedRevision: number
+          resultReleaseAt?: string | null
+          revealSolutions?: boolean
         }
+        const release = z.iso
+          .datetime()
+          .nullable()
+          .optional()
+          .safeParse(actionInput.resultReleaseAt)
+        if (!release.success)
+          throw new ToolActionExecutionError(
+            "Use a valid UTC result release date.",
+            "INVALID_INPUT"
+          )
         await lockAssessmentPaper(
           tx,
           input.workspaceId,
@@ -1959,12 +1974,29 @@ export const executeMockTestsAssessmentPublish = {
           select: {
             status: true,
             versions: {
-              select: { revision: true },
+              select: {
+                revision: true,
+                resultReleaseAt: true,
+                revealSolutions: true,
+              },
               orderBy: { revision: "desc" },
               take: 1,
             },
           },
         })
+        const previousVersion = assessment.versions[0]
+        const policy = {
+          resultReleaseAt:
+            release.data === undefined
+              ? (previousVersion?.resultReleaseAt ?? null)
+              : release.data === null
+                ? null
+                : new Date(release.data),
+          revealSolutions:
+            actionInput.revealSolutions ??
+            previousVersion?.revealSolutions ??
+            true,
+        }
         const questionCount = await tx.assessmentQuestion.count({
           where: {
             assessmentId: actionInput.assessmentId,
@@ -1979,7 +2011,10 @@ export const executeMockTestsAssessmentPublish = {
         }
         if (
           assessment.status === "ARCHIVED" ||
-          assessment.versions[0]?.revision === BigInt(actualRevision)
+          (previousVersion?.revision === BigInt(actualRevision) &&
+            (previousVersion.resultReleaseAt?.getTime() ?? null) ===
+              (policy.resultReleaseAt?.getTime() ?? null) &&
+            previousVersion.revealSolutions === policy.revealSolutions)
         ) {
           throw new ToolActionExecutionError(
             "There are no changes to publish for this assessment.",
@@ -1998,7 +2033,8 @@ export const executeMockTestsAssessmentPublish = {
           tx,
           input.workspaceId,
           actionInput.assessmentId,
-          actualRevision + 1
+          actualRevision + 1,
+          policy
         )
 
         await tx.assessment.update({
@@ -2648,7 +2684,12 @@ export const executeMockTestsAttemptGetAnalysis = {
             },
             status: true,
             version: {
-              select: { id: true, title: true, durationMinutes: true },
+              select: {
+                id: true,
+                title: true,
+                durationMinutes: true,
+                revealSolutions: true,
+              },
             },
             startedAt: true,
             submittedAt: true,
@@ -2745,6 +2786,8 @@ export const executeMockTestsAttemptGetAnalysis = {
         const configByQuestion = new Map(
           configs.map((config) => [config.questionId, config])
         )
+        const hideSolutions =
+          shared || attempt.version?.revealSolutions === false
         const questions = attempt.responses.map((response) => {
           const question =
             versionQuestions.get(response.questionId) ?? response.question
@@ -2772,7 +2815,7 @@ export const executeMockTestsAttemptGetAnalysis = {
             timeSpentSeconds: response.timeSpentSeconds,
             isCorrect: response.isCorrect,
             awardedMarks: num(response.awardedMarks) ?? 0,
-            correctKeys: (shared
+            correctKeys: (hideSolutions
               ? []
               : (question.solution?.correctOptions ?? [])
             ).map(
@@ -2780,7 +2823,7 @@ export const executeMockTestsAttemptGetAnalysis = {
                 optionIdToKey.get(solutionOption.questionOptionId) ??
                 solutionOption.questionOptionId
             ),
-            explanation: shared
+            explanation: hideSolutions
               ? null
               : (question.solution?.explanation ?? null),
           }
