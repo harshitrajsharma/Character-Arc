@@ -43,10 +43,12 @@ export default async function CommunityPaperSharePage({
     getVerifiedClaims().then((claims) => (claims ? getAppShellData() : [])),
   ])
 
-  // Find user's active/default workspace slug
-  const userWorkspaceSlug = memberships[0]?.slug
-  const isAuthorOrInSameWorkspace = memberships.some(
-    (m) => m.slug === paper.workspaceSlug
+  const authorWorkspace = memberships.find((membership) =>
+    membership.slug === paper.workspaceSlug && membership.role !== "VIEWER"
+  )
+  const personalWorkspace = memberships.find((membership) =>
+    membership.kind === "PERSONAL" && membership.role === "OWNER" &&
+    membership.installations.some(({ toolDefinition }) => toolDefinition.key === "core.mock-tests")
   )
 
   return (
@@ -54,8 +56,9 @@ export default async function CommunityPaperSharePage({
       <CommunityPaperLanding
         paper={paper}
         leaderboard={leaderboard}
-        userWorkspaceSlug={userWorkspaceSlug}
-        isAuthorOrInSameWorkspace={isAuthorOrInSameWorkspace}
+        userWorkspaceSlug={authorWorkspace?.slug ?? personalWorkspace?.slug}
+        isAuthorOrInSameWorkspace={Boolean(authorWorkspace)}
+        signedIn={memberships.length > 0}
       />
     </main>
   )

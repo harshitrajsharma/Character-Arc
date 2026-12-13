@@ -209,7 +209,7 @@ export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
           {memberships && memberships.length > 0 ? (
             <div className="space-y-4 py-3">
               <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                Workspaces & Tools
+                Workspaces & learning
               </p>
               <div className="space-y-2">
                 {memberships.map((ws) => (
@@ -308,7 +308,7 @@ export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
                 className="size-4 text-muted-foreground"
                 aria-hidden="true"
               />
-              Tool catalog
+              Learning features
             </Link>
             {/* Workspace Tab */}
             {currentSlug ? (

@@ -23,6 +23,7 @@ import {
 export function StartAttemptButton({
   workspaceSlug,
   assessmentId,
+  community,
   label = "Start test",
   variant = "default",
   size = "lg",
@@ -31,6 +32,7 @@ export function StartAttemptButton({
 }: {
   workspaceSlug: string
   assessmentId: string
+  community?: boolean
   label?: string
   variant?:
     "default" | "outline" | "secondary" | "ghost" | "destructive" | "link"
@@ -54,6 +56,7 @@ export function StartAttemptButton({
         const result = await createAttemptAction({
           workspaceSlug,
           assessmentId,
+          community,
           idempotencyKey,
         })
         router.push(

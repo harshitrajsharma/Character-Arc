@@ -1,3 +1,4 @@
+import { isNativeLearningModule } from "@/lib/workspaces/native-modules"
 import { toolIconByKey, categoryLabel } from "@/lib/tools/presentation"
 import { SparklesIcon } from "lucide-react"
 import Link from "next/link"
@@ -21,6 +22,7 @@ export function ToolCatalogCard({
   workspaceSlug,
 }: ToolCatalogCardProps) {
   const Icon = toolIconByKey[item.icon] ?? SparklesIcon
+  const native = isNativeLearningModule(item.key)
   const installed = item.installationStatus === "active"
   const destination = resolveToolDestination({
     workspaceSlug,
@@ -47,6 +49,8 @@ export function ToolCatalogCard({
             >
               Open
             </Link>
+          ) : native && item.installationStatus === "not_installed" ? (
+            <Badge variant="outline">Unavailable</Badge>
           ) : (
             <InstallToolForm
               workspaceId={workspaceId}
@@ -75,8 +79,7 @@ export function ToolCatalogCard({
       </div>
 
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-4">
-        <Badge variant="secondary">{categoryLabel[item.category]}</Badge>
-        {installed ? <Badge variant="outline">Installed</Badge> : null}
+        {native ? null : <Badge variant="secondary">{categoryLabel[item.category]}</Badge>}
       </div>
     </article>
   )

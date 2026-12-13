@@ -26,6 +26,7 @@ const attemptSummarySchema = z.object({
 const createAttemptSchema = z.object({
   workspaceSlug: workspaceSlugSchema,
   assessmentId: z.string().uuid(),
+  community: z.boolean().optional(),
   idempotencyKey: idempotencyKeySchema,
 })
 
@@ -45,7 +46,10 @@ export async function createAttemptAction(
     actionKey: "attempt.create",
     workspaceId: context.workspaceId,
     installationId: context.installationId,
-    input: { assessmentId: parsed.assessmentId },
+    input: {
+      assessmentId: parsed.assessmentId,
+      ...(parsed.community ? { community: true } : {}),
+    },
     idempotencyKey: parsed.idempotencyKey ?? createIdempotencyKey(),
   })
   const { attempt } = attemptSummarySchema.parse(result.data)
@@ -64,6 +68,7 @@ const answerEditSchema = z.object({
 })
 
 const recordAnswerSchema = answerEditSchema.extend({
+  expectedRevision: z.number().int().min(0),
   workspaceSlug: workspaceSlugSchema,
   attemptId: z.string().uuid(),
   idempotencyKey: idempotencyKeySchema,
@@ -72,6 +77,7 @@ const recordAnswerSchema = answerEditSchema.extend({
 export type RecordAnswerResult = {
   attemptId: string
   questionId: string
+  answerRevision: number
   runId: string
 }
 
@@ -88,6 +94,7 @@ export async function recordAnswerAction(
     input: {
       attemptId: parsed.attemptId,
       questionId: parsed.questionId,
+      expectedRevision: parsed.expectedRevision,
       selectedOptionKeys: parsed.selectedOptionKeys ?? [],
       answerText: parsed.answerText ?? null,
       timeSpentSeconds: parsed.timeSpentSeconds ?? null,
@@ -100,12 +107,14 @@ export async function recordAnswerAction(
         attemptId: z.string(),
         questionId: z.string(),
         saved: z.boolean(),
+        answerRevision: z.number().int().min(0),
       }),
     })
     .parse(result.data)
   return {
     attemptId: response.attemptId,
     questionId: response.questionId,
+    answerRevision: response.answerRevision,
     runId: result.runId,
   }
 }

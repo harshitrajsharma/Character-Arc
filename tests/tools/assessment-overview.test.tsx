@@ -86,7 +86,6 @@ describe("assessment overview eligibility and personal history", () => {
     expect(personalAttemptWhere("workspace-a", "user-b")).toEqual({
       workspaceId: "workspace-a",
       userId: "user-b",
-      assessment: { workspaceId: "workspace-a" },
     })
   })
   test("history pages are bounded without dropping the final partial page", () => {

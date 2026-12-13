@@ -111,12 +111,13 @@ async function requireRuntimeAuthorization(
         workspaceId: input.workspaceId,
         userId: actorId,
       },
+      workspace: { archivedAt: null },
     },
-    select: { userId: true },
+    select: { role: true },
   })
-  if (!membership) {
+  if (!membership || membership.role === "VIEWER") {
     throw new ToolActionExecutionError(
-      "Workspace membership is required.",
+      "Workspace write access is required.",
       "FORBIDDEN"
     )
   }

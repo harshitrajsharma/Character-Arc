@@ -12,7 +12,8 @@ import { z } from "zod"
 // to synthetic benchmark data.
 const databaseSuffix = process.env.ASSESSMENT_BENCHMARK_DB_SUFFIX ?? ""
 const databaseName = `character_arc_submission_benchmark${databaseSuffix ? `_${databaseSuffix}` : ""}`
-const questionCount = 20
+const questionCount = z.coerce.number().int().min(1).max(200).parse(process.env.ASSESSMENT_BENCHMARK_QUESTIONS ?? "20")
+const fullPaper = process.env.ASSESSMENT_BENCHMARK_QUESTIONS !== undefined
 const waveSizes = [50, 100, 250, 500, 1_000]
 const workSlots = 4
 const allManual = process.env.ASSESSMENT_BENCHMARK_ALL_MANUAL === "1"
@@ -367,7 +368,7 @@ async function run() {
               blockId: assessmentId,
               workspaceId,
               status: "PUBLISHED",
-              durationMinutes: 20,
+              durationMinutes: fullPaper ? 180 : 20,
               totalMarks: questionCount,
               publishedAt: new Date(),
             },
@@ -489,15 +490,27 @@ async function run() {
           } else {
             result = await save(entry.saveKey)
           }
-          return z
+          let revision = z
             .object({ answers: z.object({ answerRevision: z.literal(1) }) })
-            .parse(result.data).answers.answerRevision
+            .parse(result.data).answers.answerRevision as number
+          if (fullPaper) {
+            for (let start = 1; start < questions.length; start += 50) {
+              const data = await execute(entry.userId, "attempt.record-answers", {
+                attemptId: entry.attemptId,
+                expectedRevision: revision,
+                answers: questions.slice(start, start + 50).map((questionId) => ({ questionId, answerText: entry.answer })),
+              }, randomUUID())
+              revision = z.object({ answers: z.object({ answerRevision: z.number().int() }) }).parse(data.data).answers.answerRevision
+            }
+          }
+          return revision
         })
       )
       const { results: revisions, ...answerMetrics } = answers.result
-      const ready = candidates.flatMap((candidate, index) =>
-        revisions[index] === 1 ? [{ ...candidate, revision: 1 }] : []
-      )
+      const ready = candidates.flatMap((candidate, index) => {
+        const revision = revisions[index]
+        return revision ? [{ ...candidate, revision }] : []
+      })
       const manual = ready.filter((candidate) => !candidate.automatic)
       const automatic = ready.filter((candidate) => candidate.automatic)
       const submit = (entry: (typeof ready)[number]) =>
@@ -756,13 +769,14 @@ async function run() {
       assert.equal(grading.result, submitted.length)
       for (const entry of submitted) {
         const row = attemptsById.get(entry.attemptId)
-        assert.equal(row?.score?.toNumber(), entry.answer === "42" ? 1 : 0)
+        assert.equal(row?.score?.toNumber(), entry.answer === "42" ? (fullPaper ? questionCount : 1) : 0)
         assert.equal(row.responses.length, questionCount)
         assert.equal(
           row.responses.find(({ questionId }) => questionId === questions[0])
             ?.answerText,
           entry.answer
         )
+        if (fullPaper) assert.ok(row.responses.every(({ answerText }) => answerText === entry.answer))
         assert.equal(row._count.progressEvidence, questionCount)
         assert.equal(row.gradingJob?.autoSubmitted, entry.automatic)
         if (entry.automatic) {

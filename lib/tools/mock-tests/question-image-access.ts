@@ -2,6 +2,7 @@ import "server-only"
 
 import type { Prisma } from "@/generated/prisma/client"
 import { prisma } from "@/lib/prisma"
+import { sharedPaperWhere } from "./community-access"
 
 /** Only the original workspace's question references may grant access to a file.
  * Otherwise an attacker could paste another workspace's asset URL into their
@@ -16,6 +17,7 @@ export async function canReadQuestionImage(
       where: {
         workspaceId: file.workspaceId,
         userId,
+        role: { in: ["OWNER", "EDITOR"] },
         workspace: { archivedAt: null },
       },
       select: { userId: true },
@@ -24,15 +26,25 @@ export async function canReadQuestionImage(
   }
   const src = `/api/question-images/${file.id}`
   const publicAssessment: Prisma.AssessmentWhereInput = {
+    ...sharedPaperWhere,
     workspaceId: file.workspaceId,
-    status: "PUBLISHED",
-    block: { status: "ACTIVE", archivedAt: null },
-    workspace: { archivedAt: null },
-    OR: [
-      { blueprint: { path: ["visibility"], equals: "public" } },
-      { blueprint: { path: ["visibility"], equals: "unlisted" } },
-    ],
   }
+  const paperAccess: Prisma.AssessmentWhereInput = userId
+    ? {
+        OR: [
+          publicAssessment,
+          {
+            workspaceId: file.workspaceId,
+            attempts: {
+              some: {
+                userId,
+                workspace: { archivedAt: null, members: { some: { userId } } },
+              },
+            },
+          },
+        ],
+      }
+    : publicAssessment
   const question = await prisma.question.findFirst({
     where: {
       workspaceId: file.workspaceId,
@@ -44,7 +56,7 @@ export async function canReadQuestionImage(
             { stem: { contains: src } },
             { options: { some: { content: { contains: src } } } },
           ],
-          assessments: { some: { assessment: publicAssessment } },
+          assessments: { some: { assessment: paperAccess } },
         },
         // Solution images never become anonymously available merely because a
         // question appears in a shared paper. Require the reader's own result.
@@ -66,11 +78,8 @@ export async function canReadQuestionImage(
                       attempts: {
                         some: {
                           userId,
-                          status: {
-                            in: ["SUBMITTED", "EVALUATED"] as (
-                              "SUBMITTED" | "EVALUATED"
-                            )[],
-                          },
+                          workspaceId: file.workspaceId,
+                          status: "EVALUATED" as const,
                         },
                       },
                     },

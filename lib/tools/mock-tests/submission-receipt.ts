@@ -27,10 +27,13 @@ export async function getCandidateSubmissionReceipt(
     select: {
       id: true,
       submittedAt: true,
+      workspaceId: true,
       status: true,
       assessmentId: true,
       gradingJob: { select: { status: true } },
-      assessment: { select: { block: { select: { title: true } } } },
+      assessment: {
+        select: { workspaceId: true, block: { select: { title: true } } },
+      },
     },
   })
   if (!row?.submittedAt) return null
@@ -38,6 +41,7 @@ export async function getCandidateSubmissionReceipt(
     id: row.id,
     assessmentId: row.assessmentId,
     title: row.assessment.block.title,
+    isShared: row.workspaceId !== row.assessment.workspaceId,
     submittedAt: row.submittedAt.toISOString(),
     processing: gradingStatus(row.status, row.gradingJob?.status),
   }

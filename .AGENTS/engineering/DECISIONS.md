@@ -15,3 +15,10 @@
 - Bound hot assessment requests to 12 concurrent operations per application process after fixture saturation exposed admission timeouts. Use the dedicated revision column for candidate inventory. Keep the worker and browser on the same PostgreSQL assertions without weakening permission checks.
 - Keep the complete candidate-safe paper in memory so question navigation does not depend on a new network request. Load the room outside the workspace shell and omit solution fields.
 - Return committed topic progress to the browser after a checklist write. Reconcile per-topic edits and retain chapter identities. Structural syllabus changes still refresh their routes.
+
+## Production and native modules
+
+- Treat Exam Prep and Assessments as native. Transactionally create absent native installations only for a verified personal workspace owner. Explicitly disabled or removed records require owner restoration. Preserve configuration, grants, provenance and MCP names.
+- Store community practice attempts and responses in the candidate's personal workspace. Resolve the paper in its authoring workspace. No implicit syllabus ID mapping, workspace membership, shared answer key, leaderboard publication or cross-workspace evidence writes are granted by participation.
+- Run the existing PostgreSQL worker through a protected, bounded Vercel Node route. PostgreSQL retains all job state and fencing. Supabase Cron can schedule recovery and deadline work on a qualified project. Retain the supervised Bun worker for environments where that is the approved deployment mode.
+- Keep 20 connections for the existing local benchmark profiles. Start Vercel instances with four connections and admit at most three assessment requests per process by default. Measure aggregate pool multiplication on the actual deployment before increasing limits.

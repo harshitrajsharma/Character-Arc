@@ -45,14 +45,6 @@ export async function getWorkspaceHome(workspaceSlug: string) {
   const attemptScope = {
     workspaceId: workspace.id,
     userId: workspace.userId,
-    assessment: {
-      workspaceId: workspace.id,
-      block: {
-        workspaceId: workspace.id,
-        status: "ACTIVE",
-        archivedAt: null,
-      },
-    },
   } satisfies Prisma.AttemptWhereInput
   const [exams, papers, attempts, activeAttempt, latestResult, scheduledTests] =
     await Promise.all([

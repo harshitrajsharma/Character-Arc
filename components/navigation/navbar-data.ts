@@ -41,7 +41,7 @@ export function getNavbarDestinations(
     },
     {
       key: "tools",
-      label: "Tools",
+      label: "Learning features",
       description: "Discover and install tool systems",
       href: "/tools",
       icon: WrenchIcon,

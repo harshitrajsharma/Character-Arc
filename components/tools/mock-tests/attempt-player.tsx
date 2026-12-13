@@ -928,7 +928,9 @@ export function AttemptPlayer({
       toast.info("Attempt abandoned.")
       router.push(
         returnTo ??
-          workspaceRoutes.mockTests.detail(workspaceSlug, attempt.assessmentId)
+          (attempt.isShared
+            ? workspaceRoutes.mockTests.share(attempt.assessmentId)
+            : workspaceRoutes.mockTests.detail(workspaceSlug, attempt.assessmentId))
       )
     } catch (error) {
       setAbandoning(false)

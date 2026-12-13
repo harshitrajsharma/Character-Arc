@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@/generated/prisma/client"
 import { getFirstPartyToolManifest } from "@/lib/tools/registry"
+import { isNativeLearningModule } from "./native-modules"
 import { isToolPaused } from "@/lib/tools/availability"
 
 export class ToolInstallationUnavailableError extends Error {
@@ -7,7 +8,9 @@ export class ToolInstallationUnavailableError extends Error {
   readonly recoveryHref: string
   constructor(toolKey: string) {
     super(
-      "This tool is not enabled in this workspace. Enable it from the tool catalog."
+      isNativeLearningModule(toolKey)
+        ? "This learning feature is unavailable in this workspace."
+        : "This tool is not enabled in this workspace. Enable it from the tool catalog."
     )
     this.name = "ToolInstallationUnavailableError"
     this.recoveryHref =

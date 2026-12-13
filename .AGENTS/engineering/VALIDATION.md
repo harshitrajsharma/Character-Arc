@@ -44,3 +44,18 @@ bash scripts/cloud-fixture/run.sh env E2E_BASE_URL=http://127.0.0.1:3201 E2E_ALL
 bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 ASSESSMENT_BENCHMARK_DB_SUFFIX=review node --import tsx scripts/benchmark-assessment-submissions.ts
 bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 ASSESSMENT_BENCHMARK_DB_SUFFIX=manual_review ASSESSMENT_BENCHMARK_ALL_MANUAL=1 node --import tsx scripts/benchmark-assessment-submissions.ts 1000
 ```
+
+## Production foundation matrix
+
+The isolated dispatcher benchmark used 65 numeric questions, a configured 180-minute duration, three synchronized answer batches per candidate, four grading lanes and a 20-connection process pool. Expiry is induced on fixture attempts. Actual candidates did not sit for 180 minutes. This workload excludes hosted HTTP, Auth and question-paper transfer. The observer and other cloud tooling share the machine. A perfect synthetic wave is not a production capacity claim.
+
+| Candidates | Start p95 | Three-batch sync p95 | Manual receipt p95 | Grade p95 | Evidence p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | 2.24 s | 7.38 s | 1.05 s | 3.71 s | 5.89 s |
+| 100 | 2.01 s | 8.94 s | 1.04 s | 1.66 s | 4.10 s |
+| 250 | 3.14 s | 12.93 s | 2.30 s | 3.16 s | 8.42 s |
+| 500 | 6.29 s | 26.94 s | 5.21 s | 5.97 s | 20.71 s |
+
+All 900 synthetic candidates saved responses and received a manual or automatic receipt. Each received one correct persisted grade and exactly 65 evidence rows. There were zero first-pass start, save or receipt failures. At 500, 400 candidates submitted manually and 100 expired. The manual phase used 8,758 measured SQL statements. The run confirms correctness with contention, and exceeds the 3-second receipt target. The end-to-end three-batch burst is not equivalent to normal-load acknowledgement for one batch.
+
+Hosted API sign-in with the configured E2E account returned HTTP 200. DNS resolved both configured PostgreSQL endpoints to IPv4. Native TCP on 5432 and 6543 and `SELECT 1` through each configured URL timed out. Hosted workspace, grade processing and capacity remain unverified.

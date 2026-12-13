@@ -6,10 +6,7 @@ import { AssessmentBuilder } from "@/components/tools/mock-tests/assessment-buil
 import { getAssessmentDetail } from "@/lib/tools/definitions/mock-tests/repository"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { resolveSubjectTestsReturn } from "@/lib/tools/exam-prep/assessment-context"
-import {
-  getWorkspaceIdentity,
-  requireActiveToolInstallation,
-} from "@/lib/workspaces/workspace-access"
+import { getWorkspaceIdentity } from "@/lib/workspaces/workspace-access"
 
 export const metadata: Metadata = { title: "Assessment builder — Assessments" }
 
@@ -22,11 +19,9 @@ export default async function EditMockTestPage({
 }) {
   const { workspaceSlug, assessmentId } = await params
   const query = await searchParams
-  const workspace = await getWorkspaceIdentity(workspaceSlug)
-  await requireActiveToolInstallation(workspaceSlug, "core.mock-tests")
-
-  const assessment = await getAssessmentDetail(workspace.id, assessmentId)
+  const assessment = await getAssessmentDetail(workspaceSlug, assessmentId)
   if (!assessment) notFound()
+  const workspace = await getWorkspaceIdentity(workspaceSlug)
   const study = await resolveSubjectTestsReturn(workspaceSlug, query.returnTo)
 
   return (

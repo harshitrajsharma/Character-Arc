@@ -29,6 +29,7 @@ const ownerRead = mock(async (args: Prisma.AttemptFindFirstArgs) => {
     answerRevision: 2,
     workspace: { name: "Fixture", slug: "fixture" },
     assessment: {
+      workspaceId,
       durationMinutes: 60,
       instructions: "",
       block: { title: "Paper" },
@@ -104,11 +105,12 @@ describe("attempt deadline and answer revision", () => {
 
   test("accepts matching revisions and rejects stale edits", () => {
     expect(() => requireAnswerRevision(3, 3)).not.toThrow()
+    expect(() => requireAnswerRevision(3, undefined)).toThrow("Confirm the latest")
     expect(() => requireAnswerRevision(3, 2)).toThrow("newer saved changes")
   })
 })
 
-test("MCP and web share a bounded answer contract and legacy submission remains valid", () => {
+test("MCP requires answer revisions and allows receipt recovery without a revision", () => {
   const empty = validateToolActionInput(
     mockTestsManifest,
     "attempt.record-answers",
@@ -129,6 +131,9 @@ test("MCP and web share a bounded answer contract and legacy submission remains 
     }
   )
   expect(first.success).toBe(true)
+  const single = { attemptId, questionId, answerText: "42" }
+  expect(validateToolActionInput(mockTestsManifest, "attempt.record-answer", single).success).toBe(false)
+  expect(validateToolActionInput(mockTestsManifest, "attempt.record-answer", { ...single, expectedRevision: 0 }).success).toBe(true)
   const legacy = validateToolActionInput(mockTestsManifest, "attempt.submit", {
     attemptId,
   })

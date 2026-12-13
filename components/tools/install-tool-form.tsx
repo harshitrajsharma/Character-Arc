@@ -1,5 +1,6 @@
 "use client"
 
+import { isNativeLearningModule } from "@/lib/workspaces/native-modules"
 import { useActionState } from "react"
 import { CheckIcon, PlusIcon } from "lucide-react"
 
@@ -35,7 +36,8 @@ export function InstallToolForm({
     initialState
   )
   const installed = installationStatus === "active"
-  const actionLabel =
+  const native = isNativeLearningModule(toolKey)
+  const actionLabel = native ? "Restore access" :
     installationStatus === "disabled"
       ? "Enable"
       : installationStatus === "removed"
@@ -86,7 +88,7 @@ export function InstallToolForm({
         ) : (
           <PlusIcon data-icon="inline-start" aria-hidden="true" />
         )}
-        {pending ? "Installing..." : actionLabel}
+        {pending ? (native ? "Restoring…" : "Installing…") : actionLabel}
       </Button>
       {state.message ? (
         <p

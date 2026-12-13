@@ -16,6 +16,7 @@ export async function gradeFrozenAttempt(
     id: string
     assessmentId: string
     workspaceId: string
+    paperWorkspaceId: string
     startedAt: Date
     deadlineAt: Date | null
     submittedAt: Date
@@ -24,14 +25,14 @@ export async function gradeFrozenAttempt(
   const configs = await tx.assessmentQuestion.findMany({
     where: {
       assessmentId: attempt.assessmentId,
-      workspaceId: attempt.workspaceId,
+      workspaceId: attempt.paperWorkspaceId,
     },
     orderBy: { position: "asc" },
     select: { questionId: true, marks: true, negativeMarks: true },
   })
   const questionIds = configs.map((config) => config.questionId)
   const questions = await tx.question.findMany({
-    where: { id: { in: questionIds }, workspaceId: attempt.workspaceId },
+    where: { id: { in: questionIds }, workspaceId: attempt.paperWorkspaceId },
     select: {
       id: true,
       kind: true,
@@ -141,7 +142,10 @@ export async function gradeFrozenAttempt(
       awardedMarks: verdict.awardedMarks,
       marks,
       isCorrect: verdict.isCorrect,
-      targets: question.targets.map((target) => ({
+      targets: (attempt.workspaceId === attempt.paperWorkspaceId
+        ? question.targets
+        : []
+      ).map((target) => ({
         blockId: target.blockId,
         weight: num(target.weight) ?? 100,
       })),

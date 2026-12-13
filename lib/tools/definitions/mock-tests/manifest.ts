@@ -331,8 +331,12 @@ const answerProperties = {
 const recordAnswerInputSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["attemptId", "questionId"],
-  properties: { ...attemptIdInput, ...answerProperties },
+  required: ["attemptId", "questionId", "expectedRevision"],
+  properties: {
+    ...attemptIdInput,
+    ...answerProperties,
+    expectedRevision: { type: "integer", minimum: 0 },
+  },
 }
 
 const weakTopicsInputSchema = {
@@ -365,7 +369,7 @@ export const mockTestsManifest = parseToolManifest({
     category: "practice",
   },
   release: {
-    version: "1.3.0",
+    version: "1.4.0",
     schemaVersion: 1,
   },
   routes: {
@@ -709,14 +713,14 @@ export const mockTestsManifest = parseToolManifest({
       key: "attempt.create",
       name: "Start attempt",
       description:
-        "Starts a new attempt of a published mock test for the acting user.",
+        "Starts a published assessment. Set community=true to take a shared practice paper in your own personal workspace. An existing open shared attempt is resumed.",
       execution: "deterministic",
       requiredPermissions: ["blocks.write.owned"],
       inputSchema: {
         type: "object",
         additionalProperties: false,
         required: ["assessmentId"],
-        properties: assessmentIdInput,
+        properties: { ...assessmentIdInput, community: { type: "boolean" } },
       },
       output: {
         rootBlockTypeKey: "mock-tests.attempt",
@@ -728,7 +732,7 @@ export const mockTestsManifest = parseToolManifest({
       key: "attempt.record-answer",
       name: "Record answer",
       description:
-        "Records or updates the acting user's answer to one question on an in-progress attempt.",
+        "Records or updates an answer to one question when the supplied expectedRevision matches the saved attempt revision. For multiple edits, use attempt.record-answers.",
       execution: "deterministic",
       requiredPermissions: ["blocks.write.owned"],
       inputSchema: recordAnswerInputSchema,
@@ -775,7 +779,7 @@ export const mockTestsManifest = parseToolManifest({
       key: "attempt.submit",
       name: "Submit attempt",
       description:
-        "Freezes saved answers and returns a durable submission receipt. Grading and progress evidence run asynchronously. Use attempt.list for status and attempt.get-analysis when evaluated.",
+        "Returns a durable receipt for saved answers. Supply expectedAnswerRevision for open attempts. Omit it only after expiry or finalization. Use attempt.list for revision and grading status.",
       execution: "deterministic",
       requiredPermissions: ["blocks.write.owned"],
       inputSchema: {

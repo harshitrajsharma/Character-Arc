@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import { BookOpenIcon, SettingsIcon, WrenchIcon } from "lucide-react"
 import type { getAppShellData } from "@/lib/workspaces/workspace-access"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+import { isNativeLearningModule } from "@/lib/workspaces/native-modules"
 import { mapToolIcon } from "@/lib/tools/presentation"
 import {
   getLearningDestinations,
@@ -117,10 +118,7 @@ function SidebarDestinations({
   const otherTools =
     workspace?.installations.flatMap<SidebarDestination>((installation) => {
       const definition = installation.toolDefinition
-      if (
-        definition.key === "core.exam-prep" ||
-        definition.key === "core.mock-tests"
-      )
+      if (isNativeLearningModule(definition.key))
         return []
       const url = workspaceRoutes.toolHome(workspace.slug, definition.key)
       if (!url) return []
@@ -141,7 +139,7 @@ function SidebarDestinations({
       <SidebarSection label="Workspace" items={primary} />
       <SidebarSection label="Active exams" items={exams} />
       <SidebarSection label="Assessment library" items={library} />
-      <SidebarSection label="Other tools" items={otherTools} />
+      <SidebarSection label="Optional modules" items={otherTools} />
     </>
   )
 }
@@ -199,17 +197,6 @@ export function AppSidebar({
         </nav>
       </SidebarContent>
       <SidebarFooter className="gap-1 border-t border-sidebar-border">
-        <NavMain
-          items={[
-            {
-              title: "Tool catalog",
-              url: workspaceRoutes.tools.home,
-              icon: <WrenchIcon aria-hidden="true" />,
-              current: currentLocation(pathname, workspaceRoutes.tools.home),
-              prefetch: false,
-            },
-          ]}
-        />
         {workspace ? (
           <SidebarMenu>
             <SidebarMenuItem>

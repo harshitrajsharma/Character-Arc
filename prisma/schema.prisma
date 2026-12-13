@@ -773,6 +773,7 @@ model Attempt {
   timeSpentSeconds Int?          @map("time_spent_seconds")
   metadata         Json          @default("{}")
   answerRevision   Int           @default(0) @map("answer_revision")
+  showOnLeaderboard Boolean      @default(true) @map("show_on_leaderboard")
   startedAt        DateTime      @default(now()) @map("started_at") @db.Timestamptz(3)
   deadlineAt       DateTime?     @map("deadline_at") @db.Timestamptz(3)
   submittedAt      DateTime?     @map("submitted_at") @db.Timestamptz(3)

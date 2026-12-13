@@ -1314,3 +1314,7 @@ Decomposed the monolithic component into 10 modular, single-responsibility subco
 - Restored the day-progress sweep and caption motion, stabilized breadcrumb sizing and styled mobile navigation and the More sheet as inset frosted surfaces. Collapsed sidebar labels release pointer events so nearby destinations can be clicked.
 - Added a reversible Goals & Paths availability check for web access and MCP. Assessment instructions share a renderer for rich-editor content and Markdown with nested lists.
 - The full assessment browser journey reached scoring and result review against the fixture. Its anonymous public-share step still encounters the existing sign-in redirect. Hosted PostgreSQL validation is tracked separately.
+
+## 2026-12-13 — Production architecture and native learning modules
+
+Started from the merged assessment reliability baseline. Restricted author-only reads, upgraded the single-answer revision contract, separated learner and organizer workspace ownership for shared practice, and prepared bounded worker execution on Vercel. The product amendment makes Exam Prep and Assessments native in personal workspaces. Existing module IDs, routes, grants, and canonical state transitions carry forward. See the engineering validation and handoff files for verification and remaining gates.

@@ -3,6 +3,7 @@ import { z } from "zod"
 import { prisma } from "@/lib/prisma"
 import type { Prisma, PrismaClient } from "@/generated/prisma/client"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
+import { sharedPaperAgentBlockWhere } from "@/lib/tools/mock-tests/community-access"
 import { gradingStatus } from "@/lib/tools/mock-tests/submission-receipt"
 import { agentStudyBlockWhere } from "@/lib/tools/agent-action-access"
 import type {
@@ -803,13 +804,16 @@ export function createAgentReadExecutor(
             ...(args.assessmentId ? { assessmentId: args.assessmentId } : {}),
             ...(args.status ? { status: args.status } : {}),
             assessment: {
-              workspaceId: input.workspaceId,
               status: { not: "ARCHIVED" },
-              block: {
-                ...visible,
-                ...search,
-                blockType: { key: "mock-tests.assessment" },
-              },
+              OR: [
+                { workspaceId: input.workspaceId, block: visible },
+                {
+                  workspaceId: { not: input.workspaceId },
+                  workspace: { archivedAt: null },
+                  block: sharedPaperAgentBlockWhere,
+                },
+              ],
+              block: { ...search, blockType: { key: "mock-tests.assessment" } },
             },
             ...(after
               ? {

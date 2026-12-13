@@ -1,8 +1,11 @@
 import "server-only"
 
+import { notFound } from "next/navigation"
+
 import {
   getWorkspaceIdentity,
   getActiveToolInstallation,
+  requireActiveToolInstallation,
 } from "@/lib/workspaces/workspace-access"
 
 export class MockTestsActionContextError extends Error {
@@ -37,4 +40,12 @@ export async function getMockTestsWriteContext(workspaceSlug: string) {
   }
 
   return context
+}
+
+/** Authoring reads include confidential question content and grading keys. */
+export async function requireMockTestsAuthoringAccess(workspaceSlug: string) {
+  const workspace = await getWorkspaceIdentity(workspaceSlug)
+  if (workspace.role === "VIEWER") notFound()
+  await requireActiveToolInstallation(workspaceSlug, "core.mock-tests")
+  return workspace
 }

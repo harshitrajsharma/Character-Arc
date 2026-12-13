@@ -34,6 +34,10 @@ import {
   ToolRunStatus,
 } from "../../generated/prisma/client"
 
+import {
+  sharedPaperAgentBlockWhere,
+  sharedPaperWhere,
+} from "./mock-tests/community-access"
 import { freezeAttempts } from "./mock-tests/submission"
 import {
   lockAssessmentPaper,
@@ -1342,6 +1346,7 @@ export const executeMockTestsAssessmentClone = {
           where: { blockId: actionInput.sourceAssessmentId },
           include: {
             block: true,
+            workspace: { select: { archivedAt: true } },
             questions: {
               orderBy: { position: "asc" },
               include: {
@@ -1383,7 +1388,13 @@ export const executeMockTestsAssessmentClone = {
           sourceBlueprint.visibility === "unlisted"
         const isCloningAllowed = sourceBlueprint.allowCloning !== false
 
-        if (!isSameWorkspace && (!isPublicOrUnlisted || !isCloningAllowed)) {
+        if (
+          !isSameWorkspace &&
+          (!isPublicOrUnlisted ||
+            !isCloningAllowed ||
+            source.status !== "PUBLISHED" ||
+            source.workspace.archivedAt)
+        ) {
           throw new ToolActionExecutionError(
             "This test paper does not permit cloning.",
             "FORBIDDEN"
@@ -2005,15 +2016,16 @@ async function lockOwnAttempt(
   type OpenAttempt = Omit<
     Prisma.AttemptGetPayload<{ select: typeof attemptMutationSelect }>,
     "status"
-  >
+  > & { paperWorkspaceId: string }
   // Recheck the predicate after competing saves and finalization release the row.
   const [open] = await tx.$queryRaw<OpenAttempt[]>`
-    SELECT id, assessment_id AS "assessmentId", submitted_at AS "submittedAt",
-      deadline_at AS "deadlineAt", answer_revision AS "answerRevision"
-    FROM attempts
-    WHERE id = ${id}::uuid AND workspace_id = ${workspaceId}::uuid
-      AND user_id = ${userId}::uuid AND status = 'in_progress'
-    FOR UPDATE
+    SELECT a.id, a.assessment_id AS "assessmentId", a.submitted_at AS "submittedAt",
+      a.deadline_at AS "deadlineAt", a.answer_revision AS "answerRevision",
+      p.workspace_id AS "paperWorkspaceId"
+    FROM attempts a JOIN assessments p ON p.block_id = a.assessment_id
+    WHERE a.id = ${id}::uuid AND a.workspace_id = ${workspaceId}::uuid
+      AND a.user_id = ${userId}::uuid AND a.status = 'in_progress'
+    FOR UPDATE OF a
   `
   if (open) return { ...open, status: "IN_PROGRESS" as const }
   const attempt = await tx.attempt.findFirst({
@@ -2025,7 +2037,7 @@ async function lockOwnAttempt(
       "The attempt is not available.",
       "NOT_AVAILABLE"
     )
-  return attempt
+  return { ...attempt, paperWorkspaceId: workspaceId }
 }
 
 export const executeMockTestsAttemptCreate = {
@@ -2044,52 +2056,98 @@ export const executeMockTestsAttemptCreate = {
       actionInput: input.input as object,
       fallback: "Failed to start the attempt.",
       execute: async (tx, reservation, actorId) => {
-        const actionInput = input.input as { assessmentId: string }
-        await lockAssessmentPaper(
-          tx,
-          input.workspaceId,
-          actionInput.assessmentId,
-          false
-        )
-        const assessment = await tx.assessment.findFirst({
-          where: {
-            blockId: actionInput.assessmentId,
-            workspaceId: input.workspaceId,
-            status: "PUBLISHED",
-          },
-          select: { blockId: true, durationMinutes: true },
-        })
-        if (!assessment) {
+        const { assessmentId, community } = input.input as {
+          assessmentId: string
+          community?: boolean
+        }
+        const isAgent = principal.invocationSource !== "web"
+        if (community) {
+          const personal = await tx.workspace.findFirst({
+            where: {
+              id: input.workspaceId,
+              kind: "PERSONAL",
+              createdById: actorId,
+              archivedAt: null,
+            },
+            select: { id: true },
+          })
+          if (!personal)
+            throw new ToolActionExecutionError(
+              "Start shared practice from your personal workspace.",
+              "FORBIDDEN"
+            )
+          const participation = `shared-assessment:${assessmentId}:${actorId}`
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${participation}, 0))`
+        }
+        const scope: Prisma.AssessmentWhereInput = community
+          ? {
+              ...sharedPaperWhere,
+              ...(isAgent ? { block: sharedPaperAgentBlockWhere } : {}),
+            }
+          : { workspaceId: input.workspaceId, status: "PUBLISHED" }
+        const source = community
+          ? await tx.assessment.findFirst({
+              where: { ...scope, blockId: assessmentId },
+              select: { workspaceId: true },
+            })
+          : { workspaceId: input.workspaceId }
+        if (!source)
           throw new ToolActionExecutionError(
-            "This test is not published in your workspace.",
+            "This assessment is not available to take.",
             "NOT_AVAILABLE"
           )
-        }
-
-        const attemptId = crypto.randomUUID()
-        const startedAt = new Date()
-        const deadlineAt = getAttemptDeadline(
-          startedAt,
-          assessment.durationMinutes
-        )
-        await tx.attempt.create({
-          data: {
-            id: attemptId,
-            workspaceId: input.workspaceId,
-            assessmentId: actionInput.assessmentId,
-            userId: actorId,
-            status: "IN_PROGRESS",
-            deadlineAt,
-            startedAt,
+        await lockAssessmentPaper(tx, source.workspaceId, assessmentId, false)
+        // Recheck distribution under the same lock used by publishing and author edits.
+        const published = await tx.assessment.findFirst({
+          where: {
+            ...scope,
+            blockId: assessmentId,
+            workspaceId: source.workspaceId,
           },
+          select: { durationMinutes: true },
         })
+        if (!published)
+          throw new ToolActionExecutionError(
+            "This assessment is not available to take.",
+            "NOT_AVAILABLE"
+          )
+        const startedAt = new Date()
+        const existing = community
+          ? await tx.attempt.findFirst({
+              where: {
+                workspaceId: input.workspaceId,
+                assessmentId,
+                userId: actorId,
+                status: "IN_PROGRESS",
+                OR: [{ deadlineAt: null }, { deadlineAt: { gt: startedAt } }],
+              },
+              select: { id: true, deadlineAt: true, answerRevision: true },
+            })
+          : null
+        const attemptId = existing?.id ?? crypto.randomUUID()
+        const deadlineAt = existing
+          ? existing.deadlineAt
+          : getAttemptDeadline(startedAt, published.durationMinutes)
+        if (!existing)
+          await tx.attempt.create({
+            data: {
+              id: attemptId,
+              workspaceId: input.workspaceId,
+              assessmentId,
+              userId: actorId,
+              status: "IN_PROGRESS",
+              ...(community ? { showOnLeaderboard: false } : {}),
+              deadlineAt,
+              startedAt,
+            },
+          })
 
         const data = {
           attempt: {
             id: attemptId,
-            assessmentId: actionInput.assessmentId,
+            assessmentId,
             status: "in_progress",
-            answerRevision: 0,
+            answerRevision: existing?.answerRevision ?? 0,
             deadlineAt: deadlineAt?.toISOString() ?? null,
           },
         }
@@ -2117,7 +2175,7 @@ type AnswerEdit = {
 }
 
 type AnswerActionInput =
-  | (AnswerEdit & { attemptId: string })
+  | (AnswerEdit & { attemptId: string; expectedRevision: number })
   | { attemptId: string; expectedRevision: number; answers: AnswerEdit[] }
 
 function createRecordAnswersExecutor(
@@ -2157,9 +2215,7 @@ function createRecordAnswersExecutor(
         requireOpenAnswerWindow(attempt.deadlineAt, now)
         requireAnswerRevision(
           attempt.answerRevision,
-          "expectedRevision" in actionInput
-            ? actionInput.expectedRevision
-            : undefined
+          actionInput.expectedRevision
         )
 
         const questionIds = [...new Set(edits.map((edit) => edit.questionId))]
@@ -2171,7 +2227,7 @@ function createRecordAnswersExecutor(
         }
         const configs = await tx.assessmentQuestion.findMany({
           where: {
-            workspaceId,
+            workspaceId: attempt.paperWorkspaceId,
             assessmentId: attempt.assessmentId,
             questionId: { in: questionIds },
           },
@@ -2211,7 +2267,11 @@ function createRecordAnswersExecutor(
         const creates: Prisma.AttemptResponseCreateManyInput[] = []
         const updates: Array<{
           id: string
-          data: Prisma.AttemptResponseUpdateInput
+          data: {
+            answerText: string | null
+            timeSpentSeconds: number | null
+            answeredAt: Date | null
+          }
         }> = []
         const choiceResponseIds: string[] = []
         const selectedOptions: Prisma.AttemptResponseOptionCreateManyInput[] =
@@ -2273,11 +2333,24 @@ function createRecordAnswersExecutor(
 
         if (creates.length)
           await tx.attemptResponse.createMany({ data: creates })
-        for (const update of updates) {
-          await tx.attemptResponse.update({
-            where: { id: update.id },
-            data: update.data,
-          })
+        if (updates.length) {
+          const values = updates.map(
+            ({ id, data }) => Prisma.sql`(
+            ${id}::uuid, ${data.answerText}::text,
+            ${data.timeSpentSeconds}::integer, ${data.answeredAt}::timestamptz
+          )`
+          )
+          const updated = await tx.$executeRaw`
+            UPDATE attempt_responses AS response
+            SET answer_text = edited.answer_text,
+                time_spent_seconds = edited.seconds,
+                answered_at = edited.answered_at
+            FROM (VALUES ${Prisma.join(values)}) AS edited(id, answer_text, seconds, answered_at)
+            WHERE response.id = edited.id AND response.attempt_id = ${attempt.id}::uuid
+              AND response.workspace_id = ${workspaceId}::uuid
+          `
+          if (updated !== updates.length)
+            throw new Error("Some accepted answers could not be updated.")
         }
         if (choiceResponseIds.length) {
           await tx.attemptResponseOption.deleteMany({
@@ -2360,19 +2433,16 @@ export const executeMockTestsAttemptSubmit = {
         const { answerRevision } = attempt
         let submittedAt = attempt.submittedAt
         if (attempt.status === "IN_PROGRESS") {
-          requireAnswerRevision(
-            answerRevision,
-            actionInput.expectedAnswerRevision
-          )
           submittedAt = new Date()
+          // An expired attempt can only freeze the already accepted answers.
           if (
-            principal.invocationSource === "web" &&
-            actionInput.expectedAnswerRevision === undefined &&
-            (!attempt.deadlineAt || submittedAt < attempt.deadlineAt)
+            actionInput.expectedAnswerRevision !== undefined ||
+            !attempt.deadlineAt ||
+            submittedAt < attempt.deadlineAt
           ) {
-            throw new ToolActionExecutionError(
-              "Confirm the latest saved answers before submitting.",
-              "INVALID_INPUT"
+            requireAnswerRevision(
+              answerRevision,
+              actionInput.expectedAnswerRevision
             )
           }
           await freezeAttempts(tx, [attempt.id], submittedAt, reservation.runId)
@@ -2492,6 +2562,7 @@ export const executeMockTestsAttemptGetAnalysis = {
             assessment: {
               select: {
                 blockId: true,
+                workspaceId: true,
                 durationMinutes: true,
                 block: {
                   select: { title: true, allowAgentAccess: true },
@@ -2556,6 +2627,7 @@ export const executeMockTestsAttemptGetAnalysis = {
           )
         }
 
+        const shared = attempt.assessment.workspaceId !== input.workspaceId
         const questions = attempt.responses.map((response) => {
           const question = response.question
           const optionIdToKey = new Map(
@@ -2581,12 +2653,17 @@ export const executeMockTestsAttemptGetAnalysis = {
             timeSpentSeconds: response.timeSpentSeconds,
             isCorrect: response.isCorrect,
             awardedMarks: num(response.awardedMarks) ?? 0,
-            correctKeys: (question.solution?.correctOptions ?? []).map(
+            correctKeys: (shared
+              ? []
+              : (question.solution?.correctOptions ?? [])
+            ).map(
               (solutionOption) =>
                 optionIdToKey.get(solutionOption.questionOptionId) ??
                 solutionOption.questionOptionId
             ),
-            explanation: question.solution?.explanation ?? null,
+            explanation: shared
+              ? null
+              : (question.solution?.explanation ?? null),
           }
         })
 
@@ -2595,7 +2672,7 @@ export const executeMockTestsAttemptGetAnalysis = {
         const configs = await tx.assessmentQuestion.findMany({
           where: {
             assessmentId: attempt.assessmentId,
-            workspaceId: input.workspaceId,
+            workspaceId: attempt.assessment.workspaceId,
           },
           select: {
             questionId: true,
@@ -2627,7 +2704,7 @@ export const executeMockTestsAttemptGetAnalysis = {
         )
 
         return {
-          rootBlockId: attempt.assessmentId,
+          rootBlockId: shared ? undefined : attempt.assessmentId,
           data: {
             analysis: {
               attemptId: attempt.id,

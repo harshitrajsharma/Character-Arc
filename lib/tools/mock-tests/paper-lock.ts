@@ -23,7 +23,7 @@ export async function requireUnusedPaper(
 ) {
   await lockAssessmentPaper(tx, workspaceId, assessmentId, true)
   const attempt = await tx.attempt.findFirst({
-    where: { workspaceId, assessmentId },
+    where: { assessmentId },
     select: { id: true },
   })
   if (attempt)

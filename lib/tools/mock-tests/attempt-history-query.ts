@@ -9,8 +9,7 @@ export function personalAttemptWhere(
   return {
     workspaceId,
     userId,
-    ...(assessmentId ? { assessmentId } : {}),
-    assessment: { workspaceId },
+    ...(assessmentId ? { assessmentId, assessment: { workspaceId } } : {}),
   }
 }
 

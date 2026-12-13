@@ -67,6 +67,7 @@ export function runClaimedGradingJob(job: Job) {
           userId: true,
           workspaceId: true,
           assessmentId: true,
+          assessment: { select: { workspaceId: true } },
           startedAt: true,
           deadlineAt: true,
           submittedAt: true,
@@ -88,6 +89,7 @@ export function runClaimedGradingJob(job: Job) {
         const evidence = await gradeFrozenAttempt(tx, {
           ...attempt,
           submittedAt: attempt.submittedAt,
+          paperWorkspaceId: attempt.assessment.workspaceId,
         })
         const needsEvidence = evidence.some(({ targets }) => targets.length > 0)
         await tx.assessmentGradingJob.update({

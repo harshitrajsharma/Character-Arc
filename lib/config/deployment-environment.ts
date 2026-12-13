@@ -1,3 +1,5 @@
+import { readRuntimeBudget } from "./runtime-budget"
+
 type Environment = Record<string, string | undefined>
 
 /** Reports variable names only; validation must never echo credentials. */
@@ -7,6 +9,20 @@ export function validateDeploymentEnvironment(
 ) {
   const errors: string[] = []
   const warnings: string[] = []
+  try {
+    readRuntimeBudget(environment)
+  } catch (error) {
+    if (error instanceof Error) errors.push(error.message)
+  }
+  if (
+    environment.ASSESSMENT_WORKER_SECRET &&
+    environment.ASSESSMENT_WORKER_SECRET.length < 32
+  )
+    errors.push("ASSESSMENT_WORKER_SECRET must contain at least 32 characters.")
+  if (production && !environment.ASSESSMENT_WORKER_SECRET)
+    warnings.push(
+      "The HTTP assessment worker is disabled without ASSESSMENT_WORKER_SECRET. Configure the scheduler or run a supervised worker."
+    )
   const url = (key: string, protocols: string[], required = true) => {
     const raw = environment[key]?.trim()
     if (!raw) {

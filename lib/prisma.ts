@@ -1,5 +1,6 @@
 import { Pool } from "pg"
 import { PrismaPg } from "@prisma/adapter-pg"
+import { readRuntimeBudget } from "@/lib/config/runtime-budget"
 import { PrismaClient } from "../generated/prisma/client"
 
 const globalForPrisma = globalThis as unknown as {
@@ -14,11 +15,12 @@ if (globalForPrisma.prisma && globalForPrisma.pool) {
   prisma = globalForPrisma.prisma
   pool = globalForPrisma.pool
 } else {
+  const budget = readRuntimeBudget(process.env)
   pool = new Pool({
     connectionString: process.env.DATABASE_URL,
-    max: 20,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 30000,
+    max: budget.poolMax,
+    idleTimeoutMillis: budget.poolIdleMillis,
+    connectionTimeoutMillis: budget.poolConnectMillis,
   })
   // This module owns the pool; CLI $disconnect must release it as well.
   const adapter = new PrismaPg(pool, { disposeExternalPool: true })

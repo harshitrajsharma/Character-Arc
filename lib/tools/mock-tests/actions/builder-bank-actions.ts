@@ -1,7 +1,6 @@
 "use server"
 
 import { z } from "zod"
-import { getMockTestsActionContext } from "@/lib/tools/definitions/mock-tests/action-context"
 import { getQuestionBankPage } from "@/lib/tools/mock-tests/question-bank-page"
 import { workspaceSlugSchema } from "./common"
 
@@ -19,9 +18,8 @@ export async function getBuilderQuestionBankAction(
   input: z.input<typeof schema>
 ) {
   const parsed = schema.parse(input)
-  const context = await getMockTestsActionContext(parsed.workspaceSlug)
   return getQuestionBankPage(
-    context.workspaceId,
+    parsed.workspaceSlug,
     {
       q: parsed.q,
       type: parsed.type,

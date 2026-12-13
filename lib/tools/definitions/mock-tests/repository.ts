@@ -5,7 +5,9 @@ import { z } from "zod"
 
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { prisma } from "@/lib/prisma"
+import { sharedPaperWhere } from "@/lib/tools/mock-tests/community-access"
 import type { Prisma } from "@/generated/prisma/client"
+import { requireMockTestsAuthoringAccess } from "./action-context"
 import { buildAnalysis, type AnalysisDoc } from "./calculations/analysis"
 import type { QuestionKind } from "./calculations/scoring"
 
@@ -184,6 +186,7 @@ export type AssessmentDetail = {
 
 export type PlayerAttempt = {
   attemptId: string
+  isShared?: boolean
   attemptStatus: "in_progress" | "submitted" | "evaluated" | "abandoned"
   assessmentId: string
   assessmentTitle: string
@@ -445,12 +448,14 @@ export async function getMockTestsOverview(
 
 export const getAssessmentDetail = cache(
   async (
-    workspaceId: string,
+    workspaceSlug: string,
     assessmentId: string
   ): Promise<AssessmentDetail | null> => {
     const parsed = z.uuid().safeParse(assessmentId)
     if (!parsed.success) return null
 
+    const { id: workspaceId } =
+      await requireMockTestsAuthoringAccess(workspaceSlug)
     const assessment = await prisma.assessment.findFirst({
       where: { blockId: assessmentId, workspaceId },
       select: {
@@ -756,6 +761,8 @@ export const getAttemptForExamRoom = cache(
         },
         assessment: {
           select: {
+            workspaceId: true,
+            workspace: { select: { name: true } },
             durationMinutes: true,
             instructions: true,
             blueprint: true,
@@ -781,7 +788,7 @@ export const getAttemptForExamRoom = cache(
         ? await prisma.assessmentQuestion.findMany({
             where: {
               assessmentId: attempt.assessmentId,
-              workspaceId: attempt.workspaceId,
+              workspaceId: attempt.assessment.workspaceId,
             },
             orderBy: { position: "asc" },
             select: {
@@ -839,6 +846,7 @@ export const getAttemptForExamRoom = cache(
         attemptStatus:
           attempt.status.toLowerCase() as PlayerAttempt["attemptStatus"],
         assessmentId: attempt.assessmentId,
+        isShared: attempt.workspaceId !== attempt.assessment.workspaceId,
         assessmentTitle: attempt.assessment.block.title,
         durationMinutes: attempt.assessment.durationMinutes,
         instructions: attempt.assessment.instructions,
@@ -851,7 +859,8 @@ export const getAttemptForExamRoom = cache(
         maxScore: toNumber(attempt.maxScore),
         candidateName: attempt.user?.displayName ?? null,
         candidateAvatarUrl: attempt.user?.avatarUrl ?? null,
-        organizerName: attempt.workspace?.name ?? null,
+        organizerName:
+          attempt.assessment.workspace?.name ?? attempt.workspace.name,
         sections,
         calculatorAllowed,
         questions: questionsData.map((row) => {
@@ -884,7 +893,7 @@ export const getAttemptAnalysis = cache(
     workspaceId: string,
     attemptId: string,
     userId: string
-  ): Promise<AnalysisDoc | null> => {
+  ): Promise<(AnalysisDoc & { isShared: boolean }) | null> => {
     const parsed = z.uuid().safeParse(attemptId)
     if (!parsed.success) return null
 
@@ -899,6 +908,7 @@ export const getAttemptAnalysis = cache(
         assessment: {
           select: {
             blockId: true,
+            workspaceId: true,
             durationMinutes: true,
             block: { select: { title: true, properties: true } },
           },
@@ -939,8 +949,12 @@ export const getAttemptAnalysis = cache(
     })
     if (!attempt) return null
 
+    const isShared = attempt.assessment.workspaceId !== workspaceId
     const questionConfigs = await prisma.assessmentQuestion.findMany({
-      where: { assessmentId: attempt.assessmentId, workspaceId },
+      where: {
+        assessmentId: attempt.assessmentId,
+        workspaceId: attempt.assessment.workspaceId,
+      },
       select: {
         questionId: true,
         section: true,
@@ -959,7 +973,7 @@ export const getAttemptAnalysis = cache(
         response.question.options.map((option) => [option.id, option.key])
       )
       const correctKeys = (
-        response.question.solution?.correctOptions ?? []
+        isShared ? [] : (response.question.solution?.correctOptions ?? [])
       ).map(
         (solutionOption) =>
           optionIdToKey.get(solutionOption.questionOptionId) ??
@@ -987,11 +1001,15 @@ export const getAttemptAnalysis = cache(
         isCorrect: response.isCorrect,
         awardedMarks: toNumber(response.awardedMarks) ?? 0,
         correctKeys,
-        explanation: response.question.solution?.explanation ?? null,
-        numericAnswer: toNumber(
-          response.question.solution?.numericAnswer ?? null
-        ),
-        modelAnswer: response.question.solution?.textAnswer ?? null,
+        explanation: isShared
+          ? null
+          : (response.question.solution?.explanation ?? null),
+        numericAnswer: isShared
+          ? null
+          : toNumber(response.question.solution?.numericAnswer ?? null),
+        modelAnswer: isShared
+          ? null
+          : (response.question.solution?.textAnswer ?? null),
       }
     })
 
@@ -1008,19 +1026,22 @@ export const getAttemptAnalysis = cache(
         ? attemptBlockProps.distinctionBenchmark
         : 70
 
-    return buildAnalysis({
-      attemptId: attempt.id,
-      assessmentId: attempt.assessmentId,
-      assessmentTitle: attempt.assessment.block.title,
-      status: attempt.status,
-      startedAt: attempt.startedAt.toISOString(),
-      submittedAt: attempt.submittedAt?.toISOString() ?? null,
-      durationMinutes: attempt.assessment.durationMinutes,
-      questions,
-      weakTopics,
-      passingBenchmark,
-      distinctionBenchmark,
-    })
+    return {
+      ...buildAnalysis({
+        attemptId: attempt.id,
+        assessmentId: attempt.assessmentId,
+        assessmentTitle: attempt.assessment.block.title,
+        status: attempt.status,
+        startedAt: attempt.startedAt.toISOString(),
+        submittedAt: attempt.submittedAt?.toISOString() ?? null,
+        durationMinutes: attempt.assessment.durationMinutes,
+        questions,
+        weakTopics,
+        passingBenchmark,
+        distinctionBenchmark,
+      }),
+      isShared,
+    }
   }
 )
 
@@ -1029,72 +1050,6 @@ export const getQuestionBankCount = cache(
     return prisma.question.count({
       where: { workspaceId, status: { in: ["DRAFT", "PUBLISHED"] } },
     })
-  }
-)
-
-export const getQuestionBank = cache(
-  async (workspaceId: string): Promise<QuestionBankItem[]> => {
-    const rows = await prisma.question.findMany({
-      where: { workspaceId, status: { in: ["DRAFT", "PUBLISHED"] } },
-      orderBy: { createdAt: "desc" },
-      take: 200,
-      select: {
-        id: true,
-        kind: true,
-        stem: true,
-        difficulty: true,
-        status: true,
-        createdAt: true,
-        updatedAt: true,
-        options: {
-          select: { key: true, content: true },
-          orderBy: { position: "asc" },
-        },
-        solution: {
-          select: {
-            numericAnswer: true,
-            textAnswer: true,
-            explanation: true,
-            correctOptions: {
-              select: { questionOption: { select: { key: true } } },
-            },
-          },
-        },
-        targets: {
-          select: {
-            block: { select: { title: true } },
-          },
-        },
-        _count: { select: { assessments: true, targets: true } },
-      },
-    })
-
-    return rows.map((row) => ({
-      id: row.id,
-      kind: row.kind as QuestionKind,
-      stem: row.stem,
-      difficulty: row.difficulty,
-      status: row.status.toLowerCase() as QuestionBankItem["status"],
-      options: row.options.map((o) => ({ key: o.key, content: o.content })),
-      answerKeys: (row.solution?.correctOptions ?? [])
-        .map((c) => c.questionOption?.key)
-        .filter((k): k is string => typeof k === "string"),
-      numericAnswer: row.solution?.numericAnswer
-        ? Number(row.solution.numericAnswer)
-        : null,
-      textAnswer: row.solution?.textAnswer ?? null,
-      explanation: row.solution?.explanation ?? null,
-      targetTitles: row.targets
-        .map((t) => t.block?.title)
-        .filter(
-          (title): title is string =>
-            typeof title === "string" && title.length > 0
-        ),
-      targetsCount: row._count.targets,
-      assessmentsCount: row._count.assessments,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    }))
   }
 )
 
@@ -1122,12 +1077,14 @@ export type QuestionDetail = {
 
 export const getQuestionDetail = cache(
   async (
-    workspaceId: string,
+    workspaceSlug: string,
     questionId: string
   ): Promise<QuestionDetail | null> => {
     const parsed = z.uuid().safeParse(questionId)
     if (!parsed.success) return null
 
+    const { id: workspaceId } =
+      await requireMockTestsAuthoringAccess(workspaceSlug)
     const question = await prisma.question.findFirst({
       where: {
         id: questionId,
@@ -1290,6 +1247,7 @@ export const getCommunityMockTests = cache(
         attempts: {
           where: {
             status: "EVALUATED",
+            showOnLeaderboard: true,
             score: { not: null },
             maxScore: { gt: 0 },
           },
@@ -1380,16 +1338,6 @@ export type CommunityPaperDetailView = CommunityMockTestItem & {
   }>
 }
 
-const sharedPaperWhere = {
-  status: "PUBLISHED",
-  block: { status: "ACTIVE", archivedAt: null },
-  workspace: { archivedAt: null },
-  OR: [
-    { blueprint: { path: ["visibility"], equals: "public" } },
-    { blueprint: { path: ["visibility"], equals: "unlisted" } },
-  ],
-} satisfies Prisma.AssessmentWhereInput
-
 export const getCommunityPaperDetail = cache(
   async (assessmentId: string): Promise<CommunityPaperDetailView | null> => {
     const parsed = z.string().uuid().safeParse(assessmentId)
@@ -1441,6 +1389,7 @@ export const getCommunityPaperDetail = cache(
         attempts: {
           where: {
             status: "EVALUATED",
+            showOnLeaderboard: true,
             score: { not: null },
             maxScore: { gt: 0 },
           },
@@ -1537,6 +1486,7 @@ export const getCommunityPaperLeaderboard = cache(
         assessmentId,
         assessment: sharedPaperWhere,
         status: "EVALUATED",
+        showOnLeaderboard: true,
         score: { not: null },
       },
       select: {
