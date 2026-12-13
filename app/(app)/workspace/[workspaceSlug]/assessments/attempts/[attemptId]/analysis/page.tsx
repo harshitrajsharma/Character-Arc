@@ -80,7 +80,9 @@ export default async function AttemptAnalysisPage({
     return (
       <main className="mx-auto w-full max-w-3xl space-y-5 px-6 pt-24 pb-12">
         <SetNavbarBreadcrumbs
+          pathname={workspaceRoutes.mockTests.analysis(workspaceSlug, attemptId)}
           segments={[
+            { label: "Workspace", href: workspaceRoutes.home(workspaceSlug) },
             {
               label: "Assessments",
               href: workspaceRoutes.mockTests.home(workspaceSlug),
@@ -129,6 +131,7 @@ export default async function AttemptAnalysisPage({
   return (
     <main className="mx-auto w-full max-w-6xl min-w-0 space-y-8 px-4 pt-20 pb-12 font-sans text-foreground antialiased sm:pb-16 md:px-6 xl:px-10">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.mockTests.analysis(workspaceSlug, attemptId)}
         segments={[
           {
             label: "Workspace",

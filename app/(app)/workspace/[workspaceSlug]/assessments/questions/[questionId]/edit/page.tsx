@@ -36,6 +36,7 @@ export default async function EditQuestionPage({
   return (
     <main className="mx-auto w-full max-w-7xl px-4 pt-16 pb-12 sm:px-6 sm:pt-20 xl:px-10">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.mockTests.questionEdit(workspaceSlug, questionId)}
         segments={[
           {
             label: "Workspace",

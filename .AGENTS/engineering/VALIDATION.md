@@ -1,5 +1,15 @@
 # Validation
 
+## Global breadcrumb presentation
+
+- Authenticated Chromium tested assessment details and analysis in both directions. In the 1440 × 900 fixture, the old forward width sampled at 522 → 280 → 515 px and the old return at 515 → 243 → 522 px. The new runs transitioned between 522 and 515 px with just the two valid trails and no overlapping labels.
+- The frame regression checks common ancestor item and link identity, delayed RSC responses, authoring, the Exam Prep overview, subjects, Question Bank, browser Back and Forward, reduced motion, rapid Review and Edit, missing resources and workspace switching. The result link anticipates Analysis before the delayed URL commit.
+- A controlled synthetic rename confirmed that the analysis metadata replaces the anticipated paper label with the pinned title while preserving the same link node. Returning to the paper restored the current title.
+- A deliberately interrupted RSC request recovered through the App Router's document fallback. A compatibility redirect settled on the authorized Exam Prep page. A denied workspace showed the unavailable state with no prior entity labels. The full assessment browser suite and existing workspace, mobile, sidebar and top-bar checks also passed.
+- Reproduce these workflows with [the browser guide](../project-context/e2e-testing-guide.md#global-breadcrumb-navigation). The recordings compare the same fixture assessment and evaluated attempt.
+
+## Earlier product engineering
+
 - Baseline browser measurement completed with no uncaught page exceptions. See [baseline](BASELINE.md).
 - `git apply --reverse --check` matched the preserved environment patch before the cloud setup checkpoint.
 - `npm run verify` passed Prisma validation, tool manifests, TypeScript, runtime lint and 564 tests. Scoped lint also passed for edited scripts. Broad lint had a previously recorded baseline of 48 errors and six warnings outside the mission changes.

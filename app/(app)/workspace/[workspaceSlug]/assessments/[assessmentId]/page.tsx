@@ -51,6 +51,7 @@ async function AssessmentContent({ params, searchParams }: PageProps) {
   return (
     <>
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.mockTests.detail(workspaceSlug, assessmentId)}
         segments={[
           {
             label: "Workspace",

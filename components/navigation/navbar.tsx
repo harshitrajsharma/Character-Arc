@@ -14,10 +14,7 @@ import {
 } from "./navbar-data"
 import { NavbarNotifications } from "./navbar-notifications"
 import { NavbarPrimaryLinks } from "./navbar-primary-links"
-import {
-  NavbarBreadcrumbs,
-  resolvePathnameBreadcrumbs,
-} from "./navbar-breadcrumbs"
+import { NavbarBreadcrumbs } from "./navbar-breadcrumbs"
 import { useBreadcrumb } from "./breadcrumb-context"
 import { NavbarSearch } from "./navbar-search"
 import { NavClock } from "./nav-clock"
@@ -51,9 +48,6 @@ export function Navbar({ user, memberships }: NavbarProps) {
       : "/workspace"
     : "/"
 
-  const resolvedBreadcrumbs =
-    breadcrumbs ?? resolvePathnameBreadcrumbs(pathname, primaryWorkspaceSlug)
-
   return (
     <header className="fixed inset-x-0 top-0 z-30 w-full bg-transparent backdrop-blur-xl">
       {user ? <NavbarDayBackdrop /> : null}
@@ -69,11 +63,8 @@ export function Navbar({ user, memberships }: NavbarProps) {
         {user ? (
           <div className="hidden min-w-0 items-center justify-start md:flex xl:pointer-events-none xl:absolute xl:inset-y-0 xl:left-1/2 xl:w-full xl:max-w-6xl xl:-translate-x-1/2 xl:px-16">
             <div className="pointer-events-auto min-w-0">
-              {resolvedBreadcrumbs?.segments.length ? (
-                <NavbarBreadcrumbs
-                  pathname={pathname}
-                  state={resolvedBreadcrumbs}
-                />
+              {breadcrumbs?.segments.length ? (
+                <NavbarBreadcrumbs pathname={pathname} state={breadcrumbs} />
               ) : (
                 <NavbarPrimaryLinks
                   active={active}

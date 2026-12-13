@@ -859,6 +859,17 @@ export function AssessmentBuilder({
     subjectReturnHref
   )
 
+  const newQuestionBreadcrumb = {
+    label: "New question",
+    ancestors: [
+      {
+        label: assessment.title,
+        href: workspaceRoutes.mockTests.edit(workspaceSlug, assessment.id),
+        id: workspaceRoutes.mockTests.detail(workspaceSlug, assessment.id),
+      },
+    ],
+  }
+
   function focusIssue(issue: BuilderIssue) {
     setShowErrors(true)
     if (!issue.settings) setViewMode("build")
@@ -1578,7 +1589,9 @@ export function AssessmentBuilder({
                   <Button
                     variant="outline"
                     className="h-11"
-                    onClick={() => navigation.request(newQuestionHref)}
+                    onClick={() =>
+                      navigation.request(newQuestionHref, newQuestionBreadcrumb)
+                    }
                   >
                     New question
                   </Button>
@@ -1708,7 +1721,7 @@ export function AssessmentBuilder({
         assessmentId={assessment.id}
         onCreate={() => {
           setShowBank(false)
-          navigation.request(newQuestionHref)
+          navigation.request(newQuestionHref, newQuestionBreadcrumb)
         }}
         sections={sections}
         target={bankTargetSection}

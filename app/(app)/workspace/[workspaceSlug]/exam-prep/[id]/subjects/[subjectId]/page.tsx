@@ -168,6 +168,7 @@ export default async function SubjectPage({
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pt-16 pb-8 sm:pb-10 md:px-6 md:pt-24 xl:px-10">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.examPrep.subject(workspaceSlug, examId, subjectId)}
         segments={[
           {
             label: "Workspace",

@@ -1,5 +1,6 @@
 "use client"
 
+import { BreadcrumbUnavailable } from "@/components/navigation/breadcrumb-context"
 import { CircleAlertIcon, RotateCcwIcon } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -15,6 +16,7 @@ export default function GoalsPathsError({
 }: GoalsPathsErrorProps) {
   return (
     <main className="mx-auto w-full max-w-5xl px-4 pt-24 pb-8 sm:pb-10">
+      <BreadcrumbUnavailable />
       <Alert variant="destructive" className="max-w-2xl">
         <CircleAlertIcon aria-hidden="true" />
         <AlertTitle>Goals and Paths could not be loaded</AlertTitle>

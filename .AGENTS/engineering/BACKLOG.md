@@ -6,6 +6,11 @@
 - P3 verified retained route keys, back/forward, truncation, and mobile reduced-motion navigation. Additional rapid-input and error-state coverage remains.
 - Delivery checks passed for type checking, runtime lint, unit tests, fixture browser checks and the production build. Keep hosted acceptance open until the configured database is reachable.
 
+## Product UI and navigation
+
+- The shared breadcrumb controller and its Chromium regression are the baseline for the product-wide UI/UX pass. New dynamic routes should register their own canonical pathname. Links with resolved destination data should provide it through the shared navigation primitives.
+- Validate new product surfaces with authenticated history and loading transitions, including a trace of common ancestor identity. Keep chapter and topic focus within the existing subject route.
+
 ## Assessment reliability release
 
 | Priority | Acceptance | Status |

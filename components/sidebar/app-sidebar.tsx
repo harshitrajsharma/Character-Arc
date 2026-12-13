@@ -84,6 +84,7 @@ function SidebarDestinations({
           return {
             title: exam.title,
             url,
+            breadcrumbLabel: exam.title,
             icon: <BookOpenIcon aria-hidden="true" />,
             current: currentLocation(pathname, url),
           }

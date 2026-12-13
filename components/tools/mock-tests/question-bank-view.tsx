@@ -2,6 +2,7 @@
 
 import { useId, useState, useTransition } from "react"
 import Link from "next/link"
+import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
 import { useRouter, usePathname, useSearchParams } from "next/navigation"
 import type { QuestionBankPageData } from "@/lib/tools/mock-tests/question-bank-page"
 import {
@@ -526,7 +527,8 @@ export function QuestionBankView({
                             </div>
                           </dl>
                           {canWrite ? (
-                            <Link
+                            <BreadcrumbLink
+                              breadcrumb={{ label: "Edit Question" }}
                               className={buttonVariants({
                                 variant: "outline",
                                 className: "h-11",
@@ -542,7 +544,7 @@ export function QuestionBankView({
                                 aria-hidden="true"
                               />
                               Edit
-                            </Link>
+                            </BreadcrumbLink>
                           ) : null}
                         </div>
                       }

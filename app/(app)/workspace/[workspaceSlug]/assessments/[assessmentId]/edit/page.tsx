@@ -27,6 +27,7 @@ export default async function EditMockTestPage({
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pt-20 pb-44 font-sans text-foreground sm:pb-28 md:px-6 xl:px-10">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.mockTests.edit(workspaceSlug, assessmentId)}
         segments={[
           {
             label: "Workspace",
@@ -36,7 +37,10 @@ export default async function EditMockTestPage({
             label: "Assessments",
             href: workspaceRoutes.mockTests.home(workspaceSlug),
           },
-          { label: assessment.title || "Assessment builder" },
+          {
+            label: assessment.title || "Assessment builder",
+            id: workspaceRoutes.mockTests.detail(workspaceSlug, assessmentId),
+          },
         ]}
         backHref={
           study?.returnHref ??

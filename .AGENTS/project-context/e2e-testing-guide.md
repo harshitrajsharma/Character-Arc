@@ -197,3 +197,18 @@ The automated suite in `scripts/e2e-browser-test.ts` executes and validates the 
 - The anonymous public-paper phase must assert the actual fixture heading and fail on a login redirect; merely taking a screenshot is not sufficient evidence.
 - After moving routes, run `next typegen` before `tsc --noEmit` if generated `.next/types/validator.ts` still references an old path.
 - The overview phase also expands Score trend for the suite's single evaluated attempt, verifies that its selected percentage/review destination match the recorded latest result, and asserts that one result does not render a comparison plot. Do not assume the automated answers earn 100%; bank question formats can differ. The separate score-trend browser matrix covers multi-result selection, mobile/light/dark layouts, negative/zero scores, contrast and scoped rendering failure; see [score-trend-ux-plan.md](./score-trend-ux-plan.md).
+## Global breadcrumb navigation
+
+Run the frame-based regression against a production build and an authorized test
+workspace. Supply a published assessment with an evaluated attempt, an exam and
+a linked subject. An optional fifth value exercises a second workspace the test
+user can access. The test opens existing resources and writes its trace to the
+ignored `scratch/breadcrumb-regression` folder by default.
+
+```bash
+node --import tsx scripts/e2e-breadcrumb-navigation.mjs PAPER_ID ATTEMPT_ID EXAM_ID SUBJECT_ID SECOND_WORKSPACE_SLUG
+```
+
+The assertions cover slow response handoffs, rendered hierarchy, ancestor
+identity, overlapping labels, width regressions, browser history, reduced
+motion and recovery from a missing resource.

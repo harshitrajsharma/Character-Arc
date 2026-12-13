@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { CircleAlertIcon } from "lucide-react"
 
+import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { MockTestsDashboard } from "@/components/tools/mock-tests/mock-tests-dashboard"
@@ -51,6 +52,7 @@ export default async function MockTestsPage({
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 px-4 pt-20 pb-28 sm:pb-16 md:px-6 xl:px-10">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.mockTests.home(workspaceSlug)}
         segments={[
           {
             label: "Workspace",

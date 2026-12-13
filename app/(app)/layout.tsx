@@ -40,7 +40,10 @@ export default async function AppLayout({
 
   return (
     <SettingsProvider initialUser={userInfo} initialWorkspaces={memberships}>
-      <BreadcrumbProvider>
+      <BreadcrumbProvider
+        key={claims.sub}
+        workspaceSlugs={memberships.map(({ slug }) => slug)}
+      >
         <SidebarProvider
           defaultOpen={cookieStore.get("sidebar_state")?.value === "true"}
         >

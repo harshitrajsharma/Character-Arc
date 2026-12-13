@@ -1,5 +1,6 @@
 "use client"
 
+import { BreadcrumbUnavailable } from "@/components/navigation/breadcrumb-context"
 import { useEffect } from "react"
 import Link from "next/link"
 import { CircleAlertIcon, RotateCcwIcon } from "lucide-react"
@@ -21,6 +22,7 @@ export default function AppSegmentError({
 
   return (
     <main className="mx-auto w-full max-w-lg px-4 py-16 sm:px-6">
+      <BreadcrumbUnavailable />
       <div className="rounded-3xl border border-border bg-card p-8 text-center shadow-xs">
         <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
           <CircleAlertIcon className="size-6" aria-hidden="true" />

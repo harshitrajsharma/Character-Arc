@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation"
 
+import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context"
 import { ToolCatalogDetail } from "@/components/tools/tool-catalog-detail"
 import { isNativeLearningModule } from "@/lib/workspaces/native-modules"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
@@ -30,10 +31,20 @@ export default async function ToolDetailPage({ params }: ToolDetailPageProps) {
   }
 
   return (
-    <ToolCatalogDetail
-      item={item}
-      workspace={catalog.workspace}
-      issue={catalog.issue}
-    />
+    <>
+      <SetNavbarBreadcrumbs
+        pathname={catalogRoute}
+        segments={[
+          { label: "Learning features", href: workspaceRoutes.tools.home },
+          { label: item.name },
+        ]}
+        backHref={workspaceRoutes.tools.home}
+      />
+      <ToolCatalogDetail
+        item={item}
+        workspace={catalog.workspace}
+        issue={catalog.issue}
+      />
+    </>
   )
 }

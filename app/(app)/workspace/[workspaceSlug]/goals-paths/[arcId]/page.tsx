@@ -49,6 +49,7 @@ export default async function ArcDetailPage({ params }: ArcDetailPageProps) {
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pt-20 pb-12 sm:pt-24 md:px-6 xl:px-10">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.goalsPaths.arc(workspaceSlug, arcId)}
         segments={[
           { label: "Workspace", href: `/workspace/${encodeURIComponent(workspaceSlug)}` },
           { label: "Goals & Paths", href: workspaceRoutes.goalsPaths.home(workspaceSlug) },

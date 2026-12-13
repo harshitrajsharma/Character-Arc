@@ -58,6 +58,7 @@ export default async function ExamDetailPage({
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pt-20 pb-8 sm:pt-24 sm:pb-10 md:px-6 xl:px-10">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.examPrep.exam(workspaceSlug, id)}
         segments={[
           {
             label: "Workspace",

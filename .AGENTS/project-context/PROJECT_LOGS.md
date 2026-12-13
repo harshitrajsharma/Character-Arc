@@ -17,6 +17,13 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-13 — Global breadcrumb navigation lifecycle
+
+- Moved breadcrumb presentation into the persistent app shell. Added same-workspace intent, related-route metadata reuse, exact-path reconciliation and neutral states for unresolved or unavailable destinations.
+- Kept the floating pill, glass, separators and active capsule. Stable route and resource identities preserve common ancestor DOM nodes. New labels enter without an overlapping outgoing label, and pill geometry follows the resolved hierarchy changes.
+- Chromium frame checks covered assessment analysis, authoring, Exam Prep, subjects, Question Bank, delayed requests, rapid navigation, browser history, missing resources, workspace switching and reduced motion against an isolated production build.
+- See [workspace navigation](workspace-home-navigation.md#navigation-and-top-bar-motion) and the [browser regression](e2e-testing-guide.md#global-breadcrumb-navigation).
+
 ### 2026-12-13 — Assessment publication and result release
 
 - Added an immutable result-release time and personal solution visibility to published versions. Revisions preserve their policy unless the author changes it explicitly.

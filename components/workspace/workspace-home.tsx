@@ -1,4 +1,6 @@
 import Link from "next/link"
+import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
+import { examSubjectHint } from "@/components/navigation/breadcrumb-model"
 import {
   ArrowDownRightIcon,
   ArrowRightIcon,
@@ -402,7 +404,8 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
               <ul className="grid gap-3 sm:grid-cols-2">
                 {exams.map((exam) => (
                   <li key={exam.id} className={cn(panel, "p-3 sm:p-4")}>
-                    <Link
+                    <BreadcrumbLink
+                        breadcrumb={{ label: exam.title }}
                       href={workspaceRoutes.examPrep.exam(slug, exam.id)}
                       className={cn(rowLink, "font-semibold")}
                     >
@@ -414,7 +417,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                         aria-hidden="true"
                       />
                       <NavigationLinkFeedback />
-                    </Link>
+                    </BreadcrumbLink>
                     {exam.subjects.length ? (
                       <ul className="mt-2 border-t border-border pt-1">
                         {exam.subjects.map((subject) => (
@@ -422,7 +425,8 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                             key={subject.id}
                             className="flex items-center gap-1"
                           >
-                            <Link
+                            <BreadcrumbLink
+                        breadcrumb={examSubjectHint(slug, exam.id, exam.title, subject.title)}
                               href={workspaceRoutes.examPrep.subject(
                                 slug,
                                 exam.id,
@@ -435,8 +439,9 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                             >
                               {subject.title}
                               <NavigationLinkFeedback />
-                            </Link>
-                            <Link
+                            </BreadcrumbLink>
+                            <BreadcrumbLink
+                              breadcrumb={examSubjectHint(slug, exam.id, exam.title, subject.title)}
                               href={subjectTestsHref(slug, {
                                 examId: exam.id,
                                 subjectId: subject.id,
@@ -449,7 +454,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                               )}
                             >
                               Tests
-                            </Link>
+                            </BreadcrumbLink>
                           </li>
                         ))}
                       </ul>
@@ -489,7 +494,8 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                 <ul className="divide-y divide-border">
                   {papers.map((paper) => (
                     <li key={paper.id}>
-                      <Link
+                      <BreadcrumbLink
+                        breadcrumb={{ label: paper.title, id: workspaceRoutes.mockTests.detail(slug, paper.id) }}
                         href={
                           paper.status === "DRAFT" && canEdit
                             ? workspaceRoutes.mockTests.edit(slug, paper.id)
@@ -521,7 +527,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                           />
                         )}
                         <NavigationLinkFeedback />
-                      </Link>
+                      </BreadcrumbLink>
                     </li>
                   ))}
                 </ul>

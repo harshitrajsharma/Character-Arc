@@ -1,6 +1,6 @@
 "use client"
 
-import Link from "next/link"
+import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
 import { Book, Target } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -48,7 +48,8 @@ export function SubjectCard({
 
   return (
     <div className="group relative h-full transform-gpu transition-all duration-300 hover:z-10">
-      <Link
+      <BreadcrumbLink
+        breadcrumb={{ label: subject.name }}
         href={workspaceRoutes.examPrep.subject(
           workspaceSlug,
           examId,
@@ -209,7 +210,7 @@ export function SubjectCard({
           </div>
         </Card>
         <NavigationLinkFeedback />
-      </Link>
+      </BreadcrumbLink>
     </div>
   )
 }

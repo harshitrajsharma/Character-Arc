@@ -49,6 +49,7 @@ export default async function NewMockTestPage({
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-20 pb-28 font-sans text-foreground antialiased sm:pb-16 md:px-6 xl:px-10">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.mockTests.new(workspaceSlug)}
         segments={[
           {
             label: "Workspace",

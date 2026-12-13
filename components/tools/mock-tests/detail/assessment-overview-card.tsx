@@ -1,6 +1,7 @@
 "use client"
 
-import Link from "next/link"
+import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
+import { assessmentAnalysisHint } from "@/components/navigation/breadcrumb-model"
 import {
   ArchiveIcon,
   CheckCircle2Icon,
@@ -211,7 +212,8 @@ export function AssessmentOverviewCard({
                 variant={assessment.status === "draft" ? "default" : "outline"}
                 className="h-11"
                 render={
-                  <Link
+                  <BreadcrumbLink
+                    breadcrumb={{ label: assessment.title, id: workspaceRoutes.mockTests.detail(workspaceSlug, assessment.id) }}
                     href={withSubjectReturn(
                       workspaceRoutes.mockTests.edit(
                         workspaceSlug,
@@ -297,6 +299,7 @@ export function AssessmentOverviewCard({
               subjectReturnHref
             )}
             action="review"
+            breadcrumb={assessmentAnalysisHint(workspaceSlug, assessment.id, assessment.title)}
             label="Review result"
             accessibleLabel="Review latest result"
           />

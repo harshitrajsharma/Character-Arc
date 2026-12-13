@@ -95,10 +95,34 @@ deleted.
 Exam Detail has a prefetchable loading state. Its authorized heading renders
 ahead of recommendations and subjects. The server calculates recommendations
 and progress, and the browser receives subject-card summaries. Primary
-workspace links use Next.js partial route prefetching. Breadcrumb labels keep
-their original size through route changes. The day progress highlight sweeps
+workspace links use Next.js partial route prefetching. The day progress highlight sweeps
 across the track, and the caption fades and slides on hover or keyboard focus.
 Reduced-motion preferences disable the animated sweep and caption movement.
+
+The app-shell breadcrumb controller owns the presented trail. Authorized server
+pages register their canonical pathname and breadcrumb segments. A page
+unmount leaves the previous committed hierarchy available for related routes.
+Breadcrumb links can provide authorized label hints, including paper identity
+on attempt routes. App Router remains responsible for navigation and resource
+access. The page registration always replaces the hint when the real
+destination is available, including after a rename or for a historical result
+with a pinned paper title.
+
+The controller keeps the last 16 registered routes in memory within the active
+workspace of the signed-in user. It clears that history on a workspace change.
+Unknown destinations display a loading status with established ancestors.
+Not-found and error boundaries replace speculative metadata with an unavailable
+status. Link completion, browser history and actual pathname changes cancel
+stale intent. A short expiry also clears an intent that never settles. Chapters
+and topics use focus and stage within a subject route. Query-only navigation
+keeps the subject hierarchy intact.
+
+Segment keys use their canonical route or an explicit resource identity shared
+by paper and builder. The pill and active capsule keep their existing design.
+The list releases removed segments immediately, fades in new labels and animates
+one pill size change without stacking two sets of labels. Reduced motion
+disables the size and opacity animation. See [the review guide](e2e-testing-guide.md)
+for frame-based browser checks.
 
 ## Earlier verification
 

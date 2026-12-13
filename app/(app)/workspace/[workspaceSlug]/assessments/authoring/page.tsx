@@ -70,6 +70,7 @@ export default async function AuthoringSuitePage({
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pt-20 pb-8 sm:pb-10 md:px-6 xl:px-10 space-y-6">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.mockTests.authoring(workspaceSlug)}
         segments={[
           { label: "Workspace", href: `/workspace/${encodeURIComponent(workspaceSlug)}` },
           { label: "Assessments", href: workspaceRoutes.mockTests.home(workspaceSlug) },
