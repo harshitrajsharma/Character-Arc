@@ -15,3 +15,13 @@
 - Bound hot assessment requests to 12 concurrent operations per application process after fixture saturation exposed admission timeouts. Use the dedicated revision column for candidate inventory. Keep the worker and browser on the same PostgreSQL assertions without weakening permission checks.
 - Keep the complete candidate-safe paper in memory so question navigation does not depend on a new network request. Load the room outside the workspace shell and omit solution fields.
 - Return committed topic progress to the browser after a checklist write. Reconcile per-topic edits and retain chapter identities. Structural syllabus changes still refresh their routes.
+
+## Production and native modules
+
+- Treat Exam Prep and Assessments as native. Transactionally create absent native installations only for a verified personal workspace owner. Explicitly disabled or removed records require owner restoration. Preserve configuration, grants, provenance and MCP names.
+- Store community practice attempts and responses in the candidate's personal workspace. Resolve the paper in its authoring workspace. No implicit syllabus ID mapping, workspace membership, shared answer key, leaderboard publication or cross-workspace evidence writes are granted by participation.
+- Run the existing PostgreSQL worker through a protected, bounded Vercel Node route. PostgreSQL retains all job state and fencing. Supabase Cron can schedule recovery and deadline work on a qualified project. Retain the supervised Bun worker for environments where that is the approved deployment mode.
+- Keep 20 connections for the existing local benchmark profiles. Start Vercel instances with four connections and admit at most three assessment requests per process by default. Measure aggregate pool multiplication on the actual deployment before increasing limits.
+- Snapshot grading-relevant inputs and evidence targets at explicit publication, with a stable attempt-to-version link. Preserve legacy attempts without inventing historical versions. Keep solutions and internal option identities in the server-side view.
+- Keep a fixed UTC release and solution visibility on each immutable publication. Omitted publish settings inherit the latest policy. Grade before release when a worker is available, and publish totals and enable evidence in a separate fenced transaction when PostgreSQL time reaches the release timestamp.
+- Delegate OAuth registration, PKCE, code exchange and refresh to Supabase Auth. A signed token hook assigns a canonical MCP audience and active grant version. Keep the approval scope and revocation state in PostgreSQL. Preserve the existing developer-key flow and audit the credential that executed a tool run.

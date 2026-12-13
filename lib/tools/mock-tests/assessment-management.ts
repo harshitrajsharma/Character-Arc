@@ -85,7 +85,6 @@ export async function manageAssessment(
     input.operation === "delete" &&
     (await tx.attempt.count({
       where: {
-        workspaceId: input.workspaceId,
         assessmentId: input.assessmentId,
         status: "IN_PROGRESS",
       },

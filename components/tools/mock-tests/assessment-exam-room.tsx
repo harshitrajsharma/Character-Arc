@@ -135,10 +135,9 @@ export function AssessmentExamRoom({
                 className={cn(buttonVariants(), "min-h-11")}
                 href={
                   returnTo ??
-                  workspaceRoutes.mockTests.detail(
-                    workspaceSlug,
-                    attempt.assessmentId
-                  )
+                  (attempt.isShared
+                    ? workspaceRoutes.mockTests.share(attempt.assessmentId)
+                    : workspaceRoutes.mockTests.detail(workspaceSlug, attempt.assessmentId))
                 }
               >
                 {returnTo ? "Return to subject tests" : "Back to assessment"}

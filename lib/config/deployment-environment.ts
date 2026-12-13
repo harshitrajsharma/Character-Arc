@@ -1,3 +1,5 @@
+import { readRuntimeBudget } from "./runtime-budget"
+
 type Environment = Record<string, string | undefined>
 
 /** Reports variable names only; validation must never echo credentials. */
@@ -7,6 +9,20 @@ export function validateDeploymentEnvironment(
 ) {
   const errors: string[] = []
   const warnings: string[] = []
+  try {
+    readRuntimeBudget(environment)
+  } catch (error) {
+    if (error instanceof Error) errors.push(error.message)
+  }
+  if (
+    environment.ASSESSMENT_WORKER_SECRET &&
+    environment.ASSESSMENT_WORKER_SECRET.length < 32
+  )
+    errors.push("ASSESSMENT_WORKER_SECRET must contain at least 32 characters.")
+  if (production && !environment.ASSESSMENT_WORKER_SECRET)
+    warnings.push(
+      "The HTTP assessment worker is disabled without ASSESSMENT_WORKER_SECRET. Configure the scheduler or run a supervised worker."
+    )
   const url = (key: string, protocols: string[], required = true) => {
     const raw = environment[key]?.trim()
     if (!raw) {
@@ -109,6 +125,8 @@ export function validateDeploymentEnvironment(
       "Question-image uploads are unavailable until a server-only storage key and private bucket are configured."
     )
   }
+  if (environment.MCP_OAUTH_ENABLED === "1" && (!environment.MCP_OAUTH_HOOK_SECRET || !site || !supabase || site.protocol !== "https:" || supabase.protocol !== "https:"))
+    errors.push("MCP OAuth requires a signed token-hook secret and canonical HTTPS application and Supabase origins.")
   if (production && database && !environment.DIRECT_URL)
     warnings.push(
       "Set DIRECT_URL to the migration connection before running Prisma migrations."

@@ -11,7 +11,7 @@ export async function GET(
   const receipt = await getCandidateSubmissionReceipt(attemptId, viewer.sub)
   if (!receipt) return new Response(null, { status: 404 })
   return Response.json(
-    { processing: receipt.processing },
+    { processing: receipt.processing, releaseAt: receipt.releaseAt },
     { headers: { "Cache-Control": "private, no-store" } }
   )
 }

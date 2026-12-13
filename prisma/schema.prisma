@@ -158,6 +158,7 @@ enum AssessmentJobStatus {
 
 enum AssessmentJobPhase {
   GRADE
+  RELEASE
   EVIDENCE
 
   @@map("assessment_job_phase")
@@ -232,6 +233,7 @@ model Profile {
   skills            UserSkill[]
   toolInstallations ToolInstallation[] @relation("ToolInstaller")
   toolRuns          ToolRun[]          @relation("ToolRunActor")
+  mcpConnections    McpConnection[]
   createdMcpTokens  McpToken[]         @relation("McpTokenCreator")
   scheduledTests    ScheduledTest[]
   testRecords       TestRecord[]
@@ -284,6 +286,7 @@ model Workspace {
   scheduledTestTargets ScheduledTestChapter[]
   testRecordTargets    TestRecordChapter[]
   testRecords          TestRecord[]
+  mcpConnections       McpConnection[]
   mcpTokens            McpToken[]
 
   @@index([createdById])
@@ -631,6 +634,7 @@ model Assessment {
   examBlock Block?               @relation("AssessmentExam", fields: [examBlockId], references: [id], onDelete: SetNull)
   questions AssessmentQuestion[]
   attempts  Attempt[]
+  versions  AssessmentVersion[]
 
   @@index([workspaceId, status, publishedAt])
   @@index([status, publishedAt])
@@ -652,14 +656,15 @@ model Question {
   updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   publishedAt  DateTime?     @map("published_at") @db.Timestamptz(3)
 
-  workspace   Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  authoredBy  Profile?             @relation("QuestionAuthor", fields: [authoredById], references: [id], onDelete: SetNull)
-  sourceFile  FileObject?          @relation("QuestionSourceFile", fields: [sourceFileId], references: [id], onDelete: SetNull)
-  options     QuestionOption[]
-  solution    QuestionSolution?
-  targets     QuestionTarget[]
-  assessments AssessmentQuestion[]
-  responses   AttemptResponse[]
+  workspace         Workspace                   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  authoredBy        Profile?                    @relation("QuestionAuthor", fields: [authoredById], references: [id], onDelete: SetNull)
+  sourceFile        FileObject?                 @relation("QuestionSourceFile", fields: [sourceFileId], references: [id], onDelete: SetNull)
+  options           QuestionOption[]
+  solution          QuestionSolution?
+  targets           QuestionTarget[]
+  assessments       AssessmentQuestion[]
+  publishedVersions AssessmentVersionQuestion[]
+  responses         AttemptResponse[]
 
   @@index([workspaceId, status, kind, createdAt])
   @@index([authoredById])
@@ -759,27 +764,73 @@ model AssessmentQuestion {
   @@map("assessment_questions")
 }
 
+/// Immutable publication of an assessment's candidate material and grading inputs.
+model AssessmentVersion {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  assessmentId    String    @map("assessment_id") @db.Uuid
+  revision        BigInt
+  title           String
+  durationMinutes Int?      @map("duration_minutes")
+  instructions    String?
+  blueprint       Json
+  benchmarks      Json
+  gradingRules    Json      @map("grading_rules")
+  resultReleaseAt DateTime? @map("result_release_at") @db.Timestamptz(3)
+  revealSolutions Boolean   @default(true) @map("reveal_solutions")
+  publishedAt     DateTime  @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  assessment Assessment                  @relation(fields: [assessmentId], references: [blockId], onDelete: Cascade)
+  questions  AssessmentVersionQuestion[]
+  attempts   Attempt[]
+
+  @@unique([assessmentId, revision])
+  @@map("assessment_versions")
+}
+
+model AssessmentVersionQuestion {
+  versionId     String       @map("version_id") @db.Uuid
+  questionId    String       @map("question_id") @db.Uuid
+  position      Int
+  section       String?
+  marks         Decimal      @db.Decimal(8, 2)
+  negativeMarks Decimal      @map("negative_marks") @db.Decimal(8, 2)
+  kind          QuestionKind
+  isRequired    Boolean      @default(true) @map("is_required")
+  content       Json
+
+  version  AssessmentVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  question Question          @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@id([versionId, questionId])
+  @@unique([versionId, position])
+  @@index([questionId])
+  @@map("assessment_version_questions")
+}
+
 model Attempt {
-  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  workspaceId      String        @map("workspace_id") @db.Uuid
-  assessmentId     String        @map("assessment_id") @db.Uuid
-  userId           String        @map("user_id") @db.Uuid
-  status           AttemptStatus @default(IN_PROGRESS)
-  score            Decimal?      @db.Decimal(10, 2)
-  maxScore         Decimal?      @map("max_score") @db.Decimal(10, 2)
-  correctCount     Int?          @map("correct_count")
-  incorrectCount   Int?          @map("incorrect_count")
-  unansweredCount  Int?          @map("unanswered_count")
-  timeSpentSeconds Int?          @map("time_spent_seconds")
-  metadata         Json          @default("{}")
-  answerRevision   Int           @default(0) @map("answer_revision")
-  startedAt        DateTime      @default(now()) @map("started_at") @db.Timestamptz(3)
-  deadlineAt       DateTime?     @map("deadline_at") @db.Timestamptz(3)
-  submittedAt      DateTime?     @map("submitted_at") @db.Timestamptz(3)
-  evaluatedAt      DateTime?     @map("evaluated_at") @db.Timestamptz(3)
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId       String        @map("workspace_id") @db.Uuid
+  assessmentId      String        @map("assessment_id") @db.Uuid
+  versionId         String?       @map("version_id") @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  status            AttemptStatus @default(IN_PROGRESS)
+  score             Decimal?      @db.Decimal(10, 2)
+  maxScore          Decimal?      @map("max_score") @db.Decimal(10, 2)
+  correctCount      Int?          @map("correct_count")
+  incorrectCount    Int?          @map("incorrect_count")
+  unansweredCount   Int?          @map("unanswered_count")
+  timeSpentSeconds  Int?          @map("time_spent_seconds")
+  metadata          Json          @default("{}")
+  answerRevision    Int           @default(0) @map("answer_revision")
+  showOnLeaderboard Boolean       @default(true) @map("show_on_leaderboard")
+  startedAt         DateTime      @default(now()) @map("started_at") @db.Timestamptz(3)
+  deadlineAt        DateTime?     @map("deadline_at") @db.Timestamptz(3)
+  submittedAt       DateTime?     @map("submitted_at") @db.Timestamptz(3)
+  evaluatedAt       DateTime?     @map("evaluated_at") @db.Timestamptz(3)
 
   workspace        Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   assessment       Assessment            @relation(fields: [assessmentId], references: [blockId], onDelete: Restrict)
+  version          AssessmentVersion?    @relation(fields: [versionId], references: [id], onDelete: Restrict)
   user             Profile               @relation(fields: [userId], references: [id], onDelete: Cascade)
   responses        AttemptResponse[]
   progressEvidence ProgressEvidence[]
@@ -789,6 +840,7 @@ model Attempt {
   @@index([assessmentId, submittedAt])
   @@index([assessmentId, status])
   @@index([status, deadlineAt, id])
+  @@index([versionId])
   @@map("attempts")
 }
 
@@ -1014,6 +1066,8 @@ model ToolRun {
   actionKey        String        @map("action_key")
   handlerVersion   String        @map("handler_version")
   invocationSource String        @default("web") @map("invocation_source")
+  credentialId     String?       @map("credential_id") @db.Uuid
+  credentialSource String?       @map("credential_source")
   status           ToolRunStatus @default(QUEUED)
   idempotencyKey   String        @map("idempotency_key")
   inputHash        String        @map("input_hash")
@@ -1185,4 +1239,28 @@ model McpToken {
   @@index([workspaceId, revokedAt])
   @@index([createdById])
   @@map("mcp_tokens")
+}
+
+/// An application grant for a registered Supabase OAuth client. No tokens are stored.
+model McpConnection {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  workspaceId       String    @map("workspace_id") @db.Uuid
+  clientId          String    @map("client_id") @db.Uuid
+  clientName        String    @map("client_name")
+  redirectOrigin    String    @map("redirect_origin")
+  grantVersion      String    @map("grant_version") @db.Uuid
+  canWrite          Boolean   @default(false) @map("can_write")
+  approvedAt        DateTime? @map("approved_at") @db.Timestamptz(3)
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(3)
+  providerRevokedAt DateTime? @map("provider_revoked_at") @db.Timestamptz(3)
+  lastUsedAt        DateTime? @map("last_used_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user      Profile   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientId])
+  @@index([workspaceId, userId])
+  @@map("mcp_connections")
 }

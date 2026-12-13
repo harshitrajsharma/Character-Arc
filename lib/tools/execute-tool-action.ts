@@ -10,12 +10,12 @@ import {
   validateActionInput,
 } from "@/lib/tools/action-contract"
 import {
-  parseToolManifest,
   type ToolActionResult,
   type ToolExecutionPrincipal,
 } from "@/lib/tools/contracts"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { evaluateToolPermissions } from "@/lib/tools/permissions"
+import { matchesTrustedManifest } from "@/lib/tools/manifest-identity"
 import { getFirstPartyToolManifest } from "@/lib/tools/registry"
 import { createAgentReadExecutor } from "@/lib/tools/agent-read-handlers"
 import {
@@ -128,21 +128,6 @@ type HandlerBinding = Readonly<{
     handlerVersion: string
   ) => Promise<ToolActionResult>
 }>
-
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `[${value.map(canonicalJson).join(",")}]`
-  }
-
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, child]) => `${JSON.stringify(key)}:${canonicalJson(child)}`)
-      .join(",")}}`
-  }
-
-  return JSON.stringify(value)
-}
 
 const handlers = new Map<string, HandlerBinding>([
   [
@@ -412,129 +397,129 @@ const handlers = new Map<string, HandlerBinding>([
     },
   ],
   [
-    "core.mock-tests@1.3.0:question.create",
+    "core.mock-tests@1.4.0:question.create",
     {
       handlerVersion: "mock-tests.question.create.v1",
       execute: executeMockTestsQuestionCreate.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:question.update",
+    "core.mock-tests@1.4.0:question.update",
     {
       handlerVersion: "mock-tests.question.update.v1",
       execute: executeMockTestsQuestionUpdate.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:question.delete",
+    "core.mock-tests@1.4.0:question.delete",
     {
       handlerVersion: "mock-tests.question.delete.v1",
       execute: executeMockTestsQuestionDelete.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:assessment.get-questions",
+    "core.mock-tests@1.4.0:assessment.get-questions",
     {
       handlerVersion: "mock-tests.assessment.get-questions.v1",
       execute: executeMockTestsAssessmentGetQuestions.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:assessment.create",
+    "core.mock-tests@1.4.0:assessment.create",
     {
       handlerVersion: "mock-tests.assessment.create.v1",
       execute: executeMockTestsAssessmentCreate.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:assessment.update",
+    "core.mock-tests@1.4.0:assessment.update",
     {
       handlerVersion: "mock-tests.assessment.update.v1",
       execute: executeMockTestsAssessmentUpdate.execute,
     },
   ],
-  ["core.mock-tests@1.3.0:assessment.rename", executeMockTestsAssessmentRename],
-  ["core.mock-tests@1.3.0:assessment.delete", executeMockTestsAssessmentDelete],
+  ["core.mock-tests@1.4.0:assessment.rename", executeMockTestsAssessmentRename],
+  ["core.mock-tests@1.4.0:assessment.delete", executeMockTestsAssessmentDelete],
   [
-    "core.mock-tests@1.3.0:assessment.create-question",
+    "core.mock-tests@1.4.0:assessment.create-question",
     executeMockTestsAssessmentCreateQuestion,
   ],
   [
-    "core.mock-tests@1.3.0:assessment.add-questions",
+    "core.mock-tests@1.4.0:assessment.add-questions",
     {
       handlerVersion: "mock-tests.assessment.add-questions.v1",
       execute: executeMockTestsAssessmentAddQuestions.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:assessment.remove-question",
+    "core.mock-tests@1.4.0:assessment.remove-question",
     {
       handlerVersion: "mock-tests.assessment.remove-question.v1",
       execute: executeMockTestsAssessmentRemoveQuestion.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:assessment.reorder-questions",
+    "core.mock-tests@1.4.0:assessment.reorder-questions",
     {
       handlerVersion: "mock-tests.assessment.reorder-questions.v1",
       execute: executeMockTestsAssessmentReorderQuestions.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:assessment.publish",
+    "core.mock-tests@1.4.0:assessment.publish",
     {
       handlerVersion: "mock-tests.assessment.publish.v1",
       execute: executeMockTestsAssessmentPublish.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:assessment.clone",
+    "core.mock-tests@1.4.0:assessment.clone",
     {
       handlerVersion: "mock-tests.assessment.clone.v1",
       execute: executeMockTestsAssessmentClone.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:attempt.create",
+    "core.mock-tests@1.4.0:attempt.create",
     {
       handlerVersion: "mock-tests.attempt.create.v1",
       execute: executeMockTestsAttemptCreate.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:attempt.record-answer",
+    "core.mock-tests@1.4.0:attempt.record-answer",
     {
       handlerVersion: "mock-tests.attempt.record-answer.v1",
       execute: executeMockTestsAttemptRecordAnswer.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:attempt.record-answers",
+    "core.mock-tests@1.4.0:attempt.record-answers",
     executeMockTestsAttemptRecordAnswers,
   ],
   [
-    "core.mock-tests@1.3.0:attempt.submit",
+    "core.mock-tests@1.4.0:attempt.submit",
     {
       handlerVersion: "mock-tests.attempt.submit.v1",
       execute: executeMockTestsAttemptSubmit.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:attempt.abandon",
+    "core.mock-tests@1.4.0:attempt.abandon",
     {
       handlerVersion: "mock-tests.attempt.abandon.v1",
       execute: executeMockTestsAttemptAbandon.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:attempt.get-analysis",
+    "core.mock-tests@1.4.0:attempt.get-analysis",
     {
       handlerVersion: "mock-tests.attempt.get-analysis.v1",
       execute: executeMockTestsAttemptGetAnalysis.execute,
     },
   ],
   [
-    "core.mock-tests@1.3.0:assessment.get-weak-topics",
+    "core.mock-tests@1.4.0:assessment.get-weak-topics",
     {
       handlerVersion: "mock-tests.assessment.get-weak-topics.v1",
       execute: executeMockTestsAssessmentGetWeakTopics.execute,
@@ -560,7 +545,7 @@ for (const actionKey of [
   "question.list",
   "attempt.list",
 ] as const) {
-  handlers.set(`core.mock-tests@1.3.0:${actionKey}`, {
+  handlers.set(`core.mock-tests@1.4.0:${actionKey}`, {
     handlerVersion: `mock-tests.${actionKey}.v1`,
     execute: createAgentReadExecutor(actionKey),
   })
@@ -756,17 +741,7 @@ async function executeAuthorizedToolAction(
     )
   }
 
-  let deployedManifest
-  try {
-    deployedManifest = parseToolManifest(release.data.manifest)
-  } catch {
-    throw new ToolActionExecutionError(
-      "The installed release manifest is invalid.",
-      "RELEASE_MISMATCH"
-    )
-  }
-
-  if (canonicalJson(deployedManifest) !== canonicalJson(localManifest)) {
+  if (!matchesTrustedManifest(release.data.manifest, localManifest)) {
     throw new ToolActionExecutionError(
       "The installed release manifest has drifted from the trusted handler.",
       "RELEASE_MISMATCH"

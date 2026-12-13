@@ -10,7 +10,9 @@ import {
   evaluateToolPermissions,
   type ToolGrantLike,
 } from "@/lib/tools/permissions"
-import { parseToolManifest, type ToolManifest } from "@/lib/tools/contracts"
+import type { ToolManifest } from "@/lib/tools/contracts"
+import { isOAuthActionAllowed } from "./oauth/scopes"
+import { matchesTrustedManifest } from "@/lib/tools/manifest-identity"
 import type { AuthenticatedMcpPrincipal } from "./auth"
 import type { McpJsonRpcResponse, McpToolCallResult } from "./contracts"
 import {
@@ -74,18 +76,7 @@ function isReadOnly(action: ToolManifest["actions"][number]) {
     permission.startsWith("blocks.read")
   )
 }
-function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, child]) => `${JSON.stringify(key)}:${canonicalJson(child)}`)
-      .join(",")}}`
-  }
-  return JSON.stringify(value) ?? "null"
-}
 const catalog = listFirstPartyToolManifests().map((manifest) => {
-  const canonicalManifest = canonicalJson(manifest)
   const actions = manifestToMcpTools(manifest).map((tool, index) => ({
     action: manifest.actions[index],
     tool,
@@ -97,7 +88,7 @@ const catalog = listFirstPartyToolManifests().map((manifest) => {
   return {
     key: manifest.tool.key,
     version: manifest.release.version,
-    canonicalManifest,
+    manifest,
     actions,
   }
 })
@@ -116,22 +107,18 @@ function selectTrustedInstallation(
   const installation = installed.find(
     (item) => item.toolKey === release.key && item.version === release.version
   )
-  if (!installation) return null
-  try {
-    return canonicalJson(parseToolManifest(installation.manifest)) ===
-      release.canonicalManifest
-      ? installation
-      : null
-  } catch {
-    return null
-  }
+  return installation &&
+    matchesTrustedManifest(installation.manifest, release.manifest)
+    ? installation
+    : null
 }
 function actionAllowed(
   installation: Installation,
   action: ToolManifest["actions"][number],
-  role: AuthenticatedMcpPrincipal["role"]
+  principal: AuthenticatedMcpPrincipal
 ) {
-  if (role === "VIEWER" && !isReadOnly(action)) return false
+  if (principal.role === "VIEWER" && !isReadOnly(action)) return false
+  if (principal.credential?.source === "oauth" && !isOAuthActionAllowed(installation.toolKey, action, Boolean(principal.oauthCanWrite))) return false
   return evaluateToolPermissions(
     installation.grants,
     action.requiredPermissions,
@@ -162,7 +149,7 @@ export async function listMcpToolsForWorkspace(
         .filter(
           ({ action, trustedHandler }) =>
             trustedHandler &&
-            actionAllowed(installation, action, principal.role)
+            actionAllowed(installation, action, principal)
         )
         .map(({ tool }) => tool)
     })
@@ -199,7 +186,7 @@ export async function handleMcpToolCall(
   if (
     !installation ||
     !target.trustedHandler ||
-    !actionAllowed(installation, target.action, principal.role)
+    !actionAllowed(installation, target.action, principal)
   )
     return toolError(
       "FORBIDDEN",
@@ -249,6 +236,7 @@ export async function handleMcpToolCall(
         actorId: principal.userId,
         workspaceId: principal.workspaceId,
         invocationSource: "mcp",
+        ...(principal.credential ? { credential: principal.credential } : {}),
       }
     )
     return {

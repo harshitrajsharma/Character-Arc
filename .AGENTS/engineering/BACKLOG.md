@@ -18,3 +18,18 @@
 | P2 | Canonical MCP submission receipt and graded result retrieval | Verified over real authenticated HTTP with committed answer and receipt replay. |
 | P3 | Restore anonymous community sharing while retaining private paper and attempt boundaries | Passed full browser suite and direct route checks. |
 | P4 | Hosted application verification and scheduled load on deployment infrastructure | Local fixture results establish the tested workload only. Hosted PostgreSQL access and a supervised worker runtime remain external prerequisites. |
+
+## Production and native module continuation
+
+| Priority | Acceptance | State |
+| --- | --- | --- |
+| P0 | Authoring confidentiality, resource-scoped shared practice and revision enforcement in web and MCP | Passed isolated Chromium authoring-denial and real MCP cross-workspace grading, ownership and revision tests. |
+| P0 | Bounded hosted grading, automatic deadlines, queue health and recovery | Protected loopback HTTP worker verified. Activate and verify the Vercel/Supabase scheduler in authorized staging. |
+| P1 | Native provisioning and navigation | Native navigation and normal use passed Chromium. Provisioning tests cover absent installations, existing grants and concurrent initialization. |
+| P1 | Immutable publication and historical provenance | Passed authenticated publication, republishing and original-grade checks. Legacy attempts retain their current association. |
+| P1 | Fixed-time result release and solution policy | Passed local PostgreSQL, MCP and Chromium checks for held scores, deferred evidence, policy inheritance and solution redaction. Verify the scheduler in authorized staging. |
+| P1 | Scheduled assessment sessions | Pending availability windows, eligibility, attempt limits and a hard cohort deadline. Reuse the existing engine and result-release phase. |
+| P1 | Pool and admission tuning, production profile | Validated initial budgets and local 65-question waves. The 500-candidate receipt target remains open. Verify a production-like HTTPS load and actual hosted connection limits. |
+| P1 | Learner overview, Exam Prep, navigation and checklist performance | Preserve existing measured behaviour. Profile representative real routes before larger changes. |
+| P2 | MCP interoperability and explicit cross-workspace learning evidence mapping | Preserve shared services and current protocol. Validate actual external clients and authorize any future mapping explicitly. |
+| P1 | Universal MCP OAuth and developer-key coexistence | Supabase OAuth metadata disabled or unavailable in the configured hosted project. Implemented gated provider integration and workspace consent. Signature, scope and metadata tests pass. Verify live provider flow and actual external clients after staging HTTPS configuration. |

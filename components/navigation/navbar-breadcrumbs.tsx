@@ -243,7 +243,7 @@ export function resolvePathnameBreadcrumbs(
     if (isToolPaused(slug.startsWith("core.") ? slug : `core.${slug}`)) return null
     return {
       segments: [
-        { label: "Tools", href: "/tools" },
+        { label: "Learning features", href: "/tools" },
         { label: formatToolSlug(slug) },
       ],
       backHref: "/tools",

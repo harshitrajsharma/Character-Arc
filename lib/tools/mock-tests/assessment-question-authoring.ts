@@ -42,7 +42,7 @@ export async function reserveQuestionDestination(
           workspaceId: true,
           status: true,
           blueprint: true,
-          _count: { select: { questions: true, attempts: true } },
+          _count: { select: { questions: true, attempts: { where: { versionId: null } } } },
           questions: {
             orderBy: { position: "desc" },
             take: 1,

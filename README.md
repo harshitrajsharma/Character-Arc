@@ -60,8 +60,8 @@ without authorization.
 
 ## Deployment
 
-Deploy as a Node.js application supporting Next.js Server Actions, not a static
-export. Set the public Supabase URL/publishable key and exact public HTTPS
+Deploy on Vercel with the Next.js Node runtime. Set the public Supabase
+URL, publishable key and exact public HTTPS
 `NEXT_PUBLIC_SITE_URL` **before building**. Keep database and storage secrets
 server-only. Configure matching Site URL and confirmation/redirect URLs in
 Supabase Auth. Optional question images need the documented
@@ -69,8 +69,10 @@ Supabase Auth. Optional question images need the documented
 
 For an existing database, back it up and review its migration history before
 running `npx prisma migrate deploy`. Never reset, blindly baseline, or use
-`db push` against production. This release changes no application schema.
-After applying the intended schema and before exposing the app:
+`db push` against production. This release adds immutable assessment versions,
+scheduled result release, OAuth connections and assessment indexes. Apply the
+migrations from an approved host with native PostgreSQL connectivity. Run these
+checks before routing traffic to the new deployment.
 
 ```sh
 npm run check:env -- --production
@@ -81,12 +83,16 @@ npm run build
 npm start
 ```
 
-The isolation command only enables RLS on the two previously unprotected audit
-and token tables. The checker inspects all public tables and rejects policies
-or disabled RLS; it never rewrites user records. Scoped registry synchronization
-updates the two tool definitions/releases without changing Goals & Paths.
-Active installations and explicit grants remain authoritative. Signing in
-does not reactivate tools or override denied grants.
+The isolation command enables RLS on the documented application tables and
+checks the full public schema for disabled RLS or unexpected policies. Scoped
+registry synchronization updates the native Exam Prep and Assessments releases.
+Existing grants and disabled installations remain authoritative. Personal
+workspace initialization repairs absent native module records.
+
+Use the [worker deployment guide](.AGENTS/project-context/assessment-worker-deployment.md)
+to configure durable grading and deadlines on Vercel. The
+[OAuth deployment guide](.AGENTS/project-context/mcp-oauth-deployment.md)
+describes the optional Supabase authorization server and staging requirements.
 
 Set host-level request/concurrency limits and monitor auth/database errors.
 Optional `AUTH_DIAGNOSTICS=1` logs redacted auth stage/status codes. Known

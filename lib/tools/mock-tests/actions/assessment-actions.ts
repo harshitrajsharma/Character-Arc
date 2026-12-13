@@ -287,18 +287,18 @@ export type PublishResult = {
 }
 
 export async function publishAssessmentAction(
-  input: z.input<typeof revisionActionSchema>
+  input: z.input<typeof revisionActionSchema> & {
+    resultReleaseAt?: string | null
+    revealSolutions?: boolean
+  }
 ): Promise<PublishResult> {
-  const parsed = revisionActionSchema.parse(input)
+  const parsed = revisionActionSchema
+    .extend({
+      resultReleaseAt: z.iso.datetime().nullable().optional(),
+      revealSolutions: z.boolean().optional(),
+    })
+    .parse(input)
   const context = await getMockTestsWriteContext(parsed.workspaceSlug)
-  const block = await prisma.block.findFirst({
-    where: { id: parsed.assessmentId, workspaceId: context.workspaceId },
-    select: { revision: true },
-  })
-  const currentRevision = block
-    ? Number(block.revision)
-    : parsed.expectedRevision
-
   const result = await executeToolAction({
     toolKey: "core.mock-tests",
     actionKey: "assessment.publish",
@@ -306,7 +306,13 @@ export async function publishAssessmentAction(
     installationId: context.installationId,
     input: {
       assessmentId: parsed.assessmentId,
-      expectedRevision: currentRevision,
+      expectedRevision: parsed.expectedRevision,
+      ...(parsed.resultReleaseAt !== undefined
+        ? { resultReleaseAt: parsed.resultReleaseAt }
+        : {}),
+      ...(parsed.revealSolutions !== undefined
+        ? { revealSolutions: parsed.revealSolutions }
+        : {}),
     },
     idempotencyKey: parsed.idempotencyKey ?? createIdempotencyKey(),
   })
@@ -316,7 +322,7 @@ export async function publishAssessmentAction(
     assessmentId: assessment.id,
     status: assessment.status ?? "published",
     questionCount: assessment.questionCount ?? 0,
-    revision: assessment.revision ?? currentRevision,
+    revision: assessment.revision ?? parsed.expectedRevision,
     runId: result.runId,
   }
 }

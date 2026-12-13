@@ -75,7 +75,7 @@ function database({ member = true, active = true } = {}) {
         queries.push(query)
         const where = query.where!
         const criteria = where.assessment as {
-          block: { allowAgentAccess: boolean }
+          OR: [{ block: { allowAgentAccess: boolean } }]
         }
         return records
           .filter(
@@ -83,7 +83,7 @@ function database({ member = true, active = true } = {}) {
               record.userId === where.userId &&
               record.workspaceId === where.workspaceId &&
               record.assessment.block.allowAgentAccess ===
-                criteria.block.allowAgentAccess &&
+                criteria.OR[0].block.allowAgentAccess &&
               (!where.status || record.status === where.status) &&
               (!where.assessmentId ||
                 record.assessmentId === where.assessmentId)
@@ -137,16 +137,12 @@ describe("personal bounded attempt discovery", () => {
         workspaceId,
         userId: actorId,
         assessment: {
-          workspaceId,
           status: { not: "ARCHIVED" },
-          block: {
-            workspaceId,
-            originToolInstallationId: installationId,
-            allowAgentAccess: true,
-            status: "ACTIVE",
-            archivedAt: null,
-            blockType: { key: "mock-tests.assessment" },
-          },
+          block: { blockType: { key: "mock-tests.assessment" } },
+          OR: [
+            { workspaceId, block: { workspaceId, originToolInstallationId: installationId, allowAgentAccess: true, status: "ACTIVE", archivedAt: null } },
+            { workspaceId: { not: workspaceId }, workspace: { archivedAt: null }, block: { allowAgentAccess: true, status: "ACTIVE", archivedAt: null, originToolInstallation: { status: "ACTIVE" } } },
+          ],
         },
       },
       orderBy: [{ startedAt: "desc" }, { id: "desc" }],

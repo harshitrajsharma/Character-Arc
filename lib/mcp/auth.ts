@@ -1,12 +1,16 @@
 import { createHash } from "node:crypto"
 import { prisma } from "@/lib/prisma"
 import { createServerSupabaseClient } from "@/lib/supabase/server"
+import { getMcpOAuthConfig } from "./oauth/config"
+import { isOAuthCredential, readMcpOAuthClaims } from "./oauth/claims"
 import { MCP_ERROR_CODES } from "./contracts"
 
 export type AuthenticatedMcpPrincipal = {
   userId: string
   workspaceId: string
   role: "OWNER" | "EDITOR" | "VIEWER"
+  credential?: { id: string; source: "oauth" | "developer-key" }
+  oauthCanWrite?: boolean
 }
 
 export type McpAuthResult =
@@ -29,6 +33,11 @@ export type McpAuthDependencies = {
   ) => Promise<Membership | null>
   verifyJwt: (token: string) => Promise<string | null>
   touchToken: (id: string) => Promise<unknown>
+  verifyOAuth?: (token: string) => Promise<ReturnType<typeof readMcpOAuthClaims>>
+  findConnection?: (scope: NonNullable<ReturnType<typeof readMcpOAuthClaims>>) => Promise<{
+    id: string; workspaceId: string; canWrite: boolean; lastUsedAt: Date | null
+  } | null>
+  touchConnection?: (id: string) => Promise<unknown>
 }
 
 const dependencies: McpAuthDependencies = {
@@ -63,6 +72,20 @@ const dependencies: McpAuthDependencies = {
   },
   touchToken: (id) =>
     prisma.mcpToken.update({ where: { id }, data: { lastUsedAt: new Date() } }),
+  verifyOAuth: async (token) => {
+    const config = getMcpOAuthConfig()
+    if (!config) return null
+    const supabase = await createServerSupabaseClient()
+    const { data, error } = await supabase.auth.getClaims(token)
+    if (error && error.status && error.status >= 500) throw new Error("Authentication service unavailable.")
+    if (!data || !["RS256", "ES256"].includes(data.header.alg) || !data.header.kid) return null
+    return readMcpOAuthClaims(data.claims, config)
+  },
+  findConnection: ({ userId, clientId, grantVersion }) => prisma.mcpConnection.findUnique({
+    where: { userId_clientId: { userId, clientId }, grantVersion, approvedAt: { not: null }, revokedAt: null },
+    select: { id: true, workspaceId: true, canWrite: true, lastUsedAt: true },
+  }),
+  touchConnection: (id) => prisma.mcpConnection.updateMany({ where: { id, revokedAt: null }, data: { lastUsedAt: new Date() } }),
 }
 
 const uuid =
@@ -142,7 +165,29 @@ export async function authenticateMcpRequest(
       }
       return {
         success: true,
-        principal: { userId: record.createdById, ...membership },
+        principal: { userId: record.createdById, ...membership, credential: { id: record.id, source: "developer-key" } },
+      }
+    }
+    if (isOAuthCredential(token)) {
+      if (!match || apiKey) return deny("OAuth access tokens require an Authorization Bearer header.")
+      const verified = await deps.verifyOAuth?.(token)
+      if (!verified) return deny("Invalid or expired MCP access token.")
+      const connection = await deps.findConnection?.(verified)
+      if (!connection) return deny("This AI connection is unavailable or revoked.")
+      if (explicitWorkspace && connection.workspaceId !== explicitWorkspace)
+        return deny("This AI connection is scoped to a different workspace.", 403)
+      const membership = await deps.findMembership(verified.userId, connection.workspaceId)
+      if (!membership) return deny("Active workspace membership is required.", 403)
+      if (!connection.lastUsedAt || connection.lastUsedAt.getTime() < Date.now() - 60_000)
+        await deps.touchConnection?.(connection.id).catch(() => undefined)
+      return {
+        success: true,
+        principal: {
+          ...membership,
+          userId: verified.userId,
+          credential: { id: connection.id, source: "oauth" },
+          oauthCanWrite: connection.canWrite,
+        },
       }
     }
     const userId = await deps.verifyJwt(token)

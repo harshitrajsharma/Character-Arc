@@ -17,6 +17,12 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-13 — Assessment publication and result release
+
+- Added an immutable result-release time and personal solution visibility to published versions. Revisions preserve their policy unless the author changes it explicitly.
+- Reused the PostgreSQL grading queue to hold computed scores and evidence until the database clock permits release. The candidate retains a durable receipt and can check the scheduled release from the web and MCP.
+- Extended the browser workflow to verify restored response and review state after reload, including numerical questions. See the [validation record](../engineering/VALIDATION.md) and [worker guide](assessment-worker-deployment.md) for fixture evidence and deployment ordering.
+
 ### 2026-12-12 — Assessment client reliability and asynchronous grading
 
 - Moved candidate interactions into a dedicated exam room and added local draft recovery with revisioned, coalesced answer writes.
@@ -1314,3 +1320,7 @@ Decomposed the monolithic component into 10 modular, single-responsibility subco
 - Restored the day-progress sweep and caption motion, stabilized breadcrumb sizing and styled mobile navigation and the More sheet as inset frosted surfaces. Collapsed sidebar labels release pointer events so nearby destinations can be clicked.
 - Added a reversible Goals & Paths availability check for web access and MCP. Assessment instructions share a renderer for rich-editor content and Markdown with nested lists.
 - The full assessment browser journey reached scoring and result review against the fixture. Its anonymous public-share step still encounters the existing sign-in redirect. Hosted PostgreSQL validation is tracked separately.
+
+## 2026-12-13 — Production architecture and native learning modules
+
+Started from the merged assessment reliability baseline. Restricted author-only reads, upgraded the single-answer revision contract, separated learner and organizer workspace ownership for shared practice, and prepared bounded worker execution on Vercel. The product amendment makes Exam Prep and Assessments native in personal workspaces. Existing module IDs, routes, grants, and canonical state transitions carry forward. See the engineering validation and handoff files for verification and remaining gates.

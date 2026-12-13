@@ -3,6 +3,7 @@ import { z } from "zod"
 import { prisma } from "@/lib/prisma"
 import type { Prisma, PrismaClient } from "@/generated/prisma/client"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
+import { sharedPaperAgentBlockWhere } from "@/lib/tools/mock-tests/community-access"
 import { gradingStatus } from "@/lib/tools/mock-tests/submission-receipt"
 import { agentStudyBlockWhere } from "@/lib/tools/agent-action-access"
 import type {
@@ -803,13 +804,16 @@ export function createAgentReadExecutor(
             ...(args.assessmentId ? { assessmentId: args.assessmentId } : {}),
             ...(args.status ? { status: args.status } : {}),
             assessment: {
-              workspaceId: input.workspaceId,
               status: { not: "ARCHIVED" },
-              block: {
-                ...visible,
-                ...search,
-                blockType: { key: "mock-tests.assessment" },
-              },
+              OR: [
+                { workspaceId: input.workspaceId, block: visible },
+                {
+                  workspaceId: { not: input.workspaceId },
+                  workspace: { archivedAt: null },
+                  block: sharedPaperAgentBlockWhere,
+                },
+              ],
+              block: { ...search, blockType: { key: "mock-tests.assessment" } },
             },
             ...(after
               ? {
@@ -834,7 +838,8 @@ export function createAgentReadExecutor(
             submittedAt: true,
             evaluatedAt: true,
             answerRevision: true,
-            gradingJob: { select: { status: true } },
+            gradingJob: { select: { status: true, phase: true } },
+            version: { select: { resultReleaseAt: true } },
             score: true,
             maxScore: true,
             timeSpentSeconds: true,
@@ -855,7 +860,13 @@ export function createAgentReadExecutor(
             status: row.status,
             answerRevision: row.answerRevision,
             deadlineAt: row.deadlineAt?.toISOString() ?? null,
-            gradingStatus: gradingStatus(row.status, row.gradingJob?.status),
+            gradingStatus: gradingStatus(
+              row.status,
+              row.gradingJob?.status,
+              row.gradingJob?.phase
+            ),
+            resultReleaseAt:
+              row.version?.resultReleaseAt?.toISOString() ?? null,
             startedAt: row.startedAt.toISOString(),
             submittedAt: row.submittedAt?.toISOString() ?? null,
             evaluatedAt: row.evaluatedAt?.toISOString() ?? null,
@@ -926,6 +937,8 @@ export function createAgentReadExecutor(
           actionKey: input.actionKey,
           handlerVersion,
           invocationSource: principal.invocationSource,
+          credentialId: principal.credential?.id,
+          credentialSource: principal.credential?.source,
           idempotencyKey: input.idempotencyKey,
           inputHash: createHash("sha256")
             .update(JSON.stringify(input.input))

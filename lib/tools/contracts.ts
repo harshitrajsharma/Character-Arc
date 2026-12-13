@@ -194,6 +194,7 @@ export type ToolExecutionPrincipal = {
   actorId: string
   workspaceId: string
   invocationSource: "web" | "agent_api" | "mcp"
+  credential?: { id: string; source: "oauth" | "developer-key" }
 }
 
 export type ToolExecutionContext = {

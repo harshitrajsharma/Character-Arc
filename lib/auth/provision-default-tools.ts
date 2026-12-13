@@ -2,24 +2,21 @@ import type { Prisma } from "@/generated/prisma/client"
 import { getFirstPartyToolManifest } from "@/lib/tools/registry"
 import { ensureToolDefaultGrants } from "@/lib/tools/installation-grants"
 
-const DEFAULT_CORE_TOOL_KEYS = [
-  "core.exam-prep",
-  "core.goals-paths",
-  "core.mock-tests",
-] as const
+import { nativeLearningModuleKeys } from "@/lib/workspaces/native-modules"
 
-/** Only called in the transaction that creates a brand-new personal workspace. */
+/** Provision only absent native modules. Existing installations and grants are authoritative. */
 export async function provisionDefaultCoreTools(
   tx: Prisma.TransactionClient,
   workspaceId: string,
-  userId: string
+  userId: string,
+  missingKeys: readonly string[] = nativeLearningModuleKeys
 ) {
-  const manifests = DEFAULT_CORE_TOOL_KEYS.flatMap((key) => {
+  const manifests = missingKeys.flatMap((key) => {
     const manifest = getFirstPartyToolManifest(key)
     return manifest ? [manifest] : []
   })
   const definitions = await tx.toolDefinition.findMany({
-    where: { key: { in: [...DEFAULT_CORE_TOOL_KEYS] }, enabled: true },
+    where: { key: { in: [...missingKeys] }, enabled: true },
     select: {
       id: true,
       key: true,
@@ -34,6 +31,7 @@ export async function provisionDefaultCoreTools(
       },
     },
   })
+  let availableDefinitions = 0
   for (const definition of definitions) {
     const manifest = manifests.find(
       (candidate) => candidate.tool.key === definition.key
@@ -43,7 +41,9 @@ export async function provisionDefaultCoreTools(
     )
     // Registry deployment may intentionally omit/disable a tool. Never activate it here.
     if (!manifest || !release) continue
-    const installation = await tx.toolInstallation.create({
+    availableDefinitions++
+    const [installation] = await tx.toolInstallation.createManyAndReturn({
+      skipDuplicates: true,
       data: {
         workspaceId,
         installedById: userId,
@@ -53,6 +53,7 @@ export async function provisionDefaultCoreTools(
       },
       select: { id: true },
     })
+    if (!installation) continue
     await ensureToolDefaultGrants(
       tx,
       workspaceId,
@@ -60,4 +61,5 @@ export async function provisionDefaultCoreTools(
       manifest.defaultGrants
     )
   }
+  return availableDefinitions === missingKeys.length
 }

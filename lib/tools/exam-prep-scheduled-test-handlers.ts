@@ -514,6 +514,8 @@ export async function reserveToolRun(
           actionKey,
           handlerVersion,
           invocationSource: principal.invocationSource,
+          credentialId: principal.credential?.id,
+          credentialSource: principal.credential?.source,
           idempotencyKey: scopedIdempotencyKey,
           inputHash,
           manifestHash: hashInput(installation.toolRelease.manifest),

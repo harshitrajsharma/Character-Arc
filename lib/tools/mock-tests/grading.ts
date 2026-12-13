@@ -1,9 +1,10 @@
 import { Prisma } from "@/generated/prisma/client"
 import { markResponse } from "@/lib/tools/definitions/mock-tests/calculations/scoring"
+import { readPublishedGradingRules, readPublishedQuestion } from "./publication"
 import type { QuestionEvidenceInput } from "@/lib/tools/definitions/mock-tests/calculations/evidence"
 
-function num(value: Prisma.Decimal | null | undefined) {
-  return value?.toNumber() ?? null
+function num(value: number | Prisma.Decimal | null | undefined) {
+  return typeof value === "number" ? value : (value?.toNumber() ?? null)
 }
 
 function round2(value: number) {
@@ -16,36 +17,60 @@ export async function gradeFrozenAttempt(
     id: string
     assessmentId: string
     workspaceId: string
+    paperWorkspaceId: string
+    versionId: string | null
+    gradingRules: Prisma.JsonValue | undefined
     startedAt: Date
     deadlineAt: Date | null
     submittedAt: Date
   }
-): Promise<QuestionEvidenceInput[]> {
-  const configs = await tx.assessmentQuestion.findMany({
-    where: {
-      assessmentId: attempt.assessmentId,
-      workspaceId: attempt.workspaceId,
-    },
-    orderBy: { position: "asc" },
-    select: { questionId: true, marks: true, negativeMarks: true },
-  })
-  const questionIds = configs.map((config) => config.questionId)
-  const questions = await tx.question.findMany({
-    where: { id: { in: questionIds }, workspaceId: attempt.workspaceId },
-    select: {
-      id: true,
-      kind: true,
-      options: { select: { id: true, key: true } },
-      solution: {
-        select: {
-          numericAnswer: true,
-          textAnswer: true,
-          correctOptions: { select: { questionOptionId: true } },
+) {
+  const rules = attempt.versionId
+    ? readPublishedGradingRules(attempt.gradingRules)
+    : undefined
+  const configs = attempt.versionId
+    ? (
+        await tx.assessmentVersionQuestion.findMany({
+          where: { versionId: attempt.versionId },
+          orderBy: { position: "asc" },
+          select: {
+            questionId: true,
+            marks: true,
+            negativeMarks: true,
+            content: true,
+          },
+        })
+      ).map(({ content, ...config }) => ({
+        ...config,
+        question: readPublishedQuestion(content),
+      }))
+    : await tx.assessmentQuestion.findMany({
+        where: {
+          assessmentId: attempt.assessmentId,
+          workspaceId: attempt.paperWorkspaceId,
         },
-      },
-      targets: { select: { blockId: true, weight: true } },
-    },
-  })
+        orderBy: { position: "asc" },
+        select: {
+          questionId: true,
+          marks: true,
+          negativeMarks: true,
+          question: {
+            select: {
+              id: true,
+              kind: true,
+              options: { select: { id: true, key: true } },
+              solution: {
+                select: {
+                  numericAnswer: true,
+                  textAnswer: true,
+                  correctOptions: { select: { questionOptionId: true } },
+                },
+              },
+              targets: { select: { blockId: true, weight: true } },
+            },
+          },
+        },
+      })
   const responses = await tx.attemptResponse.findMany({
     where: { attemptId: attempt.id, workspaceId: attempt.workspaceId },
     select: {
@@ -61,9 +86,6 @@ export async function gradeFrozenAttempt(
   const responsesByQuestion = new Map(
     responses.map((response) => [response.questionId, response])
   )
-  const questionsById = new Map(
-    questions.map((question) => [question.id, question])
-  )
   const unansweredRows: Prisma.AttemptResponseCreateManyInput[] = []
   const grades = new Map<
     string,
@@ -78,9 +100,7 @@ export async function gradeFrozenAttempt(
   let unansweredCount = 0
 
   for (const config of configs) {
-    const question = questionsById.get(config.questionId)
-    if (!question)
-      throw new Error("The submitted paper references a missing question.")
+    const { question } = config
     const response = responsesByQuestion.get(config.questionId)
     const optionIdToKey = new Map(
       question.options.map((option) => [option.id, option.key])
@@ -107,6 +127,7 @@ export async function gradeFrozenAttempt(
       textAnswer: question.solution?.textAnswer ?? null,
       marks,
       negativeMarks,
+      ...rules,
     })
     totalScore += verdict.awardedMarks
     totalMaxScore += marks
@@ -141,7 +162,10 @@ export async function gradeFrozenAttempt(
       awardedMarks: verdict.awardedMarks,
       marks,
       isCorrect: verdict.isCorrect,
-      targets: question.targets.map((target) => ({
+      targets: (attempt.workspaceId === attempt.paperWorkspaceId
+        ? question.targets
+        : []
+      ).map((target) => ({
         blockId: target.blockId,
         weight: num(target.weight) ?? 100,
       })),
@@ -161,10 +185,9 @@ export async function gradeFrozenAttempt(
     })
   }
 
-  await tx.attempt.update({
-    where: { id: attempt.id, status: "SUBMITTED" },
-    data: {
-      status: "EVALUATED",
+  return {
+    evidence: evidenceQuestions,
+    totals: {
       score: round2(totalScore),
       maxScore: round2(totalMaxScore),
       correctCount,
@@ -181,8 +204,6 @@ export async function gradeFrozenAttempt(
             1000
         )
       ),
-      evaluatedAt: new Date(),
     },
-  })
-  return evidenceQuestions
+  }
 }

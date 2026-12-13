@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises"
 import { z } from "zod"
+import { readRuntimeBudget } from "../lib/config/runtime-budget"
 import { prisma } from "../lib/prisma"
 import { processNextGradingJob } from "../lib/tools/mock-tests/grading-jobs"
 import { finalizeExpiredAttempts } from "../lib/tools/mock-tests/submission"
@@ -29,12 +30,7 @@ async function run() {
     return
   }
 
-  const concurrency = z.coerce
-    .number()
-    .int()
-    .min(1)
-    .max(8)
-    .parse(process.env.ASSESSMENT_GRADING_CONCURRENCY ?? "2")
+  const concurrency = readRuntimeBudget(process.env).gradingConcurrency
   const stop = new AbortController()
   process.once("SIGTERM", () => stop.abort())
   process.once("SIGINT", () => stop.abort())

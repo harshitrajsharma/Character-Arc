@@ -1,6 +1,7 @@
-import { notFound } from "next/navigation"
+import { notFound, redirect } from "next/navigation"
 
 import { ToolCatalogDetail } from "@/components/tools/tool-catalog-detail"
+import { isNativeLearningModule } from "@/lib/workspaces/native-modules"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { getToolCatalog } from "@/lib/tools/catalog"
 
@@ -21,6 +22,12 @@ export default async function ToolDetailPage({ params }: ToolDetailPageProps) {
   )
 
   if (!item) notFound()
+  if (isNativeLearningModule(item.key)) {
+    const nativeHome = catalog.workspace && item.installationStatus === "active"
+      ? workspaceRoutes.toolHome(catalog.workspace.slug, item.key)
+      : null
+    redirect(nativeHome ?? workspaceRoutes.tools.home)
+  }
 
   return (
     <ToolCatalogDetail

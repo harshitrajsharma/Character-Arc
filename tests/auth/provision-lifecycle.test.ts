@@ -29,14 +29,25 @@ function setup(
   options: {
     profileMissing?: boolean
     existing?: boolean
+    missing?: string
+    duplicateInstallation?: boolean
     race?: boolean
     grantFailure?: boolean
     registryUnavailable?: boolean
   } = {}
 ) {
-  let workspace = options.existing
-    ? { id: "existing", slug: "personal-user" }
-    : null
+  const savedNativeModules = manifests
+    .filter((manifest) => manifest.tool.key !== options.missing)
+    .map((manifest) => ({ toolDefinition: { key: manifest.tool.key } }))
+  const existingWorkspace = (id: string) => ({
+    id,
+    slug: "personal-user",
+    archivedAt: null,
+    members: [{ role: "OWNER" }],
+    // Installed disabled/removed rows have the same presence here as active rows.
+    toolInstallations: [...savedNativeModules],
+  })
+  let workspace = options.existing ? existingWorkspace("existing") : null
   let inTransaction = false
   let workspaceReads = 0
   let definitionReads = 0
@@ -62,16 +73,17 @@ function setup(
   }> = []
   const tx = {
     workspace: {
+      findFirst: async () => workspace,
       create: async () => {
         expect(inTransaction).toBe(true)
         if (options.race) {
-          workspace = { id: "concurrent-winner", slug: "personal-user" }
+          workspace = existingWorkspace("concurrent-winner")
           throw new Prisma.PrismaClientKnownRequestError("Already created", {
             code: "P2002",
             clientVersion: "test",
           })
         }
-        workspace = { id: "new-workspace", slug: "personal-user" }
+        workspace = { ...existingWorkspace("new-workspace"), toolInstallations: [] }
         return workspace
       },
     },
@@ -87,18 +99,23 @@ function setup(
         expect(inTransaction).toBe(true)
         expect(args.where?.enabled).toBe(true)
         definitionReads++
-        return options.registryUnavailable ? [] : definitions
+        const keys = (args.where?.key as { in: string[] }).in
+        return options.registryUnavailable ? [] : definitions.filter((definition) => keys.includes(definition.key))
       },
     },
     toolInstallation: {
-      create: async (args: { data: Record<string, unknown> }) => {
+      createManyAndReturn: async (args: { skipDuplicates: boolean; data: Record<string, unknown> }) => {
         expect(inTransaction).toBe(true)
+        expect(args.skipDuplicates).toBe(true)
+        if (options.duplicateInstallation) return []
         const installation = {
           id: `installation-${installations.length}`,
           data: args.data,
         }
         installations.push(installation)
-        return installation
+        const definition = definitions.find(({ id }) => id === args.data.toolDefinitionId)!
+        workspace?.toolInstallations.push({ toolDefinition: { key: definition.key } })
+        return [installation]
       },
     },
     toolGrant: {
@@ -173,7 +190,7 @@ function setup(
 }
 
 describe("personal workspace provisioning lifecycle", () => {
-  test("existing workspaces never reinstall removed/missing tools or alter grants", async () => {
+  test("existing workspaces preserve installed, disabled and removed module rows", async () => {
     const state = setup({ existing: true })
     await provisionUserIdentity(state.db, user)
     await provisionUserIdentity(state.db, user)
@@ -184,11 +201,22 @@ describe("personal workspace provisioning lifecycle", () => {
     })
     expect(state.installations).toEqual([])
     expect(state.grants).toEqual([])
-    expect(
-      state.memberships.every(
-        (member) => JSON.stringify(member.update) === "{}"
-      )
-    ).toBe(true)
+    expect(state.memberships).toEqual([])
+  })
+  test("automatically repairs a missing native module once and grants only the new installation", async () => {
+    const state = setup({ existing: true, missing: "core.mock-tests" })
+    expect(await provisionUserIdentity(state.db, user)).toBe(true)
+    expect(await provisionUserIdentity(state.db, user)).toBe(true)
+    expect(state.counts().transactions).toBe(1)
+    expect(state.installations).toHaveLength(1)
+    expect(state.grants).toHaveLength(manifests.find((manifest) => manifest.tool.key === "core.mock-tests")!.defaultGrants.length)
+    expect(state.memberships).toEqual([])
+  })
+  test("leaves grants alone when a concurrent repair creates the same module", async () => {
+    const state = setup({ existing: true, missing: "core.mock-tests", duplicateInstallation: true })
+    expect(await provisionUserIdentity(state.db, user)).toBe(true)
+    expect(state.installations).toEqual([])
+    expect(state.grants).toEqual([])
   })
   test("new workspace ownership, tool setup and usable grants share one transaction", async () => {
     const state = setup({ profileMissing: true })
@@ -246,11 +274,11 @@ describe("personal workspace provisioning lifecycle", () => {
     expect(state.counts().workspaceReads).toBe(2)
     expect(state.installations).toEqual([])
     expect(state.grants).toEqual([])
-    expect(state.memberships[0].create.workspaceId).toBe("concurrent-winner")
+    expect(state.memberships).toEqual([])
   })
   test("an intentionally unavailable registry does not invent an installation", async () => {
     const state = setup({ registryUnavailable: true })
-    await provisionUserIdentity(state.db, user)
+    expect(await provisionUserIdentity(state.db, user)).toBe(false)
     expect(state.installations).toEqual([])
     expect(state.grants).toEqual([])
   })

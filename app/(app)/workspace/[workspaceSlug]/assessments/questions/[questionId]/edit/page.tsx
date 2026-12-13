@@ -7,10 +7,7 @@ import { getQuestionDetail } from "@/lib/tools/definitions/mock-tests/repository
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { resolveSubjectTestsReturn } from "@/lib/tools/exam-prep/assessment-context"
 import { withSubjectReturn } from "@/lib/tools/exam-prep/assessment-study-context"
-import {
-  getWorkspaceIdentity,
-  requireActiveToolInstallation,
-} from "@/lib/workspaces/workspace-access"
+import { getWorkspaceIdentity } from "@/lib/workspaces/workspace-access"
 
 export const metadata: Metadata = { title: "Edit Question — Assessments" }
 
@@ -31,11 +28,9 @@ export default async function EditQuestionPage({
     )
       ? requestedAssessmentId
       : undefined
-  const workspace = await getWorkspaceIdentity(workspaceSlug)
-  await requireActiveToolInstallation(workspaceSlug, "core.mock-tests")
-
-  const question = await getQuestionDetail(workspace.id, questionId)
+  const question = await getQuestionDetail(workspaceSlug, questionId)
   if (!question) notFound()
+  const workspace = await getWorkspaceIdentity(workspaceSlug)
   const study = await resolveSubjectTestsReturn(workspaceSlug, returnTo)
 
   return (

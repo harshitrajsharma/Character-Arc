@@ -1,3 +1,4 @@
+import { readRuntimeBudget } from "@/lib/config/runtime-budget"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 
 export function createAssessmentAdmission(
@@ -46,10 +47,10 @@ export function createAssessmentAdmission(
   }
 }
 
-// Leave capacity in the 20-connection process pool for other requests. This
+// Leave capacity in the process pool for other requests. This
 // limits work admitted to one process. PostgreSQL still decides every mutation.
 export const withAssessmentAdmission = createAssessmentAdmission(
-  12,
+  readRuntimeBudget(process.env).assessmentConcurrency,
   1_000,
   25_000
 )

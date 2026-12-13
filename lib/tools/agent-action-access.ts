@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client"
 import type { ToolExecutionPrincipal } from "@/lib/tools/contracts"
+import { sharedPaperAgentBlockWhere } from "@/lib/tools/mock-tests/community-access"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 
 type ActionScope = {
@@ -202,7 +203,17 @@ export async function assertAgentActionAccess(
     contextBlockId: "study",
     assessmentId: "assessment",
   }
-  for (const [key, kind] of Object.entries(fields)) add(actionInput[key], kind)
+  const communityStart =
+    scope.toolKey === "core.mock-tests" &&
+    scope.actionKey === "attempt.create" &&
+    actionInput.community === true
+  for (const [key, kind] of Object.entries(fields)) {
+    if (
+      key !== "assessmentId" ||
+      (!communityStart && scope.actionKey !== "attempt.list")
+    )
+      add(actionInput[key], kind)
+  }
   for (const [key, kind] of Object.entries({
     subjectIds: "subject",
     chapterIds: "chapter",
@@ -250,7 +261,10 @@ export async function assertAgentActionAccess(
     typeof actionInput.attemptId === "string"
       ? db.attempt.findFirst({
           where: { id: actionInput.attemptId, workspaceId, userId },
-          select: { assessmentId: true },
+          select: {
+            assessmentId: true,
+            assessment: { select: { workspaceId: true } },
+          },
         })
       : null,
   ])
@@ -274,7 +288,19 @@ export async function assertAgentActionAccess(
     for (const chapter of record.targetChapters)
       add(chapter.chapterId, "chapter")
   }
-  if (attempt) add(attempt.assessmentId, "assessment")
+  const sharedAttempt =
+    attempt?.assessment && attempt.assessment.workspaceId !== workspaceId
+  if (attempt && sharedAttempt) {
+    const source = await db.assessment.findFirst({
+      where: {
+        blockId: attempt.assessmentId,
+        workspace: { archivedAt: null },
+        block: sharedPaperAgentBlockWhere,
+      },
+      select: { blockId: true },
+    })
+    if (!source) denied()
+  } else if (attempt) add(attempt.assessmentId, "assessment")
   await assertReferences(db, scope, references)
 
   // Cascading syllabus removal must not be a way around a descendant's flag.
@@ -360,7 +386,7 @@ export async function assertAgentActionAccess(
   }
 
   // Agent submission writes study evidence as well as grading the attempt.
-  if (scope.actionKey === "attempt.submit" && attempt) {
+  if (scope.actionKey === "attempt.submit" && attempt && !sharedAttempt) {
     const hiddenTarget = await db.questionTarget.findFirst({
       where: {
         question: {

@@ -11,6 +11,7 @@ import type { CommunityPaperDetailView } from "@/lib/tools/definitions/mock-test
 import { PAPER_TYPES } from "../assessment-paper-types"
 import { RichContent } from "../editor/rich-content"
 import { AssessmentInstructionContent } from "../editor/assessment-instruction-content"
+import { StartAttemptButton } from "../start-attempt-button"
 import { AssessmentPanel } from "./assessment-panel"
 
 /** Public discovery/acquisition; workspace permissions and attempt state live elsewhere. */
@@ -18,6 +19,7 @@ export function TestProfileHeroCard({
   paper,
   userWorkspaceSlug,
   isAuthorOrInSameWorkspace,
+  signedIn,
   cloning,
   onCloneAndStart,
 }: {
@@ -25,6 +27,7 @@ export function TestProfileHeroCard({
   paper: CommunityPaperDetailView
   userWorkspaceSlug?: string
   isAuthorOrInSameWorkspace: boolean
+  signedIn?: boolean
   cloning?: boolean
   onCloneAndStart?: () => void
 }) {
@@ -105,8 +108,7 @@ export function TestProfileHeroCard({
       </dl>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-4 sm:px-6">
         <p className="text-xs text-muted-foreground">
-          View the shared assessment or copy it into your workspace where
-          permitted.
+          Take the shared assessment from your personal workspace.
         </p>
         <div className="flex flex-wrap gap-2">
           {paper.allowCloning && userWorkspaceSlug ? (
@@ -135,14 +137,17 @@ export function TestProfileHeroCard({
               <PlayIcon data-icon="inline-start" aria-hidden="true" />
               Open in Workspace
             </Button>
-          ) : (
-            <Button
+          ) : userWorkspaceSlug ? (
+            <StartAttemptButton
+              workspaceSlug={userWorkspaceSlug}
+              assessmentId={paper.id}
+              community
+              label="Take Mock Test"
               className="h-11"
-              disabled={cloning}
-              onClick={onCloneAndStart}
-            >
-              <PlayIcon data-icon="inline-start" aria-hidden="true" />
-              {cloning ? "Preparing Paper…" : "Take Mock Test"}
+            />
+          ) : (
+            <Button render={<Link href={signedIn ? "/tools" : `/login?next=${encodeURIComponent(workspaceRoutes.mockTests.share(paper.id))}`} />}>
+              {signedIn ? "View learning features" : "Sign in to take the test"}
             </Button>
           )}
         </div>

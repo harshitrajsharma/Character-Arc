@@ -24,6 +24,5 @@ export const ensureUserProvisioned = cache(async (user: User) => {
   if (provisionedUserIds.has(user.id)) {
     return
   }
-  await provisionUserIdentity(prisma, user)
-  provisionedUserIds.add(user.id)
+  if (await provisionUserIdentity(prisma, user)) provisionedUserIds.add(user.id)
 })

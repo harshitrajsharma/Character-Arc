@@ -9,6 +9,8 @@ const messages = {
   queued:
     "Your answers are saved. Grading will start as soon as a worker is available.",
   grading: "Your answers are saved and grading is in progress.",
+  scheduled:
+    "Your answers have been graded. Your results are scheduled for release.",
   failed:
     "Your answers are saved. Grading needs attention. Check back after processing resumes.",
   available: "Your result is ready.",
@@ -17,9 +19,11 @@ const messages = {
 export function SubmissionStatus({
   attemptId,
   initialState,
+  releaseAt,
 }: {
   attemptId: string
   initialState: ProcessingState
+  releaseAt?: string | null
 }) {
   const router = useRouter()
   const [state, setState] = useState(initialState ?? "queued")
@@ -28,7 +32,11 @@ export function SubmissionStatus({
   useEffect(() => {
     if (state === "failed" || state === "available") return
     const controller = new AbortController()
-    let wait = 1_600
+    const localReleaseWait =
+      state === "scheduled" && releaseAt
+        ? new Date(releaseAt).getTime() - Date.now()
+        : 0
+    let wait = Math.min(900_000, Math.max(1_600, localReleaseWait))
     let timer: number
     async function check() {
       if (!document.hidden && navigator.onLine) {
@@ -45,7 +53,8 @@ export function SubmissionStatus({
             if (processing === "available") router.refresh()
             return
           }
-          if (processing === "grading") setState("grading")
+          if (processing === "grading" || processing === "scheduled")
+            setState(processing)
         } catch {
           if (!controller.signal.aborted) setConnectionIssue(true)
         }
@@ -59,7 +68,7 @@ export function SubmissionStatus({
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [attemptId, router, state])
+  }, [attemptId, router, state, releaseAt])
 
   useEffect(() => {
     if (initialState === "available") router.refresh()
@@ -68,6 +77,15 @@ export function SubmissionStatus({
   return (
     <div className="space-y-3">
       <p role="status">{messages[state]}</p>
+      {state === "scheduled" && releaseAt ? (
+        <time
+          dateTime={releaseAt}
+          className="text-sm text-muted-foreground"
+          suppressHydrationWarning
+        >
+          {new Date(releaseAt).toLocaleString()}
+        </time>
+      ) : null}
       {connectionIssue ? (
         <p className="text-sm text-muted-foreground">
           Live status is temporarily unavailable.

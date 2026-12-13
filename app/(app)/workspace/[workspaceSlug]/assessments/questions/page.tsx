@@ -7,10 +7,6 @@ import { buttonVariants } from "@/components/ui/button"
 import { QuestionBankView } from "@/components/tools/mock-tests/question-bank-view"
 import { getQuestionBankPage } from "@/lib/tools/mock-tests/question-bank-page"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
-import {
-  getWorkspaceIdentity,
-  requireActiveToolInstallation,
-} from "@/lib/workspaces/workspace-access"
 
 export const metadata: Metadata = { title: "Question Bank — Assessments" }
 
@@ -22,12 +18,8 @@ export default async function QuestionBankPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const { workspaceSlug } = await params
-  const workspace = await getWorkspaceIdentity(workspaceSlug)
-  await requireActiveToolInstallation(workspaceSlug, "core.mock-tests")
-
-  const pageData = await getQuestionBankPage(workspace.id, await searchParams)
+  const pageData = await getQuestionBankPage(workspaceSlug, await searchParams)
   const bank = pageData.bank
-  const canWrite = workspace.role !== "VIEWER"
 
   return (
     <main className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-6 px-4 pt-20 pb-24 sm:pb-16 md:px-6 xl:px-10">
@@ -63,7 +55,7 @@ export default async function QuestionBankPage({
           </p>
         </div>
 
-        {canWrite && pageData.total > 0 ? (
+        {pageData.total > 0 ? (
           <div className="flex shrink-0">
             <Link
               className={buttonVariants({
@@ -87,7 +79,7 @@ export default async function QuestionBankPage({
         workspaceSlug={workspaceSlug}
         bank={bank}
         pageData={pageData}
-        canWrite={canWrite}
+        canWrite
       />
     </main>
   )

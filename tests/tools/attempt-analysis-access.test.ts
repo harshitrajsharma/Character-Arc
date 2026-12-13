@@ -5,6 +5,7 @@ import type { ToolExecutionPrincipal } from "@/lib/tools/contracts"
 const attemptId = "11111111-1111-4111-8111-111111111111"
 let storedStatus = "IN_PROGRESS"
 let solutionReads = 0
+let paperWorkspace = "workspace-1"
 const question = {
   id: "question-1",
   kind: "SINGLE_CHOICE",
@@ -37,6 +38,7 @@ const findAttempt = mock(async (args: any) => {
     timeSpentSeconds: 60,
     assessment: {
       blockId: "assessment-1",
+      workspaceId: paperWorkspace,
       durationMinutes: 10,
       block: { title: "Synthetic", allowAgentAccess: true, properties: {} },
     },
@@ -108,6 +110,7 @@ const actionInput = {
 beforeEach(() => {
   solutionReads = 0
   storedStatus = "IN_PROGRESS"
+  paperWorkspace = "workspace-1"
   findAttempt.mockClear()
 })
 describe("attempt solution release", () => {
@@ -142,6 +145,16 @@ describe("attempt solution release", () => {
     )
     expect(result.status).toBe("succeeded")
     expect(solutionReads).toBeGreaterThan(0)
+  })
+  test("shared candidates receive their evaluated work without author solutions", async () => {
+    storedStatus = "EVALUATED"
+    paperWorkspace = "workspace-organizer"
+    const analysis = await getAttemptAnalysis("workspace-1", attemptId, "user-1")
+    expect(analysis?.questions[0]).toMatchObject({ correctKeys: [], explanation: null, numericAnswer: null, modelAnswer: null })
+    const result = await executeMockTestsAttemptGetAnalysis.execute(actionInput, { ...principal, invocationSource: "mcp" }, "test")
+    expect(result.data).toMatchObject({ analysis: { questions: [{ correctKeys: [], explanation: null }] } })
+    expect(result.rootBlockId).toBeUndefined()
+    expect(solutionReads).toBe(0)
   })
   test("a foreign user or workspace does not receive even evaluated results", async () => {
     storedStatus = "EVALUATED"

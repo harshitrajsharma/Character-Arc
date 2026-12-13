@@ -4,7 +4,6 @@ import { CircleAlertIcon, SearchIcon, WrenchIcon } from "lucide-react"
 
 import { ToolCatalogCard } from "@/components/tools/tool-catalog-card"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Empty,
@@ -18,7 +17,7 @@ import { Input } from "@/components/ui/input"
 import { getToolCatalog } from "@/lib/tools/catalog"
 import { cn } from "@/lib/utils"
 
-export const metadata: Metadata = { title: "Tools" }
+export const metadata: Metadata = { title: "Learning features" }
 
 type ToolsPageProps = {
   searchParams: Promise<{ q?: string; view?: string }>
@@ -28,9 +27,6 @@ export default async function ToolsPage({ searchParams }: ToolsPageProps) {
   const [params, catalog] = await Promise.all([searchParams, getToolCatalog()])
   const query = params.q?.trim() ?? ""
   const view = params.view === "installed" ? "installed" : "all"
-  const installedCount = catalog.items.filter(
-    (item) => item.installationStatus === "active"
-  ).length
   const normalizedQuery = query.toLowerCase()
   const visibleItems = catalog.items.filter((item) => {
     const matchesView = view === "all" || item.installationStatus === "active"
@@ -47,19 +43,13 @@ export default async function ToolsPage({ searchParams }: ToolsPageProps) {
     <main className="mx-auto w-full max-w-6xl px-4 md:px-6 xl:px-12 pt-24 pb-8 sm:pb-10">
       <header className="flex flex-col gap-5 border-b pb-7 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-2xl">
-          <p className="mb-2 text-sm font-medium text-muted-foreground">
-            Your systems
-          </p>
           <h1 className="font-heading text-3xl font-semibold tracking-normal">
-            Tools
+            Learning features
           </h1>
           <p className="mt-3 text-base leading-7 text-muted-foreground">
-            Choose the focused systems that belong in your current chapter.
+            Open Exam Prep and Assessments in your personal workspace.
           </p>
         </div>
-        <Badge variant="outline" className="w-fit">
-          {installedCount} installed
-        </Badge>
       </header>
 
       {catalog.issue ? (
@@ -68,7 +58,7 @@ export default async function ToolsPage({ searchParams }: ToolsPageProps) {
           <AlertTitle>
             {catalog.issue === "workspace_unavailable"
               ? "Your workspace is not ready"
-              : "The tool catalog is temporarily unavailable"}
+              : "Learning features are temporarily unavailable"}
           </AlertTitle>
           <AlertDescription>
             Your existing workspace data is safe. Try again after the latest
@@ -77,7 +67,7 @@ export default async function ToolsPage({ searchParams }: ToolsPageProps) {
         </Alert>
       ) : null}
 
-      <section aria-label="Tool catalog" className="mt-7">
+      <section aria-label="Learning features" className="mt-7">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="inline-flex w-fit rounded-full bg-muted p-1">
             <Link
@@ -106,7 +96,7 @@ export default async function ToolsPage({ searchParams }: ToolsPageProps) {
               )}
               aria-current={view === "installed" ? "page" : undefined}
             >
-              Installed
+              Available
             </Link>
           </div>
 
@@ -127,8 +117,8 @@ export default async function ToolsPage({ searchParams }: ToolsPageProps) {
                 type="search"
                 name="q"
                 defaultValue={query}
-                placeholder="Search tools"
-                aria-label="Search tools"
+                placeholder="Search features"
+                aria-label="Search features"
                 className="h-11 pl-9 sm:h-9"
               />
             </div>
@@ -154,10 +144,10 @@ export default async function ToolsPage({ searchParams }: ToolsPageProps) {
                 <EmptyMedia variant="icon">
                   <WrenchIcon aria-hidden="true" />
                 </EmptyMedia>
-                <EmptyTitle>No tools found</EmptyTitle>
+                <EmptyTitle>No features found</EmptyTitle>
                 <EmptyDescription>
                   {view === "installed"
-                    ? "Install a tool to make it part of this workspace."
+                    ? "View all features to check what is available."
                     : "Try a different name or category."}
                 </EmptyDescription>
               </EmptyHeader>
@@ -166,7 +156,7 @@ export default async function ToolsPage({ searchParams }: ToolsPageProps) {
                   href="/tools"
                   className={buttonVariants({ variant: "secondary" })}
                 >
-                  View all tools
+                  View all features
                 </Link>
               </EmptyContent>
             </Empty>

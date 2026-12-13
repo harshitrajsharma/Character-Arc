@@ -74,10 +74,9 @@ export default async function AttemptAnalysisPage({
       workspace.id
     )
     if (!receipt) notFound()
-    const href = workspaceRoutes.mockTests.detail(
-      workspaceSlug,
-      receipt.assessmentId
-    )
+    const href = receipt.isShared
+      ? workspaceRoutes.mockTests.share(receipt.assessmentId)
+      : workspaceRoutes.mockTests.detail(workspaceSlug, receipt.assessmentId)
     return (
       <main className="mx-auto w-full max-w-3xl space-y-5 px-6 pt-24 pb-12">
         <SetNavbarBreadcrumbs
@@ -105,6 +104,7 @@ export default async function AttemptAnalysisPage({
           key={receipt.processing}
           attemptId={receipt.id}
           initialState={receipt.processing}
+          releaseAt={receipt.releaseAt}
         />
         <UnconfirmedAnswerNotice attemptId={receipt.id} />
         <Link href={href} className="inline-flex text-sm underline">
@@ -118,6 +118,9 @@ export default async function AttemptAnalysisPage({
     (await searchParams).returnTo
   )
 
+  const paperHref = analysis.isShared
+    ? workspaceRoutes.mockTests.share(analysis.assessmentId)
+    : workspaceRoutes.mockTests.detail(workspaceSlug, analysis.assessmentId)
   const isEvaluated = analysis.status === "EVALUATED"
 
   // Compute total questions for section table footer
@@ -137,16 +140,12 @@ export default async function AttemptAnalysisPage({
           },
           {
             label: analysis.assessmentTitle,
-            href: workspaceRoutes.mockTests.detail(
-              workspaceSlug,
-              analysis.assessmentId
-            ),
+            href: paperHref,
           },
           { label: "Analysis" },
         ]}
         backHref={
-          study?.returnHref ??
-          workspaceRoutes.mockTests.detail(workspaceSlug, analysis.assessmentId)
+          study?.returnHref ?? paperHref
         }
         backLabel={study ? "Back to Subject tests" : "Back to Test Paper"}
       />
@@ -215,10 +214,7 @@ export default async function AttemptAnalysisPage({
             render={
               <Link
                 href={withSubjectReturn(
-                  workspaceRoutes.mockTests.detail(
-                    workspaceSlug,
-                    analysis.assessmentId
-                  ),
+                  paperHref,
                   study?.returnHref
                 )}
               />
@@ -231,6 +227,7 @@ export default async function AttemptAnalysisPage({
             workspaceSlug={workspaceSlug}
             assessmentId={analysis.assessmentId}
             label="Retake Test"
+            community={analysis.isShared}
             returnTo={study?.returnHref}
             size="sm"
             className="h-9 gap-1.5 px-3.5 text-xs font-bold shadow-2xs"

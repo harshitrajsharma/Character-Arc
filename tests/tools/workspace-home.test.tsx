@@ -177,7 +177,7 @@ describe("workspace home outcomes", () => {
         }}
       />
     )
-    expect(html).toContain("Set up your learning workspace")
+    expect(html).toContain("Open your learning features")
     expect(html).toContain('href="/tools"')
     expect(html).not.toContain('href="/workspace/my%20space/assessments')
     expect(html).not.toContain('href="/workspace/my%20space/exam-prep')

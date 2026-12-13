@@ -27,31 +27,43 @@ export async function getCandidateSubmissionReceipt(
     select: {
       id: true,
       submittedAt: true,
+      workspaceId: true,
       status: true,
       assessmentId: true,
-      gradingJob: { select: { status: true } },
-      assessment: { select: { block: { select: { title: true } } } },
+      gradingJob: { select: { status: true, phase: true } },
+      version: { select: { title: true, resultReleaseAt: true } },
+      assessment: {
+        select: { workspaceId: true, block: { select: { title: true } } },
+      },
     },
   })
   if (!row?.submittedAt) return null
   return {
     id: row.id,
     assessmentId: row.assessmentId,
-    title: row.assessment.block.title,
+    title: row.version?.title ?? row.assessment.block.title,
+    isShared: row.workspaceId !== row.assessment.workspaceId,
     submittedAt: row.submittedAt.toISOString(),
-    processing: gradingStatus(row.status, row.gradingJob?.status),
+    releaseAt: row.version?.resultReleaseAt?.toISOString() ?? null,
+    processing: gradingStatus(
+      row.status,
+      row.gradingJob?.status,
+      row.gradingJob?.phase
+    ),
   }
 }
 
 export type ProcessingState =
-  "queued" | "grading" | "failed" | "available" | null
+  "queued" | "grading" | "scheduled" | "failed" | "available" | null
 
 export function gradingStatus(
   attemptStatus: string,
-  jobStatus?: string
+  jobStatus?: string,
+  phase?: string
 ): ProcessingState {
   if (attemptStatus === "EVALUATED") return "available"
   if (attemptStatus !== "SUBMITTED") return null
   if (jobStatus === "FAILED" || jobStatus === undefined) return "failed"
+  if (phase === "RELEASE") return "scheduled"
   return jobStatus === "RUNNING" ? "grading" : "queued"
 }

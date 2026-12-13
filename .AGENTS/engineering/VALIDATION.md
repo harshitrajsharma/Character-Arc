@@ -44,3 +44,48 @@ bash scripts/cloud-fixture/run.sh env E2E_BASE_URL=http://127.0.0.1:3201 E2E_ALL
 bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 ASSESSMENT_BENCHMARK_DB_SUFFIX=review node --import tsx scripts/benchmark-assessment-submissions.ts
 bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 ASSESSMENT_BENCHMARK_DB_SUFFIX=manual_review ASSESSMENT_BENCHMARK_ALL_MANUAL=1 node --import tsx scripts/benchmark-assessment-submissions.ts 1000
 ```
+
+## Production foundation matrix
+
+The isolated dispatcher benchmark used 65 numeric questions, a configured 180-minute duration, three synchronized answer batches per candidate, four grading lanes and a 20-connection process pool. Expiry is induced on fixture attempts. Actual candidates did not sit for 180 minutes. This workload excludes hosted HTTP, Auth and question-paper transfer. The observer and other cloud tooling share the machine. A perfect synthetic wave is not a production capacity claim.
+
+| Candidates | Start p95 | Three-batch sync p95 | Manual receipt p95 | Grade p95 | Evidence p95 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | 2.24 s | 7.38 s | 1.05 s | 3.71 s | 5.89 s |
+| 100 | 2.01 s | 8.94 s | 1.04 s | 1.66 s | 4.10 s |
+| 250 | 3.14 s | 12.93 s | 2.30 s | 3.16 s | 8.42 s |
+| 500 | 6.29 s | 26.94 s | 5.21 s | 5.97 s | 20.71 s |
+
+All 900 synthetic candidates saved responses and received a manual or automatic receipt. Each received one correct persisted grade and exactly 65 evidence rows. There were zero first-pass start, save or receipt failures. At 500, 400 candidates submitted manually and 100 expired. The manual phase used 8,758 measured SQL statements. The run confirms correctness with contention, and exceeds the 3-second receipt target. The end-to-end three-batch burst is not equivalent to normal-load acknowledgement for one batch.
+
+Hosted API sign-in with the configured E2E account returned HTTP 200. DNS resolved both configured PostgreSQL endpoints to IPv4. Native TCP on 5432 and 6543 and `SELECT 1` through each configured URL timed out. Hosted workspace, grade processing and capacity remain unverified.
+
+The production-build Chromium suite completed through authenticated authoring, version publication, calculator, two answers, resize protection, submission, analysis and public sharing. A separate real browser and HTTP MCP run verified native navigation, starting in a different learner workspace without membership in the author's workspace, single-answer and submission revision fences, viewer denial on all three solution-bearing author routes, scoped grading and redacted cross-workspace analysis. The protected HTTP worker rejected missing credentials and an ordinary user token and drained a confirmed submission. An MCP mutation test published new allocations while an earlier attempt was open and confirmed the earlier attempt kept its version and original grade. The latest schema has 45 public tables with RLS and zero policies.
+
+The first benchmark with pinned publications overlapped Chromium and builds on the same two-vCPU host. At 500 candidates it produced 494 receipts, all of which had one correct grade and exactly one set of evidence. Manual receipt p95 was 12.24 seconds and grade availability p95 was 22.09 seconds. Answer synchronization recorded 251 admission-pressure failures and six revision conflicts in that run. The replay driver subsequently retained stable keys for every batch, including retries after a partially acknowledged three-batch sequence. The server also narrowed the pinned answer-validation query to kinds and option identities. The contention run exposes a capacity gap and is not a controlled before-and-after claim.
+
+### Fixed-time release verification
+
+- `npm run verify` passed 602 tests, type checking and runtime lint on the timed-release build. The production build passed. All 16 migrations were applied to the isolated fixture with no Prisma schema difference and 45 public tables passing deny-by-default isolation.
+- The authenticated Chromium suite passed draft creation, publication, numerical entry, resize protection, reload with a marked response and position restored, submission, analysis, and public sharing. A separate browser read confirmed the earlier publication serialized its worked explanation, while the timed publication with solution visibility disabled withheld the explanation from the response.
+- Authenticated MCP verified an earlier 1-mark publication kept its score after a 5-mark revision. The newer attempt retained its receipt and private per-question grade while the aggregate, detailed analysis, and learning evidence were held. After release, the database showed the correct score, one evidence row and redacted solutions. Republishing without a change preserved the previous visibility policy.
+- The protected HTTP worker, with the local supervised worker paused during the check, rejected unauthenticated and ordinary user requests, accepted overlapping authenticated invocations, graded a cross-workspace attempt and completed an expired attempt without a browser submit.
+
+### 500-candidate current revision
+
+The quiet loopback run used the pinned 65-question publication, a 180-minute configured duration, three synchronized answer batches per candidate, a 20-connection pool and four grading lanes. All 500 candidates obtained durable receipts on the first pass, including 400 manual and 100 expired attempts. The harness checked 500 correct, unique grades, exactly 32,500 evidence rows and recovery of a crashed claim. There were zero first-pass start, answer or manual receipt failures.
+
+| Measurement | p95 |
+| --- | ---: |
+| Attempt start | 8.07 s |
+| Three synchronized answer batches | 30.08 s |
+| Manual submission receipt | 5.01 s |
+| Audited submission transaction | 86 ms |
+| Grade available from receipt | 5.45 s |
+| Evidence complete from receipt | 17.01 s |
+
+The manual phase issued 8,358 SQL statements. The 3-second receipt target remains open. The synchronized three-batch burst does not establish normal-load, single-batch acknowledgement latency. This post-authentication dispatcher run leaves hosted HTTP, question-paper downloads and deployed database capacity unmeasured.
+
+```bash
+bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 E2E_BASE_URL=http://127.0.0.1:3207 ASSESSMENT_BENCHMARK_DB_SUFFIX=releasequiet65 ASSESSMENT_BENCHMARK_QUESTIONS=65 ASSESSMENT_BENCHMARK_VERSIONED=1 node --import tsx scripts/benchmark-assessment-submissions.ts 500
+```

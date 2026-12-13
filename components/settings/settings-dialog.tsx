@@ -189,7 +189,7 @@ export function SettingsDialog({
         },
         {
           key: "tools",
-          label: "Installed Tools",
+          label: "Learning features",
           icon: WrenchIcon,
           badge: installedTools.length,
         },
@@ -594,6 +594,9 @@ export function SettingsDialog({
               {activeSection === "mcp" && (
                 <McpSettingsPanel
                   endpoint={mcpEndpointUrl}
+                  workspaceId={workspace.id}
+                  workspaceName={workspace.name}
+                  viewerKey={user?.email ?? ""}
                   canManageKeys={canManageKeys}
                   tokens={tokens}
                   latestKey={latestKey}
@@ -611,10 +614,10 @@ export function SettingsDialog({
                 <div className="max-w-2xl space-y-6">
                   <div>
                     <h2 className="font-heading text-lg font-semibold text-foreground">
-                      Installed Tools
+                      Learning features
                     </h2>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      Tool capabilities active in this workspace.
+                      Features available in this workspace.
                     </p>
                   </div>
 

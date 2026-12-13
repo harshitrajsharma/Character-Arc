@@ -32,6 +32,8 @@ export type MarkResponseInput = {
   textAnswer: string | null
   marks: number
   negativeMarks: number
+  numericAbsoluteTolerance?: number
+  numericRelativeTolerance?: number
 }
 
 export type ScoredResponse = {
@@ -72,10 +74,10 @@ export function parseNumericAnswer(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-export function isNumericClose(actual: number, expected: number): boolean {
+export function isNumericClose(actual: number, expected: number, absolute = NUMERIC_ABSOLUTE_TOLERANCE, relative = NUMERIC_RELATIVE_TOLERANCE): boolean {
   const absoluteSlack = Math.max(
-    NUMERIC_ABSOLUTE_TOLERANCE,
-    Math.abs(expected) * NUMERIC_RELATIVE_TOLERANCE
+    absolute,
+    Math.abs(expected) * relative
   )
   return Math.abs(actual - expected) <= absoluteSlack
 }
@@ -106,7 +108,7 @@ export function markResponse(input: MarkResponseInput): ScoredResponse {
       correct =
         actual !== null &&
         input.numericAnswer !== null &&
-        isNumericClose(actual, input.numericAnswer)
+        isNumericClose(actual, input.numericAnswer, input.numericAbsoluteTolerance, input.numericRelativeTolerance)
       break
     }
     case "SHORT_ANSWER": {

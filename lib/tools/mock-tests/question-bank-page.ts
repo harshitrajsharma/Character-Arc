@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { Prisma, QuestionKind } from "@/generated/prisma/client"
+import { requireMockTestsAuthoringAccess } from "@/lib/tools/definitions/mock-tests/action-context"
 import { prisma } from "@/lib/prisma"
 import type { QuestionBankItem } from "@/lib/tools/definitions/mock-tests/repository"
 
@@ -71,19 +72,19 @@ export function parseQuestionBankSearchParams(raw: SearchParams) {
   }
 }
 
-/** The calling route/action must verify workspace membership before reading. */
+/** The authoring list includes solutions and permits searching answer text. */
 export function getQuestionBankPage(
-  workspaceId: string,
+  workspaceSlug: string,
   raw: SearchParams,
   options: { allowedKinds?: QuestionKind[]; includeStats: false }
 ): Promise<BuilderQuestionBankPageData>
 export function getQuestionBankPage(
-  workspaceId: string,
+  workspaceSlug: string,
   raw: SearchParams,
   options?: { allowedKinds?: QuestionKind[]; includeStats?: true }
 ): Promise<QuestionBankPageData>
 export async function getQuestionBankPage(
-  workspaceId: string,
+  workspaceSlug: string,
   raw: SearchParams,
   options: { allowedKinds?: QuestionKind[]; includeStats?: boolean } = {}
 ): Promise<QuestionBankPageData | BuilderQuestionBankPageData> {
@@ -92,6 +93,8 @@ export async function getQuestionBankPage(
     page: requestedPage,
     pageSize,
   } = parseQuestionBankSearchParams(raw)
+  const { id: workspaceId } =
+    await requireMockTestsAuthoringAccess(workspaceSlug)
   const base: Prisma.QuestionWhereInput = {
     workspaceId,
     status: { in: ["DRAFT", "PUBLISHED"] },

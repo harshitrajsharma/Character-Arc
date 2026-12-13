@@ -48,11 +48,13 @@ export function CommunityPaperLanding({
   leaderboard,
   userWorkspaceSlug,
   isAuthorOrInSameWorkspace,
+  signedIn,
 }: {
   paper: CommunityPaperDetailView
   leaderboard: CommunityLeaderboardEntry[]
   userWorkspaceSlug?: string
   isAuthorOrInSameWorkspace: boolean
+  signedIn: boolean
 }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
@@ -135,6 +137,7 @@ export function CommunityPaperLanding({
         paper={paper}
         userWorkspaceSlug={userWorkspaceSlug}
         isAuthorOrInSameWorkspace={isAuthorOrInSameWorkspace}
+        signedIn={signedIn}
         cloning={cloning || isPending}
         onCloneAndStart={handleCloneAndStart}
       />

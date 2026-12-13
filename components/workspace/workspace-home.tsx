@@ -135,10 +135,10 @@ function getNextMove(data: WorkspaceHomeData) {
 
   return {
     label: "Getting started",
-    title: "Set up your learning workspace",
+    title: "Open your learning features",
     description:
-      "Add Exam Prep to organize your subjects and Assessments to practice and track your results.",
-    action: "Browse tools",
+      "Check the availability of Exam Prep and Assessments in your workspace.",
+    action: "View learning features",
     href: workspaceRoutes.tools.home,
     icon: CompassIcon,
   }
