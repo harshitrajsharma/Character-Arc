@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -88,7 +89,7 @@ export function SubjectTestPlannerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(92dvh,52rem)] max-w-2xl flex-col overflow-hidden p-0">
+      <DialogContent className="flex max-w-2xl flex-col overflow-hidden p-0 [--overlay-panel-max-height:min(92dvh,52rem)]">
         <DialogHeader className="m-0 px-5 py-4 pr-14 sm:px-6">
           <div className="flex items-start gap-3">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-brand-violet-soft text-brand-violet-ink">
@@ -310,7 +311,7 @@ function ScheduledTestForm({
 
   return (
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+      <DialogBody className="px-5 py-5 sm:px-6">
         <FieldGroup className="gap-5">
           <Field data-invalid={Boolean(errors.title)}>
             <FieldLabel htmlFor="scheduled-test-title">Test title</FieldLabel>
@@ -506,7 +507,7 @@ function ScheduledTestForm({
             />
           </Field>
         </FieldGroup>
-      </div>
+      </DialogBody>
 
       <DialogFooter className="m-0 shrink-0">
         <Button

@@ -940,3 +940,95 @@
     backdrop-filter: none;
   }
 }
+
+/* Base UI owns modal stacking, focus and scroll locking. These frames only
+   constrain the portaled geometry to the usable viewport. */
+.overlay-viewport {
+  position: fixed;
+  z-index: 50;
+  inset-inline: 0;
+  top: var(--overlay-viewport-top, 0px);
+  height: 100vh;
+  height: var(--overlay-viewport-height, 100dvh);
+  pointer-events: none;
+  --overlay-gutter: clamp(0.5rem, 4vw, 1rem);
+  --overlay-safe-top: env(safe-area-inset-top, 0px);
+  --overlay-safe-right: env(safe-area-inset-right, 0px);
+  --overlay-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --overlay-safe-left: env(safe-area-inset-left, 0px);
+  --dialog-padding: 1rem;
+}
+
+.overlay-center {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: max(var(--overlay-gutter), var(--overlay-safe-top))
+    max(var(--overlay-gutter), var(--overlay-safe-right))
+    max(var(--overlay-gutter), var(--overlay-safe-bottom))
+    max(var(--overlay-gutter), var(--overlay-safe-left));
+}
+
+.overlay-center > [data-overlay-panel] {
+  max-block-size: min(100%, var(--overlay-panel-max-height, 100%));
+  min-inline-size: 0;
+}
+
+.overlay-viewport [data-overlay-panel] {
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+
+.overlay-sheet {
+  --sheet-top: var(--overlay-safe-top);
+}
+
+.overlay-sheet > [data-overlay-panel] {
+  --sheet-bottom: max(var(--overlay-safe-bottom), var(--sheet-bottom-gap, 0px));
+  --sheet-left: max(var(--overlay-safe-left), var(--sheet-inline-gap, 0px));
+  --sheet-right: max(var(--overlay-safe-right), var(--sheet-inline-gap, 0px));
+  max-block-size: min(
+    calc(100% - var(--sheet-top) - var(--sheet-bottom)),
+    var(--overlay-panel-max-height, 100%)
+  );
+}
+
+.overlay-sheet > :is([data-side="left"], [data-side="right"]) {
+  top: var(--sheet-top);
+  bottom: var(--sheet-bottom);
+  max-inline-size: calc(100% - var(--sheet-left) - var(--sheet-right));
+}
+
+.overlay-sheet > [data-side="left"] { left: var(--sheet-left); }
+.overlay-sheet > [data-side="right"] { right: var(--sheet-right); }
+
+.overlay-sheet > :is([data-side="top"], [data-side="bottom"]) {
+  left: var(--sheet-left);
+  right: var(--sheet-right);
+}
+
+.overlay-sheet > [data-side="top"] { top: var(--sheet-top); }
+.overlay-sheet > [data-side="bottom"] { bottom: var(--sheet-bottom); }
+
+@media (min-width: 40rem) {
+  .overlay-viewport { --dialog-padding: 1.5rem; }
+}
+
+@media (min-width: 40rem) and (min-height: 32rem) {
+  .overlay-sheet { --sheet-top: max(3.75rem, var(--overlay-safe-top)); }
+}
+
+@media (max-width: 39.999rem), (max-width: 63.999rem) and (max-height: 25rem) {
+  .overlay-center[data-presentation="full-screen"] {
+    padding: var(--overlay-safe-top) var(--overlay-safe-right)
+      var(--overlay-safe-bottom) var(--overlay-safe-left);
+  }
+
+  .overlay-center[data-presentation="full-screen"] > [data-overlay-panel] {
+    width: 100%;
+    height: 100%;
+    max-inline-size: none;
+    max-block-size: 100%;
+    border-radius: 0;
+  }
+}

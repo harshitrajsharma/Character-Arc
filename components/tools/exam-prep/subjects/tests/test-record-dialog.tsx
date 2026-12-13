@@ -64,7 +64,10 @@ export function TestRecordDialog({
 }: TestRecordDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[100dvh] w-full max-w-none flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:h-[95vh] sm:max-w-5xl sm:rounded-xl sm:border">
+      <DialogContent
+        presentation="full-screen"
+        className="flex w-full max-w-none flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:h-[95vh] sm:max-w-5xl sm:rounded-xl sm:border"
+      >
         <DialogHeader className="m-0 shrink-0 px-4 py-3 pr-14 sm:px-6 sm:py-4">
           <DialogTitle>
             {initialData

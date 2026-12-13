@@ -35,6 +35,12 @@ Sidebar, home, search, settings, question bank and builder are open to evidence-
 - Load optional, rich settings only when used. The assessment builder retains draft values in the parent and the optional detail form reads them when opened. Keep question indices and section associations stable across filtering and reordering.
 - Workspace separates resumable attempts, submitted receipts and released results. Display the pinned title and the canonical processing state. Scheduled release and worker failure have distinct messages.
 
+## Responsive overlays
+
+- Use a centered `Dialog` for short tasks and `AlertDialog` for a consequential confirmation. Opt into `presentation="full-screen"` for longer forms and workspace settings when a narrow or short viewport needs the full surface. Keep side and bottom `Sheet` placement for tools whose relationship to the underlying page is meaningful.
+- `OverlayViewport` follows the usable visual viewport and safe-area insets. Base UI owns the portal, focus trap and page scroll lock. Use an in-flow title, `DialogBody` or `SheetBody` for long content, and a wrapping action footer. A compact dialog can scroll as a whole when its contents exceed the panel. Keep meaningful dismiss controls reachable by touch and keyboard.
+- Place nested dialogs inside their parent root. For programmatically opened children, return focus to the actual invoking control. Keep drafts in the form across orientation changes. A soft keyboard can resize or offset the visual viewport. Pinch zoom remains under browser control.
+
 ## Regression checks
 
 Exercise real interactions in both themes at 1440, 1280, 1024, 768 and 390 CSS px where supported. Verify responsive reflow at enlarged text, focus return and visible focus, realistic long labels, keyboard selection, reduced motion and transparency, shell history and failure states. Keep protected comparisons rooted in actual browser captures. Individual timings are lab observations. See [E2E testing guide](e2e-testing-guide.md) and [engineering validation](../engineering/VALIDATION.md).

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -54,7 +55,7 @@ export function TestRecordSummaryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[min(90dvh,48rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+      <DialogContent className="flex flex-col gap-0 overflow-hidden p-0 [--overlay-panel-max-height:min(90dvh,48rem)] sm:max-w-2xl">
         <DialogHeader className="m-0 shrink-0 px-5 py-4 pr-14 sm:px-6">
           <div className="mb-2 flex size-10 items-center justify-center rounded-lg bg-brand-violet-soft text-brand-violet-ink">
             <BookOpenTextIcon aria-hidden="true" />
@@ -65,7 +66,7 @@ export function TestRecordSummaryDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+        <DialogBody className="space-y-5 px-5 py-5 sm:px-6">
           <div
             className="flex flex-wrap gap-2"
             role="group"
@@ -103,7 +104,7 @@ export function TestRecordSummaryDialog({
               </p>
             )}
           </section>
-        </div>
+        </DialogBody>
         <DialogFooter className="m-0 shrink-0">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Close

@@ -6,6 +6,7 @@ import { useTheme } from "next-themes"
 import { useSettings } from "@/components/settings/settings-provider"
 import {
   SearchIcon,
+  XIcon,
   WrenchIcon,
   SettingsIcon,
   SunIcon,
@@ -18,9 +19,10 @@ import {
   UsersIcon,
 } from "lucide-react"
 
-import { buttonVariants } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -91,11 +93,7 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
   const setSearchOpen = useCallback((nextOpen: boolean) => {
     setOpen(nextOpen)
     setSelectedIndex(0)
-    if (!nextOpen) {
-      setQuery("")
-      return
-    }
-    window.requestAnimationFrame(() => inputRef.current?.focus())
+    if (!nextOpen) setQuery("")
   }, [])
 
   useEffect(() => {
@@ -336,7 +334,11 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
         </TooltipContent>
       </Tooltip>
 
-      <DialogContent showCloseButton={false} className="gap-3 p-4 sm:max-w-xl">
+      <DialogContent
+        initialFocus={inputRef}
+        showCloseButton={false}
+        className="flex flex-col gap-3 p-4 sm:max-w-xl"
+      >
         <DialogHeader className="sr-only">
           <DialogTitle>Command & Search</DialogTitle>
           <DialogDescription>
@@ -344,7 +346,7 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex items-center gap-2 border-b border-border/50 pb-3">
+        <div className="flex min-w-0 shrink-0 items-center gap-2 border-b border-border/50 pb-3">
           <SearchIcon
             className="size-4 shrink-0 text-muted-foreground"
             aria-hidden="true"
@@ -370,9 +372,21 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
                 : undefined
             }
             spellCheck={false}
-            className="h-10 flex-1 border-none bg-transparent shadow-none focus-visible:ring-0"
+            className="h-10 min-w-0 flex-1 border-none bg-transparent shadow-none focus-visible:ring-0"
           />
-          <Kbd className="hidden sm:inline-block">Esc</Kbd>
+          <Kbd className="hidden md:inline-block">Esc</Kbd>
+          <DialogClose
+            aria-label="Close search"
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-11 md:hidden"
+              />
+            }
+          >
+            <XIcon aria-hidden="true" />
+          </DialogClose>
         </div>
 
         <p role="status" aria-live="polite" className="sr-only">
@@ -386,7 +400,7 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
             id={LISTBOX_ID}
             role="listbox"
             aria-label="Search results"
-            className="flex max-h-80 flex-col gap-1 overflow-y-auto pt-1"
+            className="flex max-h-80 min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain pt-1"
           >
             {results.map((item, index) => {
               const Icon = item.icon
