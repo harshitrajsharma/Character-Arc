@@ -1,13 +1,7 @@
 "use client"
 
 import type { KeyboardEvent, ReactNode } from "react"
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -28,7 +22,6 @@ export function RecommendationRail({
   children,
   labelledBy,
 }: RecommendationRailProps) {
-  const railRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const [canScrollBackward, setCanScrollBackward] = useState(false)
   const [canScrollForward, setCanScrollForward] = useState(false)
@@ -41,61 +34,6 @@ export function RecommendationRail({
     setCanScrollBackward(viewport.scrollLeft > 2)
     setCanScrollForward(viewport.scrollLeft < remaining - 2)
   }, [])
-
-  const updateRailGeometry = useCallback(() => {
-    const rail = railRef.current
-    if (!rail) return
-
-    const contentRect = rail.parentElement?.getBoundingClientRect()
-    if (!contentRect) return
-
-    const shell = rail.closest<HTMLElement>("[data-slot='sidebar-inset']")
-    const shellRect = shell?.getBoundingClientRect()
-    const documentWidth = document.documentElement.clientWidth
-    const viewportLeft = Math.max(0, shellRect?.left ?? 0)
-    const viewportRight = Math.min(
-      documentWidth,
-      shellRect?.right ?? documentWidth
-    )
-    const leadingGutter = Math.max(0, contentRect.left - viewportLeft)
-    const trailingGutter = Math.max(24, leadingGutter)
-    const viewportWidth = Math.max(
-      contentRect.width + leadingGutter,
-      viewportRight - viewportLeft
-    )
-
-    rail.style.width = `${Math.floor(viewportWidth)}px`
-    rail.style.marginInlineStart = `${-Math.floor(leadingGutter)}px`
-    rail.style.setProperty(
-      "--recommendation-rail-leading",
-      `${Math.floor(leadingGutter)}px`
-    )
-    rail.style.setProperty(
-      "--recommendation-rail-trailing",
-      `${Math.floor(trailingGutter)}px`
-    )
-  }, [])
-
-  useLayoutEffect(() => {
-    const rail = railRef.current
-    if (!rail) return
-
-    updateRailGeometry()
-
-    const resizeObserver = new ResizeObserver(updateRailGeometry)
-    resizeObserver.observe(document.documentElement)
-    if (rail.parentElement) resizeObserver.observe(rail.parentElement)
-    const shell = rail.closest<HTMLElement>("[data-slot='sidebar-inset']")
-    if (shell) resizeObserver.observe(shell)
-
-    return () => {
-      resizeObserver.disconnect()
-      rail.style.removeProperty("width")
-      rail.style.removeProperty("margin-inline-start")
-      rail.style.removeProperty("--recommendation-rail-leading")
-      rail.style.removeProperty("--recommendation-rail-trailing")
-    }
-  }, [updateRailGeometry])
 
   useEffect(() => {
     const viewport = viewportRef.current
@@ -161,7 +99,7 @@ export function RecommendationRail({
   }
 
   return (
-    <div ref={railRef} className="relative w-full max-w-none min-w-0">
+    <div className="relative min-w-0">
       <div
         id={railId}
         ref={viewportRef}

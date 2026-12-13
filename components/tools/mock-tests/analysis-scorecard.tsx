@@ -2,11 +2,14 @@
 
 import { useMemo, useState } from "react"
 import {
+  CheckIcon,
   ClockIcon,
+  MinusIcon,
   SparklesIcon,
   TargetIcon,
   TrendingDownIcon,
   TrendingUpIcon,
+  XIcon,
 } from "lucide-react"
 
 import {
@@ -46,24 +49,41 @@ interface AnalysisScorecardProps {
   >
 }
 
+const correctVerdictClass =
+  "bg-[color-mix(in_oklch,var(--success)_90%,var(--foreground))] text-success-foreground dark:bg-success"
+const incorrectVerdictClass = "bg-destructive text-destructive-foreground"
+const skippedVerdictClass =
+  "border border-border bg-muted text-muted-foreground"
+
 export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
-  const [selectedSection, setSelectedSection] = useState<string>("ALL")
+  const [selectedSection, setSelectedSection] = useState<string | null>(null)
 
   const totalQuestions = analysis.questions.length
   const attemptedCount = analysis.correctCount + analysis.incorrectCount
-  // Derive distinct sections for heatmap filtering
-  const sections = useMemo(() => {
-    const list = Array.from(
-      new Set(analysis.questions.map((q) => q.section).filter(Boolean))
-    ) as string[]
-    return list
+  const { numberedQuestions, questionsBySection } = useMemo(() => {
+    const sections = new Map<
+      string,
+      { question: AnalysisDoc["questions"][number]; ordinal: number }[]
+    >()
+    const numberedQuestions = analysis.questions.map((question, index) => {
+      const entry = { question, ordinal: index + 1 }
+      if (question.section) {
+        const group = sections.get(question.section)
+        if (group) group.push(entry)
+        else sections.set(question.section, [entry])
+      }
+      return entry
+    })
+    return { numberedQuestions, questionsBySection: sections }
   }, [analysis.questions])
-
-  // Filter questions by section if selected
-  const displayedQuestions = useMemo(() => {
-    if (selectedSection === "ALL") return analysis.questions
-    return analysis.questions.filter((q) => q.section === selectedSection)
-  }, [analysis.questions, selectedSection])
+  const activeSection =
+    selectedSection && questionsBySection.has(selectedSection)
+      ? selectedSection
+      : null
+  const displayedQuestions =
+    activeSection === null
+      ? numberedQuestions
+      : (questionsBySection.get(activeSection) ?? numberedQuestions)
 
   // Heatmap click handler: dispatches event & scrolls to targeted question
   function handleSelectQuestion(questionId: string) {
@@ -76,7 +96,13 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
     setTimeout(() => {
       const el = document.getElementById(`question-review-${questionId}`)
       if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" })
+        const reducedMotion = window.matchMedia(
+          "(prefers-reduced-motion: reduce)"
+        ).matches
+        el.scrollIntoView({
+          behavior: reducedMotion ? "instant" : "smooth",
+          block: "center",
+        })
         el.classList.add("ring-2", "ring-primary", "ring-offset-2")
         setTimeout(() => {
           el.classList.remove("ring-2", "ring-primary", "ring-offset-2")
@@ -207,7 +233,14 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
           {/* Mini Legend with Live Counts */}
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <div className="flex items-center gap-1.5 font-medium">
-              <span className="size-3.5 shrink-0 rounded-md bg-emerald-600 dark:bg-emerald-500" />
+              <span
+                className={cn(
+                  "grid size-3.5 shrink-0 place-items-center rounded-md",
+                  correctVerdictClass
+                )}
+              >
+                <CheckIcon aria-hidden="true" className="size-2.5" />
+              </span>
               <span className="text-foreground">Correct</span>
               <Badge
                 variant="secondary"
@@ -217,7 +250,14 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
               </Badge>
             </div>
             <div className="flex items-center gap-1.5 font-medium">
-              <span className="size-3.5 shrink-0 rounded-md bg-rose-600 dark:bg-rose-500" />
+              <span
+                className={cn(
+                  "grid size-3.5 shrink-0 place-items-center rounded-md",
+                  incorrectVerdictClass
+                )}
+              >
+                <XIcon aria-hidden="true" className="size-2.5" />
+              </span>
               <span className="text-foreground">Incorrect</span>
               <Badge
                 variant="secondary"
@@ -227,7 +267,14 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
               </Badge>
             </div>
             <div className="flex items-center gap-1.5 font-medium">
-              <span className="size-3.5 shrink-0 rounded-md border border-border bg-muted/80" />
+              <span
+                className={cn(
+                  "grid size-3.5 shrink-0 place-items-center rounded-md",
+                  skippedVerdictClass
+                )}
+              >
+                <MinusIcon aria-hidden="true" className="size-2.5" />
+              </span>
               <span className="text-foreground">Skipped</span>
               <Badge
                 variant="secondary"
@@ -240,32 +287,35 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
         </div>
 
         {/* Section Filter Pills (if multiple sections exist) */}
-        {sections.length > 1 ? (
-          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+        {questionsBySection.size > 1 ? (
+          <div
+            role="group"
+            aria-label="Filter questions by section"
+            className="flex flex-wrap items-center gap-1.5 pt-0.5"
+          >
             <button
               type="button"
-              onClick={() => setSelectedSection("ALL")}
+              aria-pressed={activeSection === null}
+              onClick={() => setSelectedSection(null)}
               className={cn(
-                "cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-all",
-                selectedSection === "ALL"
+                "cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground motion-reduce:transition-none",
+                activeSection === null
                   ? "bg-primary text-primary-foreground shadow-2xs"
                   : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >
               All Sections ({totalQuestions})
             </button>
-            {sections.map((sec) => {
-              const secQuestions = analysis.questions.filter(
-                (q) => q.section === sec
-              )
+            {[...questionsBySection].map(([sec, secQuestions]) => {
               return (
                 <button
                   key={sec}
                   type="button"
+                  aria-pressed={activeSection === sec}
                   onClick={() => setSelectedSection(sec)}
                   className={cn(
-                    "cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-all",
-                    selectedSection === sec
+                    "cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground motion-reduce:transition-none",
+                    activeSection === sec
                       ? "bg-primary text-primary-foreground shadow-2xs"
                       : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
                   )}
@@ -279,24 +329,21 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
 
         {/* Heatmap Chips Grid */}
         <div className="flex flex-wrap gap-2 pt-1">
-          {displayedQuestions.map((q) => {
-            const actualIndex = analysis.questions.findIndex(
-              (item) => item.questionId === q.questionId
-            )
+          {displayedQuestions.map(({ question: q, ordinal }) => {
             const isCorrect = q.isCorrect === true
             const isIncorrect = q.isCorrect === false
 
-            let cellClass =
-              "bg-muted/50 text-muted-foreground border border-border hover:border-foreground/40 hover:bg-muted"
+            let cellClass = skippedVerdictClass
             let statusText = "Skipped / Unattempted (0.00)"
+            let VerdictIcon = MinusIcon
 
             if (isCorrect) {
-              cellClass =
-                "bg-emerald-600 dark:bg-emerald-500 text-white font-bold hover:brightness-110 shadow-2xs"
+              cellClass = correctVerdictClass
+              VerdictIcon = CheckIcon
               statusText = `Correct (+${q.awardedMarks})`
             } else if (isIncorrect) {
-              cellClass =
-                "bg-rose-600 dark:bg-rose-500 text-white font-bold hover:brightness-110 shadow-2xs"
+              cellClass = incorrectVerdictClass
+              VerdictIcon = XIcon
               statusText = `Incorrect (${q.awardedMarks < 0 ? q.awardedMarks : "0.00"})`
             }
 
@@ -310,12 +357,16 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
                       type="button"
                       onClick={() => handleSelectQuestion(q.questionId)}
                       className={cn(
-                        "flex size-9 cursor-pointer items-center justify-center rounded-lg font-mono text-xs transition-all active:scale-95 sm:size-10",
+                        "relative flex size-9 cursor-pointer items-center justify-center rounded-lg font-mono text-xs font-bold outline-none hover:inset-ring-1 hover:inset-ring-current/60 focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-card sm:size-10",
                         cellClass
                       )}
-                      aria-label={`Question ${actualIndex + 1}: ${statusText}`}
+                      aria-label={`Question ${ordinal}: ${statusText}`}
                     >
-                      {actualIndex + 1}
+                      {ordinal}
+                      <VerdictIcon
+                        aria-hidden="true"
+                        className="absolute right-0.5 bottom-0.5 size-2.5"
+                      />
                     </button>
                   }
                 />
@@ -327,7 +378,7 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
                   <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <span className="shrink-0 font-mono text-xs font-bold text-foreground">
-                        Q{actualIndex + 1}
+                        Q{ordinal}
                       </span>
                       {q.section ? (
                         <span className="truncate text-[11px] font-medium text-muted-foreground">

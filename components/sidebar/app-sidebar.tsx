@@ -119,8 +119,7 @@ function SidebarDestinations({
   const otherTools =
     workspace?.installations.flatMap<SidebarDestination>((installation) => {
       const definition = installation.toolDefinition
-      if (isNativeLearningModule(definition.key))
-        return []
+      if (isNativeLearningModule(definition.key)) return []
       const url = workspaceRoutes.toolHome(workspace.slug, definition.key)
       if (!url) return []
       const Icon = mapToolIcon(definition.icon) || WrenchIcon
@@ -159,7 +158,7 @@ export function AppSidebar({
   const pathname = usePathname()
   const navigationId = useId()
   const { openSettings } = useSettings()
-  const { isMobile, open, openMobile, setOpenMobile } = useSidebar()
+  const { isMobile, open, openMobile, dismissSidebarOverlay } = useSidebar()
   const workspace = resolveNavigationWorkspace(pathname, memberships)
   const destinations = (
     <SidebarDestinations pathname={pathname} workspace={workspace} />
@@ -206,7 +205,7 @@ export function AppSidebar({
                 tooltip="Workspace settings"
                 className="max-md:min-h-11"
                 onClick={() => {
-                  setOpenMobile(false)
+                  dismissSidebarOverlay()
                   openSettings("workspace", workspace.slug)
                 }}
               >

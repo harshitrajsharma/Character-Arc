@@ -34,6 +34,8 @@ Frontend color decisions are governed by the agent-facing
 [CSS color context](./css-color-context.md). Read it before choosing, adding, or
 changing colors.
 
+[Character Arc design handbook](./design-system.md) records protected compositions, materials, layout, motion and interaction checks.
+
 Application font families, local asset provenance and loading policy are
 documented in [Typography](./typography.md).
 

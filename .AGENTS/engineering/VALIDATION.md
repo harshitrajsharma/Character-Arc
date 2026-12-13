@@ -99,3 +99,35 @@ The manual phase issued 8,358 SQL statements. The 3-second receipt target remain
 ```bash
 bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 E2E_BASE_URL=http://127.0.0.1:3207 ASSESSMENT_BENCHMARK_DB_SUFFIX=releasequiet65 ASSESSMENT_BENCHMARK_QUESTIONS=65 ASSESSMENT_BENCHMARK_VERSIONED=1 node --import tsx scripts/benchmark-assessment-submissions.ts 500
 ```
+
+## Ambient Spatial UI engineering
+
+- The production build compiled and passed type checking and static generation.
+  The underlying breadcrumb controller is the `a57463c` baseline. Routine
+  themes keep their existing compositing values.
+- Production-mode Chromium on the isolated fixture captured exam widths of
+  1440, 1280, 1024, 768 and 390 CSS px without document overflow. Earlier
+  peaks were 1444, 1300 and 1060 px at the first three viewports. At 390 px,
+  a 200% root-size probe reduced the peak from 458 px to 390 px. Chrome's
+  native Page Zoom setting was also tested separately at 200%. The CSS
+  viewport and document both measured 400 px, with device pixel ratio 2.
+- The accessible heatmap uses ordinary-text contrast pairs. Computed
+  correct/incorrect/skipped ratios were 5.18/4.77/5.84 in light mode and
+  8.01/6.89/5.68 in dark mode. Chromium exercised keyboard section
+  selection and returned to the canonical question order. The synthetic
+  paper uses noncontiguous ordinals and a real section named ALL.
+- Learning rendered with a visible Tests fallback while the isolated
+  assessment query was held behind a short transaction lock. After
+  release, the Tests panel recovered and rendered its heading. The
+  builder's deferred details form opened and rendered in the same browser
+  workflow.
+- Three same-machine production samples decoded 1,562,561 bytes of initial
+  builder JavaScript before and 1,547,928 bytes after. Median heading and
+  font readiness was 1,156 ms before and 1,140 ms after, with overlapping
+  sample ranges. The data supports a 14,633-byte reduction and lower
+  grouping work. Long tasks remain and these samples do not establish a
+  readiness latency gain.
+- Hosted pooler DNS resolved to three IPv4 records during this pass.
+  Native TCP returned `ECONNREFUSED` on ports 5432 and 6543. Screenshots and
+  performance measurements use the isolated fixture. Reproduction is in
+  the [frontend browser guide](../project-context/e2e-testing-guide.md#frontend-foundations-and-protected-surfaces).

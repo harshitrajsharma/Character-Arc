@@ -19,7 +19,7 @@ export type SidebarDestination = {
 }
 
 export function NavMain({ items }: { items: SidebarDestination[] }) {
-  const { setOpenMobile } = useSidebar()
+  const { dismissSidebarOverlay } = useSidebar()
 
   return (
     <SidebarMenu>
@@ -32,11 +32,15 @@ export function NavMain({ items }: { items: SidebarDestination[] }) {
             render={
               <BreadcrumbLink
                 href={item.url}
-                breadcrumb={item.breadcrumbLabel ? { label: item.breadcrumbLabel } : undefined}
+                breadcrumb={
+                  item.breadcrumbLabel
+                    ? { label: item.breadcrumbLabel }
+                    : undefined
+                }
                 prefetch={item.prefetch}
                 aria-label={item.title}
                 aria-current={item.current}
-                onNavigate={() => setOpenMobile(false)}
+                onNavigate={dismissSidebarOverlay}
               />
             }
           >

@@ -16,7 +16,10 @@ import {
 import type { NavigationTarget } from "@/components/tools/exam-prep/subjects/recommendations"
 import type { SubjectWithRelations } from "@/types/progressapp/domain"
 import { formatDateInTimeZone } from "@/lib/dates/local-date"
-import { getSubjectAssessmentData } from "@/lib/tools/exam-prep/linked-assessments"
+import {
+  getSubjectAssessmentData,
+  type SubjectAssessmentData,
+} from "@/lib/tools/exam-prep/linked-assessments"
 
 type SubjectPageParams = Promise<{
   workspaceSlug: string
@@ -124,16 +127,17 @@ export default async function SubjectPage({
     workspaceSlug,
     "core.exam-prep"
   ) // cache hit
-  const { exam } = await getExamDetail(workspace.id, workspaceSlug, examId)
-  // Note: exam ownership validated by [id]/layout.tsx — no getExamDetail call needed here.
-
-  const subjectWithRelations = await getExamSubjectDashboardData(
-    workspace.id,
-    installation.id,
-    examId,
-    subjectId,
-    workspace.userId
-  )
+  const [{ exam }, subjectWithRelations, routeFilters] = await Promise.all([
+    getExamDetail(workspace.id, workspaceSlug, examId),
+    getExamSubjectDashboardData(
+      workspace.id,
+      installation.id,
+      examId,
+      subjectId,
+      workspace.userId
+    ),
+    searchParams,
+  ])
 
   if (!subjectWithRelations) {
     notFound()
@@ -141,23 +145,22 @@ export default async function SubjectPage({
 
   subjectWithRelations.canManageAssessments = workspace.role !== "VIEWER"
   subjectWithRelations.assessmentViewerId = workspace.userId
-  try {
-    const linked = await getSubjectAssessmentData(
-      workspaceSlug,
-      examId,
-      subjectWithRelations
-    )
-    subjectWithRelations.linkedAssessments = linked.assessments
-    subjectWithRelations.assessmentToolAvailable = linked.available
-    subjectWithRelations.linkedAssessmentsHasMore = linked.hasMore
-  } catch (error) {
+  const assessmentData = getSubjectAssessmentData(
+    workspaceSlug,
+    examId,
+    subjectWithRelations
+  ).catch((error): SubjectAssessmentData => {
     console.error("Could not load linked subject assessments", error)
-    subjectWithRelations.linkedAssessmentsIssue =
-      "Mock tests could not be loaded. Refresh to try again."
-  }
+    return {
+      assessments: [],
+      available: false,
+      hasMore: false,
+      issue: "Assessments could not be loaded.",
+    }
+  })
 
   const initialNavigationTarget = getInitialNavigationTarget(
-    await searchParams,
+    routeFilters,
     subjectWithRelations
   )
   const localDate = formatDateInTimeZone(
@@ -168,7 +171,11 @@ export default async function SubjectPage({
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pt-16 pb-8 sm:pb-10 md:px-6 md:pt-24 xl:px-10">
       <SetNavbarBreadcrumbs
-        pathname={workspaceRoutes.examPrep.subject(workspaceSlug, examId, subjectId)}
+        pathname={workspaceRoutes.examPrep.subject(
+          workspaceSlug,
+          examId,
+          subjectId
+        )}
         segments={[
           {
             label: "Workspace",
@@ -191,6 +198,7 @@ export default async function SubjectPage({
         workspaceSlug={workspaceSlug}
         examId={examId}
         subject={subjectWithRelations}
+        assessmentData={assessmentData}
         localDate={localDate}
         initialNavigationTarget={initialNavigationTarget}
       />

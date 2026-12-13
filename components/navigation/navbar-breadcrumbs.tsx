@@ -30,7 +30,7 @@ export function NavbarBreadcrumbs({
       data-breadcrumb-phase={phase}
       layout={reduceMotion ? false : "size"}
       transition={{ duration: reduceMotion ? 0 : 0.18, ease: "easeOut" }}
-      className="relative flex max-w-[52vw] min-w-0 items-center gap-1.5 rounded-full border border-border/40 bg-background/50 p-1 shadow-2xs backdrop-blur-md xl:max-w-[58vw]"
+      className="glass-material relative flex max-w-[52vw] min-w-0 items-center gap-1.5 rounded-full border border-border/40 bg-background/50 p-1 shadow-2xs backdrop-blur-md xl:max-w-[58vw]"
     >
       {backHref ? (
         <BreadcrumbLink

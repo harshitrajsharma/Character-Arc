@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  use,
   useCallback,
   useContext,
   useMemo,
@@ -19,6 +20,7 @@ import type {
   SubjectWithRelations,
 } from "@/types/progressapp/domain"
 import type { NormalizedTestRecord } from "@/lib/tools/exam-prep/actions/test-actions"
+import type { SubjectAssessmentData } from "@/lib/tools/exam-prep/linked-assessments"
 import {
   upsertTestRecord as upsertTestRecordHelper,
   removeTestRecord as removeTestRecordHelper,
@@ -39,12 +41,16 @@ type SubjectProgressContextValue = {
 
 const SubjectProgressContext =
   createContext<SubjectProgressContextValue | null>(null)
+const SubjectAssessmentContext =
+  createContext<Promise<SubjectAssessmentData> | null>(null)
 
 export function SubjectProgressProvider({
   initialSubject,
+  assessmentData,
   children,
 }: {
   initialSubject: SubjectWithRelations
+  assessmentData: Promise<SubjectAssessmentData>
   children: ReactNode
 }) {
   const [sourceSubject, setSourceSubject] = useState(initialSubject)
@@ -127,9 +133,19 @@ export function SubjectProgressProvider({
 
   return (
     <SubjectProgressContext.Provider value={value}>
-      {children}
+      <SubjectAssessmentContext.Provider value={assessmentData}>
+        {children}
+      </SubjectAssessmentContext.Provider>
     </SubjectProgressContext.Provider>
   )
+}
+
+export function useSubjectAssessments() {
+  const assessmentData = useContext(SubjectAssessmentContext)
+  if (!assessmentData) {
+    throw new Error("useSubjectAssessments requires SubjectProgressProvider")
+  }
+  return use(assessmentData)
 }
 
 export function useSubjectProgress() {

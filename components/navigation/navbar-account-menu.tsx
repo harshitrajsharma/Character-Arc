@@ -26,10 +26,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { signOut } from "@/lib/auth/actions"
 import { cn } from "@/lib/utils"
-import {
-  getNavbarDestinations,
-  type NavbarUser,
-} from "./navbar-data"
+import { getNavbarDestinations, type NavbarUser } from "./navbar-data"
 
 type NavbarAccountMenuProps = {
   user: NavbarUser
@@ -55,7 +52,7 @@ export function NavbarAccountMenu({
           "size-9 rounded-full border border-border/80 p-0 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         )}
       >
-        <Avatar className="size-8">
+        <Avatar className="size-8 max-md:max-h-full max-md:max-w-full">
           {user.avatarUrl ? (
             <AvatarImage src={user.avatarUrl} alt={user.name} />
           ) : null}

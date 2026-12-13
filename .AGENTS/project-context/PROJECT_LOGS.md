@@ -1331,3 +1331,14 @@ Decomposed the monolithic component into 10 modular, single-responsibility subco
 ## 2026-12-13 — Production architecture and native learning modules
 
 Started from the merged assessment reliability baseline. Restricted author-only reads, upgraded the single-answer revision contract, separated learner and organizer workspace ownership for shared practice, and prepared bounded worker execution on Vercel. The product amendment makes Exam Prep and Assessments native in personal workspaces. Existing module IDs, routes, grants, and canonical state transitions carry forward. See the engineering validation and handoff files for verification and remaining gates.
+
+### 2026-12-14 — Ambient Spatial UI engineering
+
+Implemented scope-specific material and reduced-motion policies, responsive
+tablet navigation, fixed exam and recommendation geometry, independent
+subject Tests loading, and accessible assessment heatmap filtering. Kept
+published result and receipt states distinct on Workspace, deferred the
+builder's detail form, and reused ordered section projections. Added the
+[design handbook](./design-system.md) and reproducible browser regressions.
+The [engineering validation](../engineering/VALIDATION.md) records fixture
+scope and measured behavior.

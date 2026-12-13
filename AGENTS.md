@@ -53,6 +53,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 <!-- END:nextjs-agent-rules -->
 
 ## Character Arc design system
+Read the [design handbook](.AGENTS/project-context/design-system.md) before editing protected surfaces, shared materials, navigation or layout.
 Before choosing, adding, or changing frontend colors, read [`css-color-context.md`](.AGENTS/project-context/css-color-context.md). Treat `app/globals.css` as the implementation source of truth and use semantic tokens instead of hardcoded colors.
 
 ## Tool Architecture and Data Layer

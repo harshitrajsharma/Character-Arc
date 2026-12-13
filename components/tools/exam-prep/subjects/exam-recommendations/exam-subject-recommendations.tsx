@@ -104,9 +104,9 @@ export function ExamSubjectRecommendations({
   return (
     <section
       aria-labelledby="exam-recommendations-heading"
-      className="flex min-w-0 flex-col gap-3.5"
+      className="exam-recommendations flex min-w-0 flex-col gap-3.5"
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="exam-recommendation-heading flex flex-wrap items-center justify-between gap-3">
         <h2
           id="exam-recommendations-heading"
           className="min-w-0 font-heading text-lg font-semibold text-foreground"
@@ -126,7 +126,9 @@ export function ExamSubjectRecommendations({
       </div>
 
       {output.isComplete ? (
-        <CompletedRecommendations />
+        <div className="exam-recommendation-heading">
+          <CompletedRecommendations />
+        </div>
       ) : (
         <RecommendationRail labelledBy="exam-recommendations-heading">
           {lanes.map(({ lane, items }) => (

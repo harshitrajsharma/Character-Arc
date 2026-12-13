@@ -52,7 +52,7 @@ export default async function AppLayout({
             memberships={memberships}
             collapsible="icon"
             variant="sidebar"
-            className="top-15! z-40! h-[calc(100svh-60px)]!"
+            className="top-15! z-40! h-[calc(100svh-3.75rem)]!"
           />
           <SidebarInset className="bg-transparent pb-[calc(var(--mobile-nav-clearance)+0.75rem)] md:pb-0">
             {children}

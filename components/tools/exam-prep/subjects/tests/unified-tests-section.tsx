@@ -1,6 +1,13 @@
 "use client"
 
-import { useId, useMemo, useRef, useState, useTransition } from "react"
+import {
+  Suspense,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react"
 import {
   CalendarPlusIcon,
   Trash2Icon,
@@ -65,7 +72,10 @@ import {
   sortScheduledTests,
 } from "@/lib/tools/exam-prep/scheduled-test-selectors"
 import type { ScheduledTest } from "@/types/progressapp/domain"
-import { useSubjectProgress } from "../subject-progress-context"
+import {
+  useSubjectAssessments,
+  useSubjectProgress,
+} from "../subject-progress-context"
 import { SubjectTestPlannerDialog } from "./subject-test-planner-dialog"
 import { TestRecordDialog } from "./test-record-dialog"
 import { SubjectAssessmentLinkDialog } from "./subject-assessment-link-dialog"
@@ -94,7 +104,24 @@ type UnifiedTestsSectionProps = {
   localDate?: string
 }
 
-export function UnifiedTestsSection({
+export function UnifiedTestsSection(props: UnifiedTestsSectionProps) {
+  return (
+    <Suspense
+      fallback={
+        <div
+          role="status"
+          className="flex min-h-32 items-center gap-2 rounded-lg bg-muted/30 px-4 text-sm text-muted-foreground"
+        >
+          <Spinner aria-hidden="true" /> Loading tests…
+        </div>
+      }
+    >
+      <ResolvedTestsSection {...props} />
+    </Suspense>
+  )
+}
+
+function ResolvedTestsSection({
   workspaceSlug,
   examId,
   subjectId,
@@ -103,6 +130,12 @@ export function UnifiedTestsSection({
   records,
   localDate,
 }: UnifiedTestsSectionProps) {
+  const {
+    assessments,
+    available: toolAvailable,
+    hasMore,
+    issue,
+  } = useSubjectAssessments()
   const {
     subject,
     upsertScheduledTest,
@@ -181,10 +214,7 @@ export function UnifiedTestsSection({
   }, [chapterId, subject.scheduledTests, today])
 
   const { scheduled, standalone } = joinTestRecords(scheduledTests, records)
-  const linkedAssessments = assessmentsForScope(
-    subject.linkedAssessments ?? [],
-    chapterId
-  )
+  const linkedAssessments = assessmentsForScope(assessments, chapterId)
   const filteredAssessments = filterSubjectAssessments(
     linkedAssessments,
     assessmentFilter,
@@ -201,8 +231,6 @@ export function UnifiedTestsSection({
       "this chapter")
     : subject.name
   const canWrite = subject.canManageAssessments !== false
-  const toolAvailable =
-    subject.assessmentToolAvailable !== false && !subject.linkedAssessmentsIssue
   const totalAssessmentPages = Math.max(
     1,
     Math.ceil(filteredAssessments.length / 10)
@@ -387,7 +415,7 @@ export function UnifiedTestsSection({
               >
                 <PlusIcon data-icon="inline-start" /> Create assessment
               </Button>
-            ) : subject.assessmentToolAvailable === false ? (
+            ) : !toolAvailable && !issue ? (
               <Button
                 variant="outline"
                 className="min-h-11"
@@ -454,14 +482,12 @@ export function UnifiedTestsSection({
           </div>
         ) : null}
       </div>
-      {subject.linkedAssessmentsIssue ? (
+      {issue ? (
         <div
           role="status"
           className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2"
         >
-          <p className="text-sm text-muted-foreground">
-            {subject.linkedAssessmentsIssue}
-          </p>
+          <p className="text-sm text-muted-foreground">{issue}</p>
           <Button
             variant="outline"
             size="sm"
@@ -477,12 +503,10 @@ export function UnifiedTestsSection({
       0 ? (
         <div className="rounded-lg bg-muted/30 px-4 py-5">
           <p className="text-sm font-medium">
-            {subject.linkedAssessmentsIssue
-              ? "No scheduled or recorded tests yet"
-              : "No tests yet"}
+            {issue ? "No scheduled or recorded tests yet" : "No tests yet"}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            {subject.linkedAssessmentsIssue
+            {issue
               ? "Retry loading assessments to see available papers. External plans and recorded results remain usable."
               : toolAvailable
                 ? "Create an assessment for this study area, link an existing one, or record an external result."
@@ -629,7 +653,7 @@ export function UnifiedTestsSection({
               ) : null}
             </div>
           ) : null}
-          {subject.linkedAssessmentsHasMore ? (
+          {hasMore ? (
             <p className="py-3 text-xs text-muted-foreground">
               Showing the latest 100 matching assessments. Older papers remain
               available in the assessment library.

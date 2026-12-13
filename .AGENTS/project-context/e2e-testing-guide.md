@@ -212,3 +212,28 @@ node --import tsx scripts/e2e-breadcrumb-navigation.mjs PAPER_ID ATTEMPT_ID EXAM
 The assertions cover slow response handoffs, rendered hierarchy, ancestor
 identity, overlapping labels, width regressions, browser history, reduced
 motion and recovery from a missing resource.
+
+## Frontend foundations and protected surfaces
+
+Run the production build against the disposable local fixture. Choose an exam
+with visible recommendations and one of its authorized subjects. The assessment
+fixture creates an immutable three-question paper with interleaved sections and
+correct, incorrect and skipped responses. It validates the loopback database
+and explicit mutation opt-in before touching data.
+
+```bash
+bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 \
+  node --import tsx scripts/seed-ui-foundations-fixture.ts
+bash scripts/cloud-fixture/run.sh env E2E_BASE_URL=http://127.0.0.1:3210 \
+  E2E_DELAY_LINKED_ASSESSMENTS=1 node --import tsx scripts/e2e-ui-foundations.mjs \
+  EXAM_UUID SUBJECT_UUID FIXTURE_ATTEMPT_UUID FIXTURE_PAPER_UUID
+```
+
+The browser test checks viewport geometry before and after resizing, 200% root
+text, the tablet rail, recommendation edge alignment, protected notification
+material, reduced preferences, focus return, heatmap contrast and order, and
+lazy builder settings. It saves screenshots and numeric results under ignored
+`scratch/ui-foundations` by default. The optional delayed Tests scenario takes
+a short transaction lock against the dedicated fixture on loopback. It verifies
+that the syllabus is visible before the assessment data arrives, then checks
+that Tests appears after release. Leave that flag off for hosted browser checks.
