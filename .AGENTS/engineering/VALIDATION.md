@@ -131,3 +131,12 @@ bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 E2E_BASE_URL=http://
   Native TCP returned `ECONNREFUSED` on ports 5432 and 6543. Screenshots and
   performance measurements use the isolated fixture. Reproduction is in
   the [frontend browser guide](../project-context/e2e-testing-guide.md#frontend-foundations-and-protected-surfaces).
+- `npm run verify` passed Prisma and manifest validation, TypeScript, runtime
+  lint, and 607 automated tests. Chromium passed the original breadcrumb
+  continuity, history, reduced-motion and recovery checks and the full
+  assessment authoring, calculator, journal reload, finalization, result,
+  sharing and anonymous discovery workflow.
+- A populated syllabus completed six measured checklist saves with zero route
+  invalidations. Rapid mobile changes and failed-write recovery passed in the
+  same isolated review. Authenticated MCP settings, secret masking, discovery,
+  authorization boundaries and three bounded inventory reads passed.
