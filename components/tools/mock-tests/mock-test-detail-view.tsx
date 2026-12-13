@@ -98,6 +98,7 @@ export function MockTestDetailView({
           <AttemptHistoryList
             workspaceSlug={workspaceSlug}
             assessmentId={assessment.id}
+            assessmentTitle={assessment.title}
             history={history}
             canResume={
               canWrite &&

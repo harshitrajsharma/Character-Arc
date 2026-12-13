@@ -21,6 +21,7 @@ import {
   Trash2Icon,
 } from "lucide-react"
 import { toast } from "sonner"
+import dynamic from "next/dynamic"
 
 import {
   AlertDialog,
@@ -85,7 +86,6 @@ import {
   DropdownMenuItem,
   DropdownMenuGroup,
 } from "@/components/ui/dropdown-menu"
-import { BlueprintFormFields } from "@/components/tools/mock-tests/blueprint-form-fields"
 import type {
   AssessmentDetail,
   QuestionBankItem,
@@ -94,6 +94,23 @@ import type {
 
 type Entry = AssessmentDetail["questions"][number] & { isNew?: boolean }
 type ViewMode = "build" | "preview"
+
+const BlueprintFormFields = dynamic(
+  () =>
+    import("./blueprint-form-fields").then(
+      (module) => module.BlueprintFormFields
+    ),
+  {
+    loading: () => (
+      <p
+        role="status"
+        className="flex items-center gap-2 px-6 py-5 text-sm text-muted-foreground"
+      >
+        <Spinner aria-hidden="true" /> Loading assessment details…
+      </p>
+    ),
+  }
+)
 
 type SavedSnapshot = {
   title: string
@@ -516,27 +533,25 @@ export function AssessmentBuilder({
   )
 
   const sectionStats = useMemo(() => {
-    const map = new Map<string, { count: number; marks: number }>()
+    const map = new Map<
+      string,
+      { entries: Entry[]; ids: string[]; marks: number; title: string }
+    >()
     for (const sec of sections) {
-      map.set(sec.key, { count: 0, marks: 0 })
+      map.set(sec.key, { entries: [], ids: [], marks: 0, title: sec.title })
     }
-    let unassignedCount = 0
-    let unassignedMarks = 0
+    const unassigned: { entries: Entry[]; ids: string[] } = {
+      entries: [],
+      ids: [],
+    }
     for (const entry of entries) {
-      const key = entry.section?.trim()
-      if (key && map.has(key)) {
-        const curr = map.get(key)!
-        curr.count += 1
-        curr.marks += Number.isFinite(entry.marks) ? entry.marks : 0
-      } else {
-        unassignedCount += 1
-        unassignedMarks += Number.isFinite(entry.marks) ? entry.marks : 0
-      }
+      const group = entry.section ? map.get(entry.section) : undefined
+      const target = group ?? unassigned
+      target.entries.push(entry)
+      target.ids.push(entry.id)
+      if (group) group.marks += Number.isFinite(entry.marks) ? entry.marks : 0
     }
-    return {
-      sectionMap: map,
-      unassigned: { count: unassignedCount, marks: unassignedMarks },
-    }
+    return { sectionMap: map, unassigned }
   }, [sections, entries])
 
   const paperMarks = useMemo(
@@ -859,6 +874,17 @@ export function AssessmentBuilder({
     subjectReturnHref
   )
 
+  const newQuestionBreadcrumb = {
+    label: "New question",
+    ancestors: [
+      {
+        label: assessment.title,
+        href: workspaceRoutes.mockTests.edit(workspaceSlug, assessment.id),
+        id: workspaceRoutes.mockTests.detail(workspaceSlug, assessment.id),
+      },
+    ],
+  }
+
   function focusIssue(issue: BuilderIssue) {
     setShowErrors(true)
     if (!issue.settings) setViewMode("build")
@@ -1067,9 +1093,12 @@ export function AssessmentBuilder({
     return () => window.removeEventListener("keydown", key)
   }, [])
 
-  function renderQuestionItem(entry: Entry, siblingIds: string[]) {
+  function renderQuestionItem(
+    entry: Entry,
+    siblingIds: string[],
+    indexInSiblings: number
+  ) {
     const isExpanded = Boolean(expandedIds[entry.id])
-    const indexInSiblings = siblingIds.indexOf(entry.id)
     const isFirstInSiblings = indexInSiblings === 0
     const isLastInSiblings = indexInSiblings === siblingIds.length - 1
 
@@ -1095,7 +1124,7 @@ export function AssessmentBuilder({
             marks: entry.marks,
             negativeMarks: entry.negativeMarks,
             section:
-              sections.find((s) => s.key === entry.section)?.title ??
+              sectionStats.sectionMap.get(entry.section ?? "")?.title ??
               entry.section,
           }}
           expanded={isExpanded}
@@ -1578,7 +1607,9 @@ export function AssessmentBuilder({
                   <Button
                     variant="outline"
                     className="h-11"
-                    onClick={() => navigation.request(newQuestionHref)}
+                    onClick={() =>
+                      navigation.request(newQuestionHref, newQuestionBreadcrumb)
+                    }
                   >
                     New question
                   </Button>
@@ -1586,16 +1617,14 @@ export function AssessmentBuilder({
               </div>
             ) : null}
             {sections.map((section, index) => {
-              const group = entries.filter(
-                (entry) => entry.section === section.key
-              )
-              const siblingIds = group.map((entry) => entry.id)
+              const group = sectionStats.sectionMap.get(section.key)
+              if (!group) return null
               return (
                 <BuilderQuestionSection
                   key={section.key}
                   section={section}
-                  questionCount={group.length}
-                  marks={group.reduce((sum, entry) => sum + entry.marks, 0)}
+                  questionCount={group.entries.length}
+                  marks={group.marks}
                   open={!collapsedSections[section.key]}
                   onOpenChange={(open) =>
                     setCollapsedSections((current) => ({
@@ -1658,34 +1687,30 @@ export function AssessmentBuilder({
                     </DropdownMenu>
                   }
                 >
-                  {group.map((entry) => renderQuestionItem(entry, siblingIds))}
+                  {group.entries.map((entry, position) =>
+                    renderQuestionItem(entry, group.ids, position)
+                  )}
                 </BuilderQuestionSection>
               )
             })}
-            {(() => {
-              const group = sections.length
-                ? entries.filter(
-                    (entry) => !sections.some((s) => s.key === entry.section)
-                  )
-                : entries
-              return group.length ? (
-                <div className="min-w-0">
-                  {sections.length ? (
-                    <h3 className="mb-3 text-sm font-semibold">
-                      Unassigned questions
-                    </h3>
-                  ) : null}
-                  <ul className="grid min-w-0 gap-3">
-                    {group.map((entry) =>
-                      renderQuestionItem(
-                        entry,
-                        group.map((e) => e.id)
-                      )
-                    )}
-                  </ul>
-                </div>
-              ) : null
-            })()}
+            {sectionStats.unassigned.entries.length > 0 ? (
+              <div className="min-w-0">
+                {sections.length ? (
+                  <h3 className="mb-3 text-sm font-semibold">
+                    Unassigned questions
+                  </h3>
+                ) : null}
+                <ul className="grid min-w-0 gap-3">
+                  {sectionStats.unassigned.entries.map((entry, position) =>
+                    renderQuestionItem(
+                      entry,
+                      sectionStats.unassigned.ids,
+                      position
+                    )
+                  )}
+                </ul>
+              </div>
+            ) : null}
           </section>
         )}
       </div>
@@ -1708,7 +1733,7 @@ export function AssessmentBuilder({
         assessmentId={assessment.id}
         onCreate={() => {
           setShowBank(false)
-          navigation.request(newQuestionHref)
+          navigation.request(newQuestionHref, newQuestionBreadcrumb)
         }}
         sections={sections}
         target={bankTargetSection}
@@ -1913,33 +1938,35 @@ export function AssessmentBuilder({
             inert={busy}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           >
-            <BlueprintFormFields
-              errors={fieldErrors}
-              title={title}
-              setTitle={setTitle}
-              instructions={instructions}
-              setInstructions={setInstructions}
-              paperType={paperType}
-              setPaperType={setPaperType}
-              examTag={examTag}
-              setExamTag={setExamTag}
-              subjects={subjectsText}
-              setSubjects={setSubjectsText}
-              durationMinutes={duration}
-              setDurationMinutes={setDuration}
-              totalMarks={totalMarks}
-              setTotalMarks={setTotalMarks}
-              passingBenchmark={passingBenchmark}
-              setPassingBenchmark={(val) =>
-                setPassingBenchmark(val === "" ? 0 : val)
-              }
-              distinctionBenchmark={distinctionBenchmark}
-              setDistinctionBenchmark={(val) =>
-                setDistinctionBenchmark(val === "" ? 0 : val)
-              }
-              calculatorAllowed={calculatorAllowed}
-              setCalculatorAllowed={setCalculatorAllowed}
-            />
+            {isSettingsOpen ? (
+              <BlueprintFormFields
+                errors={fieldErrors}
+                title={title}
+                setTitle={setTitle}
+                instructions={instructions}
+                setInstructions={setInstructions}
+                paperType={paperType}
+                setPaperType={setPaperType}
+                examTag={examTag}
+                setExamTag={setExamTag}
+                subjects={subjectsText}
+                setSubjects={setSubjectsText}
+                durationMinutes={duration}
+                setDurationMinutes={setDuration}
+                totalMarks={totalMarks}
+                setTotalMarks={setTotalMarks}
+                passingBenchmark={passingBenchmark}
+                setPassingBenchmark={(val) =>
+                  setPassingBenchmark(val === "" ? 0 : val)
+                }
+                distinctionBenchmark={distinctionBenchmark}
+                setDistinctionBenchmark={(val) =>
+                  setDistinctionBenchmark(val === "" ? 0 : val)
+                }
+                calculatorAllowed={calculatorAllowed}
+                setCalculatorAllowed={setCalculatorAllowed}
+              />
+            ) : null}
           </fieldset>
 
           <div className="flex shrink-0 items-center justify-end border-t border-border px-6 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -2020,7 +2047,8 @@ export function AssessmentBuilder({
               {(() => {
                 if (!deletingSection) return null
                 const count =
-                  sectionStats.sectionMap.get(deletingSection.key)?.count ?? 0
+                  sectionStats.sectionMap.get(deletingSection.key)?.entries
+                    .length ?? 0
                 if (count > 0) {
                   return (
                     <>

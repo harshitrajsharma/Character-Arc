@@ -14,10 +14,7 @@ import {
 } from "./navbar-data"
 import { NavbarNotifications } from "./navbar-notifications"
 import { NavbarPrimaryLinks } from "./navbar-primary-links"
-import {
-  NavbarBreadcrumbs,
-  resolvePathnameBreadcrumbs,
-} from "./navbar-breadcrumbs"
+import { NavbarBreadcrumbs } from "./navbar-breadcrumbs"
 import { useBreadcrumb } from "./breadcrumb-context"
 import { NavbarSearch } from "./navbar-search"
 import { NavClock } from "./nav-clock"
@@ -51,16 +48,13 @@ export function Navbar({ user, memberships }: NavbarProps) {
       : "/workspace"
     : "/"
 
-  const resolvedBreadcrumbs =
-    breadcrumbs ?? resolvePathnameBreadcrumbs(pathname, primaryWorkspaceSlug)
-
   return (
-    <header className="fixed inset-x-0 top-0 z-30 w-full bg-transparent backdrop-blur-xl">
+    <header className="glass-material fixed inset-x-0 top-0 z-30 w-full bg-transparent backdrop-blur-xl">
       {user ? <NavbarDayBackdrop /> : null}
-      <div className="flex h-15 items-center gap-2 px-4 md:gap-14">
+      <div className="flex h-15 min-w-0 items-center gap-2 px-[min(1rem,4vw)] max-md:flex-wrap max-md:content-center max-md:gap-y-0 md:gap-3 md:px-4 lg:gap-6 xl:gap-14">
         <Link
           href={homeHref}
-          className="min-w-0 justify-self-start rounded-md outline-none focus-visible:ring-3 focus-visible:ring-brand-neon-line"
+          className="min-w-0 justify-self-start rounded-md wrap-anywhere outline-none focus-visible:ring-3 focus-visible:ring-brand-neon-line"
           aria-label={user ? "Character Arc workspace" : "Character Arc home"}
         >
           <CharacterArcLogo />
@@ -69,11 +63,8 @@ export function Navbar({ user, memberships }: NavbarProps) {
         {user ? (
           <div className="hidden min-w-0 items-center justify-start md:flex xl:pointer-events-none xl:absolute xl:inset-y-0 xl:left-1/2 xl:w-full xl:max-w-6xl xl:-translate-x-1/2 xl:px-16">
             <div className="pointer-events-auto min-w-0">
-              {resolvedBreadcrumbs?.segments.length ? (
-                <NavbarBreadcrumbs
-                  pathname={pathname}
-                  state={resolvedBreadcrumbs}
-                />
+              {breadcrumbs?.segments.length ? (
+                <NavbarBreadcrumbs pathname={pathname} state={breadcrumbs} />
               ) : (
                 <NavbarPrimaryLinks
                   active={active}
@@ -84,8 +75,8 @@ export function Navbar({ user, memberships }: NavbarProps) {
           </div>
         ) : null}
 
-        <div className="ml-auto flex min-w-0 items-center gap-1 text-muted-foreground">
-          <NavClock />
+        <div className="ml-auto flex max-w-full min-w-0 items-center gap-1 text-muted-foreground max-md:shrink-0 max-md:[&>button:not([data-nav-clock])]:max-w-[12vw]">
+          <NavClock className="min-w-0 md:shrink-0" />
           {user ? (
             <>
               <NavbarSearch memberships={memberships} />
@@ -102,7 +93,7 @@ export function Navbar({ user, memberships }: NavbarProps) {
             className="mx-2 hidden h-7 w-px bg-border md:block"
           />
 
-          <DayPulse />
+          <DayPulse className="md:w-24 lg:w-40" />
         </div>
       </div>
     </header>

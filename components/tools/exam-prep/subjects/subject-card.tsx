@@ -1,6 +1,6 @@
 "use client"
 
-import Link from "next/link"
+import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
 import { Book, Target } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -47,8 +47,9 @@ export function SubjectCard({
   } = subject.progress
 
   return (
-    <div className="group relative h-full transform-gpu transition-all duration-300 hover:z-10">
-      <Link
+    <div className="group relative h-full transform-gpu hover:z-10">
+      <BreadcrumbLink
+        breadcrumb={{ label: subject.name }}
         href={workspaceRoutes.examPrep.subject(
           workspaceSlug,
           examId,
@@ -70,13 +71,14 @@ export function SubjectCard({
       >
         <Card
           className={cn(
-            "relative h-full border border-white/10 p-4 transition-all duration-300",
+            "relative h-full border border-white/10 p-4 duration-300 motion-safe:transition-[scale,box-shadow,border-color,background-color]",
             categoryVariants[category].cardHover,
-            "group-hover:scale-[1.02] group-hover:border-white/30 group-hover:shadow-xl dark:group-hover:border-white/20",
+            "group-hover:border-white/30 group-hover:shadow-xl motion-safe:group-hover:scale-[1.02] dark:group-hover:border-white/20",
             "before:absolute before:inset-0 before:rounded-lg before:bg-linear-to-b before:from-white/5 before:to-black/5 before:dark:from-white/5 before:dark:to-black/20",
             "after:absolute after:inset-0 after:rounded-lg after:bg-background/5 after:opacity-0",
             "hover:after:opacity-100",
-            isDragging && "scale-[1.01] border-brand-neon-line shadow-xl"
+            isDragging &&
+              "border-brand-neon-line shadow-xl motion-safe:scale-[1.01]"
           )}
         >
           <div className="relative z-10 space-y-4">
@@ -209,8 +211,7 @@ export function SubjectCard({
           </div>
         </Card>
         <NavigationLinkFeedback />
-      </Link>
+      </BreadcrumbLink>
     </div>
   )
 }
-

@@ -1,35 +1,41 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useBreadcrumbPush } from "@/components/navigation/breadcrumb-link"
+import type { BreadcrumbHint } from "@/components/navigation/breadcrumb-model"
 
 /** Preserve local authoring work across links, browser Back and reload. */
 export function useBuilderNavigation(dirty: boolean, busy: boolean) {
-  const router = useRouter()
+  const push = useBreadcrumbPush()
+  const pendingHint = useRef<BreadcrumbHint | undefined>(undefined)
   const [pending, setPending] = useState<string | null>(null)
   const bypass = useRef(false)
   const sentinel = useRef(false)
   const request = useCallback(
-    (href: string) => {
+    (href: string, hint?: BreadcrumbHint) => {
       if (busy) return
-      if (dirty) setPending(href)
-      else router.push(href)
+      if (dirty) {
+        pendingHint.current = hint
+        setPending(href)
+      } else push(href, hint)
     },
-    [dirty, busy, router]
+    [dirty, busy, push]
   )
   const leave = useCallback(
     (href: string) => {
       bypass.current = true
+      const hint = pendingHint.current
+      pendingHint.current = undefined
       setPending(null)
       if (href === "__back__") window.history.go(sentinel.current ? -2 : -1)
       else {
         const target = new URL(href, window.location.href)
         if (target.origin === window.location.origin)
-          router.push(target.pathname + target.search + target.hash)
+          push(target.pathname + target.search + target.hash, hint)
         else window.location.assign(target.href)
       }
     },
-    [router]
+    [push]
   )
   useEffect(() => {
     if (!dirty && !busy) return
@@ -63,6 +69,7 @@ export function useBuilderNavigation(dirty: boolean, busy: boolean) {
         return
       event.preventDefault()
       event.stopPropagation()
+      pendingHint.current = undefined
       if (!busy) setPending(url.href)
     }
     window.addEventListener("beforeunload", unload)
@@ -83,6 +90,7 @@ export function useBuilderNavigation(dirty: boolean, busy: boolean) {
     function pop() {
       if (!sentinel.current || bypass.current) return
       window.history.go(1)
+      pendingHint.current = undefined
       if (!busy) setPending("__back__")
     }
     window.addEventListener("popstate", pop)

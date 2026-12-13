@@ -74,7 +74,9 @@ export async function getAttemptHistoryAction(input: {
           maxScore: true,
           startedAt: true,
           submittedAt: true,
-          assessment: { select: { block: { select: { title: true } } } },
+          assessment: {
+            select: { workspaceId: true, block: { select: { title: true } } },
+          },
         },
       })
       return {
@@ -98,6 +100,7 @@ export async function getAttemptHistoryAction(input: {
               : null,
             assessmentId: row.assessmentId,
             assessmentTitle: row.assessment.block.title,
+            isShared: row.assessment.workspaceId !== context.workspaceId,
             status: row.status.toLowerCase() as RecentAttemptItem["status"],
             score,
             maxScore,

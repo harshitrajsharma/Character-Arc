@@ -83,6 +83,7 @@ export type RecentAttemptItem = {
   id: string
   assessmentId: string
   assessmentTitle: string
+  isShared?: boolean
   status: "in_progress" | "submitted" | "evaluated" | "abandoned"
   score: number | null
   maxScore: number | null
@@ -354,7 +355,9 @@ export async function getMockTestsOverview(
         maxScore: true,
         startedAt: true,
         submittedAt: true,
-        assessment: { select: { block: { select: { title: true } } } },
+        assessment: {
+          select: { workspaceId: true, block: { select: { title: true } } },
+        },
       },
       orderBy: { startedAt: "desc" },
       take: 5,
@@ -436,6 +439,7 @@ export async function getMockTestsOverview(
         id: attempt.id,
         assessmentId: attempt.assessmentId,
         assessmentTitle: attempt.assessment.block.title,
+        isShared: attempt.assessment.workspaceId !== workspaceId,
         status: attempt.status.toLowerCase() as RecentAttemptItem["status"],
         score,
         maxScore,

@@ -1,4 +1,4 @@
-import Link from "next/link"
+import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
 import { ArrowRightIcon, type LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
@@ -42,8 +42,9 @@ export function ToolListRow({
 
   return (
     <article className="group relative border-b border-border last:border-b-0 focus-within:bg-accent hover:bg-accent">
-      <Link
+      <BreadcrumbLink
         href={href}
+        breadcrumb={{ label: title }}
         prefetch={prefetch}
         className={cn(
           "grid min-h-20 min-w-0 grid-cols-[2.75rem_minmax(0,1fr)_1.5rem] items-start gap-x-3 px-3 py-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/30 sm:grid-cols-[3rem_minmax(0,1fr)_1.5rem] sm:gap-x-4 sm:px-4 lg:grid-cols-[3rem_minmax(0,1fr)_13rem_11rem_1.5rem] lg:items-center",
@@ -119,7 +120,7 @@ export function ToolListRow({
           aria-hidden="true"
         />
         <NavigationLinkFeedback />
-      </Link>
+      </BreadcrumbLink>
       {trailingAction ? (
         <div className="absolute top-3 right-3 z-10 lg:top-1/2 lg:right-4 lg:-translate-y-1/2">
           {trailingAction}

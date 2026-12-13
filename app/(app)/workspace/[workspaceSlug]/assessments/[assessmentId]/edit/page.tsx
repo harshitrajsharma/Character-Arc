@@ -18,15 +18,20 @@ export default async function EditMockTestPage({
   searchParams: Promise<{ added?: string; section?: string; returnTo?: string }>
 }) {
   const { workspaceSlug, assessmentId } = await params
-  const query = await searchParams
-  const assessment = await getAssessmentDetail(workspaceSlug, assessmentId)
+  const [query, assessment] = await Promise.all([
+    searchParams,
+    getAssessmentDetail(workspaceSlug, assessmentId),
+  ])
   if (!assessment) notFound()
-  const workspace = await getWorkspaceIdentity(workspaceSlug)
-  const study = await resolveSubjectTestsReturn(workspaceSlug, query.returnTo)
+  const [workspace, study] = await Promise.all([
+    getWorkspaceIdentity(workspaceSlug),
+    resolveSubjectTestsReturn(workspaceSlug, query.returnTo),
+  ])
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 pt-20 pb-44 font-sans text-foreground sm:pb-28 md:px-6 xl:px-10">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.mockTests.edit(workspaceSlug, assessmentId)}
         segments={[
           {
             label: "Workspace",
@@ -36,7 +41,10 @@ export default async function EditMockTestPage({
             label: "Assessments",
             href: workspaceRoutes.mockTests.home(workspaceSlug),
           },
-          { label: assessment.title || "Assessment builder" },
+          {
+            label: assessment.title || "Assessment builder",
+            id: workspaceRoutes.mockTests.detail(workspaceSlug, assessmentId),
+          },
         ]}
         backHref={
           study?.returnHref ??

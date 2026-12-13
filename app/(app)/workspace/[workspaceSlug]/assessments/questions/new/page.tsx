@@ -34,6 +34,7 @@ export default async function NewQuestionPage({
   return (
     <main className="mx-auto w-full max-w-7xl min-w-0 px-4 pt-20 pb-28 sm:px-6 sm:pt-24 sm:pb-12 xl:px-10">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.mockTests.questionNew(workspaceSlug)}
         segments={[
           {
             label: "Workspace",

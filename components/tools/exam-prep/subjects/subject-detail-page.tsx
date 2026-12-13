@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react"
 import type { SubjectWithRelations } from "@/types/progressapp/domain"
+import type { SubjectAssessmentData } from "@/lib/tools/exam-prep/linked-assessments"
 import { cn } from "@/lib/utils"
 import { Card, CardContent } from "@/components/ui/card"
 
@@ -28,17 +29,22 @@ export function SubjectDetailPage({
   workspaceSlug,
   examId,
   subject,
+  assessmentData,
   localDate,
   initialNavigationTarget = null,
 }: {
   workspaceSlug: string
   examId: string
   subject: SubjectWithRelations
+  assessmentData: Promise<SubjectAssessmentData>
   localDate: string
   initialNavigationTarget?: NavigationTarget | null
 }) {
   return (
-    <SubjectProgressProvider initialSubject={subject}>
+    <SubjectProgressProvider
+      initialSubject={subject}
+      assessmentData={assessmentData}
+    >
       <SubjectDetailContent
         workspaceSlug={workspaceSlug}
         examId={examId}

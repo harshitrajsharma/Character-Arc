@@ -2,6 +2,7 @@
 
 import { useId } from "react"
 import Link from "next/link"
+import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
 import {
   ArchiveIcon,
   CheckCircle2Icon,
@@ -204,14 +205,15 @@ export function AssessmentCard({
         <div className="flex w-full min-w-0 flex-col gap-2">
           <CardTitle>
             <h3 id={titleId}>
-              <Link
+              <BreadcrumbLink
                 href={detailHref}
+                breadcrumb={workspaceItem ? { label: item.title, id: workspaceRoutes.mockTests.detail(workspaceSlug, item.id) } : undefined}
                 title={item.title}
                 data-card-link
                 className="block leading-6 after:absolute after:inset-0 after:z-10 after:rounded-lg hover:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-offset-2 focus-visible:after:ring-offset-background"
               >
                 <span className="line-clamp-2 break-words">{item.title}</span>
-              </Link>
+              </BreadcrumbLink>
             </h3>
           </CardTitle>
           {description ? (

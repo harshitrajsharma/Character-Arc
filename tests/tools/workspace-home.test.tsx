@@ -40,6 +40,7 @@ const data: WorkspaceHomeData = {
   today: "2026-11-12",
   scheduledTests: [],
   latestResult: result,
+  pendingSubmission: null,
   exams: [
     {
       id: "exam",
@@ -57,7 +58,6 @@ const data: WorkspaceHomeData = {
       durationMinutes: 90,
     },
   ],
-  attempts: [result],
 }
 
 describe("workspace-first navigation", () => {
@@ -172,7 +172,6 @@ describe("workspace home outcomes", () => {
           hasAssessments: false,
           exams: [],
           papers: [],
-          attempts: [],
           latestResult: null,
         }}
       />
@@ -200,31 +199,23 @@ describe("workspace home outcomes", () => {
     )
   })
 
-  test("pending and abandoned attempts have no unavailable review destination", () => {
+  test("a scheduled submission links to its receipt without implying a released result", () => {
     const html = renderToStaticMarkup(
       <WorkspaceHomeView
         data={{
           ...data,
-          attempts: [
-            {
-              ...data.attempts[0],
-              id: "pending",
-              status: "submitted",
-              score: null,
-            },
-            {
-              ...data.attempts[0],
-              id: "abandoned",
-              status: "abandoned",
-              score: null,
-            },
-          ],
+          latestResult: null,
+          pendingSubmission: {
+            id: "pending",
+            title: "Submitted paper",
+            processing: "scheduled",
+          },
         }}
       />
     )
-    expect(html).toContain("awaiting evaluation")
-    expect(html).not.toContain("/attempts/pending/analysis")
-    expect(html).not.toContain("/attempts/abandoned/analysis")
+    expect(html).toContain("Result scheduled for release")
+    expect(html).toContain("/attempts/pending/analysis")
+    expect(html).not.toContain("Review answers")
   })
 
   test("places a test scheduled for the workspace's today before ordinary study", () => {
@@ -257,9 +248,6 @@ describe("workspace home outcomes", () => {
           ...data,
           workspace: { ...data.workspace, role: "VIEWER" },
           activeAttempt: { id: "pinned", title: "Pinned test" },
-          attempts: [
-            { ...data.attempts[0], id: "active", status: "in_progress" },
-          ],
         }}
       />
     )

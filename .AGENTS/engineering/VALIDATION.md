@@ -1,5 +1,15 @@
 # Validation
 
+## Global breadcrumb presentation
+
+- Authenticated Chromium tested assessment details and analysis in both directions. In the 1440 × 900 fixture, the old forward width sampled at 522 → 280 → 515 px and the old return at 515 → 243 → 522 px. The new runs transitioned between 522 and 515 px with just the two valid trails and no overlapping labels.
+- The frame regression checks common ancestor item and link identity, delayed RSC responses, authoring, the Exam Prep overview, subjects, Question Bank, browser Back and Forward, reduced motion, rapid Review and Edit, missing resources and workspace switching. The result link anticipates Analysis before the delayed URL commit.
+- A controlled synthetic rename confirmed that the analysis metadata replaces the anticipated paper label with the pinned title while preserving the same link node. Returning to the paper restored the current title.
+- A deliberately interrupted RSC request recovered through the App Router's document fallback. A compatibility redirect settled on the authorized Exam Prep page. A denied workspace showed the unavailable state with no prior entity labels. The full assessment browser suite and existing workspace, mobile, sidebar and top-bar checks also passed.
+- Reproduce these workflows with [the browser guide](../project-context/e2e-testing-guide.md#global-breadcrumb-navigation). The recordings compare the same fixture assessment and evaluated attempt.
+
+## Earlier product engineering
+
 - Baseline browser measurement completed with no uncaught page exceptions. See [baseline](BASELINE.md).
 - `git apply --reverse --check` matched the preserved environment patch before the cloud setup checkpoint.
 - `npm run verify` passed Prisma validation, tool manifests, TypeScript, runtime lint and 564 tests. Scoped lint also passed for edited scripts. Broad lint had a previously recorded baseline of 48 errors and six warnings outside the mission changes.
@@ -89,3 +99,44 @@ The manual phase issued 8,358 SQL statements. The 3-second receipt target remain
 ```bash
 bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 E2E_BASE_URL=http://127.0.0.1:3207 ASSESSMENT_BENCHMARK_DB_SUFFIX=releasequiet65 ASSESSMENT_BENCHMARK_QUESTIONS=65 ASSESSMENT_BENCHMARK_VERSIONED=1 node --import tsx scripts/benchmark-assessment-submissions.ts 500
 ```
+
+## Ambient Spatial UI engineering
+
+- The production build compiled and passed type checking and static generation.
+  The underlying breadcrumb controller is the `a57463c` baseline. Routine
+  themes keep their existing compositing values.
+- Production-mode Chromium on the isolated fixture captured exam widths of
+  1440, 1280, 1024, 768 and 390 CSS px without document overflow. Earlier
+  peaks were 1444, 1300 and 1060 px at the first three viewports. At 390 px,
+  a 200% root-size probe reduced the peak from 458 px to 390 px. Chrome's
+  native Page Zoom setting was also tested separately at 200%. The CSS
+  viewport and document both measured 400 px, with device pixel ratio 2.
+- The accessible heatmap uses ordinary-text contrast pairs. Computed
+  correct/incorrect/skipped ratios were 5.18/4.77/5.84 in light mode and
+  8.01/6.89/5.68 in dark mode. Chromium exercised keyboard section
+  selection and returned to the canonical question order. The synthetic
+  paper uses noncontiguous ordinals and a real section named ALL.
+- Learning rendered with a visible Tests fallback while the isolated
+  assessment query was held behind a short transaction lock. After
+  release, the Tests panel recovered and rendered its heading. The
+  builder's deferred details form opened and rendered in the same browser
+  workflow.
+- Three same-machine production samples decoded 1,562,561 bytes of initial
+  builder JavaScript before and 1,547,928 bytes after. Median heading and
+  font readiness was 1,156 ms before and 1,140 ms after, with overlapping
+  sample ranges. The data supports a 14,633-byte reduction and lower
+  grouping work. Long tasks remain and these samples do not establish a
+  readiness latency gain.
+- Hosted pooler DNS resolved to three IPv4 records during this pass.
+  Native TCP returned `ECONNREFUSED` on ports 5432 and 6543. Screenshots and
+  performance measurements use the isolated fixture. Reproduction is in
+  the [frontend browser guide](../project-context/e2e-testing-guide.md#frontend-foundations-and-protected-surfaces).
+- `npm run verify` passed Prisma and manifest validation, TypeScript, runtime
+  lint, and 607 automated tests. Chromium passed the original breadcrumb
+  continuity, history, reduced-motion and recovery checks and the full
+  assessment authoring, calculator, journal reload, finalization, result,
+  sharing and anonymous discovery workflow.
+- A populated syllabus completed six measured checklist saves with zero route
+  invalidations. Rapid mobile changes and failed-write recovery passed in the
+  same isolated review. Authenticated MCP settings, secret masking, discovery,
+  authorization boundaries and three bounded inventory reads passed.

@@ -6,6 +6,11 @@
 - P3 verified retained route keys, back/forward, truncation, and mobile reduced-motion navigation. Additional rapid-input and error-state coverage remains.
 - Delivery checks passed for type checking, runtime lint, unit tests, fixture browser checks and the production build. Keep hosted acceptance open until the configured database is reachable.
 
+## Product UI and navigation
+
+- The shared breadcrumb controller and its Chromium regression are the baseline for the product-wide UI/UX pass. New dynamic routes should register their own canonical pathname. Links with resolved destination data should provide it through the shared navigation primitives.
+- Validate new product surfaces with authenticated history and loading transitions, including a trace of common ancestor identity. Keep chapter and topic focus within the existing subject route.
+
 ## Assessment reliability release
 
 | Priority | Acceptance | Status |
@@ -33,3 +38,16 @@
 | P1 | Learner overview, Exam Prep, navigation and checklist performance | Preserve existing measured behaviour. Profile representative real routes before larger changes. |
 | P2 | MCP interoperability and explicit cross-workspace learning evidence mapping | Preserve shared services and current protocol. Validate actual external clients and authorize any future mapping explicitly. |
 | P1 | Universal MCP OAuth and developer-key coexistence | Supabase OAuth metadata disabled or unavailable in the configured hosted project. Implemented gated provider integration and workspace consent. Signature, scope and metadata tests pass. Verify live provider flow and actual external clients after staging HTTPS configuration. |
+
+## Ambient Spatial UI
+
+| Area | Implementation and follow-up |
+| --- | --- |
+| Shared shell | The tablet rail keeps stable content width, supports explicit overlay expansion, and keeps the desktop preference. Compare enlarged text and native zoom separately. Test longer workspace labels and alternate platform text settings on real devices. |
+| Protected exam layout | Countdown placeholder and final numerals share geometry. The recommendation track uses CSS for viewport-wide sizing and shared loading alignment. Continue to preserve centered gutters, independent scrolling and protected subject cards. |
+| Materials and motion | Scoped fallbacks cover shell, dock and representative Base UI overlays while preserving normal backdrop sampling. Browser coverage establishes Chromium observed behavior. WebKit and physical device preference coverage remain open. |
+| Subject loading | Linked assessments stream behind Tests boundaries. Verify chapter and subject views with populated syllabuses, test scheduling, rapid edits and recovery across a slower hosted connection. |
+| Authoring performance | Boundary and roster work are reduced. Further server, RSC payload and hydration attribution needs a large mathematical paper on a repeatable reference machine. Current lab runs cannot certify general responsiveness. |
+| Assessment presentation | The heatmap exposes section state, keeps canonical numbering and uses accessible verdict pairs. Workspace shows the canonical submission processing state and keeps released scores distinct. Preserve comprehensive grading and publication coverage. |
+| Product refinement | Continue full learner journeys with real authorized data, including active study plans, Question bank, search, Settings and AI connections. Keep functional shortcomings tied to observed workflows. |
+| Hosted verification | Native TCP from this runtime is refused on Supabase ports 5432 and 6543 even though IPv4 DNS resolves. Verify the same focused read-only browser checks and performance measurements from an authorized host with native access. |

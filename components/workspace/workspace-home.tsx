@@ -1,4 +1,6 @@
 import Link from "next/link"
+import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
+import { examSubjectHint } from "@/components/navigation/breadcrumb-model"
 import {
   ArrowDownRightIcon,
   ArrowRightIcon,
@@ -24,6 +26,14 @@ const actionLink =
   "relative inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
 const rowLink =
   "relative flex min-h-12 min-w-0 items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+
+const submissionLabels = {
+  queued: "Awaiting grading",
+  grading: "Grading in progress",
+  scheduled: "Result scheduled for release",
+  failed: "Grading needs attention",
+  available: "Result ready",
+}
 
 function getNextMove(data: WorkspaceHomeData) {
   const {
@@ -157,7 +167,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
     hasAssessments,
     exams,
     papers,
-    attempts,
+    pendingSubmission,
     scheduledTests,
     latestResult,
   } = data
@@ -354,10 +364,37 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                   </Link>
                 ) : (
                   <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                    Your latest score and answer review will appear here after a
-                    test is graded.
+                    Your latest score and answer review will appear here when
+                    the result is released.
                   </p>
                 )}
+                {pendingSubmission ? (
+                  <Link
+                    href={workspaceRoutes.mockTests.analysis(
+                      slug,
+                      pendingSubmission.id
+                    )}
+                    className={cn(rowLink, "mt-2 border-t border-border px-1")}
+                  >
+                    <span className="min-w-0">
+                      <span className="block font-medium wrap-anywhere">
+                        {pendingSubmission.title}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {
+                          submissionLabels[
+                            pendingSubmission.processing ?? "queued"
+                          ]
+                        }
+                      </span>
+                    </span>
+                    <ArrowRightIcon
+                      className="size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <NavigationLinkFeedback />
+                  </Link>
+                ) : null}
               </section>
             ) : null}
           </div>
@@ -402,7 +439,8 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
               <ul className="grid gap-3 sm:grid-cols-2">
                 {exams.map((exam) => (
                   <li key={exam.id} className={cn(panel, "p-3 sm:p-4")}>
-                    <Link
+                    <BreadcrumbLink
+                      breadcrumb={{ label: exam.title }}
                       href={workspaceRoutes.examPrep.exam(slug, exam.id)}
                       className={cn(rowLink, "font-semibold")}
                     >
@@ -414,7 +452,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                         aria-hidden="true"
                       />
                       <NavigationLinkFeedback />
-                    </Link>
+                    </BreadcrumbLink>
                     {exam.subjects.length ? (
                       <ul className="mt-2 border-t border-border pt-1">
                         {exam.subjects.map((subject) => (
@@ -422,7 +460,13 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                             key={subject.id}
                             className="flex items-center gap-1"
                           >
-                            <Link
+                            <BreadcrumbLink
+                              breadcrumb={examSubjectHint(
+                                slug,
+                                exam.id,
+                                exam.title,
+                                subject.title
+                              )}
                               href={workspaceRoutes.examPrep.subject(
                                 slug,
                                 exam.id,
@@ -435,8 +479,14 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                             >
                               {subject.title}
                               <NavigationLinkFeedback />
-                            </Link>
-                            <Link
+                            </BreadcrumbLink>
+                            <BreadcrumbLink
+                              breadcrumb={examSubjectHint(
+                                slug,
+                                exam.id,
+                                exam.title,
+                                subject.title
+                              )}
                               href={subjectTestsHref(slug, {
                                 examId: exam.id,
                                 subjectId: subject.id,
@@ -449,7 +499,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                               )}
                             >
                               Tests
-                            </Link>
+                            </BreadcrumbLink>
                           </li>
                         ))}
                       </ul>
@@ -489,7 +539,11 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                 <ul className="divide-y divide-border">
                   {papers.map((paper) => (
                     <li key={paper.id}>
-                      <Link
+                      <BreadcrumbLink
+                        breadcrumb={{
+                          label: paper.title,
+                          id: workspaceRoutes.mockTests.detail(slug, paper.id),
+                        }}
                         href={
                           paper.status === "DRAFT" && canEdit
                             ? workspaceRoutes.mockTests.edit(slug, paper.id)
@@ -521,7 +575,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                           />
                         )}
                         <NavigationLinkFeedback />
-                      </Link>
+                      </BreadcrumbLink>
                     </li>
                   ))}
                 </ul>
@@ -551,12 +605,6 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                 </Link>
               </nav>
             </div>
-            {attempts.some((attempt) => attempt.status === "submitted") ? (
-              <p className="mt-3 text-xs text-muted-foreground">
-                An attempt is awaiting evaluation. Follow its status in Attempt
-                history.
-              </p>
-            ) : null}
           </section>
         ) : null}
       </div>

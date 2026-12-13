@@ -40,7 +40,10 @@ export default async function AppLayout({
 
   return (
     <SettingsProvider initialUser={userInfo} initialWorkspaces={memberships}>
-      <BreadcrumbProvider>
+      <BreadcrumbProvider
+        key={claims.sub}
+        workspaceSlugs={memberships.map(({ slug }) => slug)}
+      >
         <SidebarProvider
           defaultOpen={cookieStore.get("sidebar_state")?.value === "true"}
         >
@@ -49,7 +52,7 @@ export default async function AppLayout({
             memberships={memberships}
             collapsible="icon"
             variant="sidebar"
-            className="top-15! z-40! h-[calc(100svh-60px)]!"
+            className="top-15! z-40! h-[calc(100svh-3.75rem)]!"
           />
           <SidebarInset className="bg-transparent pb-[calc(var(--mobile-nav-clearance)+0.75rem)] md:pb-0">
             {children}

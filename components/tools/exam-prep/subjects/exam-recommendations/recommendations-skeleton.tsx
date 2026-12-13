@@ -6,11 +6,14 @@ const skeletonRows = [0, 1, 2] as const
 export function ExamSubjectRecommendationsSkeleton() {
   return (
     <section
-      className="flex min-w-0 flex-col gap-4"
+      className="exam-recommendations flex min-w-0 flex-col gap-3.5"
       aria-label="Loading recommended next"
       aria-busy="true"
     >
-      <div className="flex items-end justify-between gap-3" aria-hidden="true">
+      <div
+        className="exam-recommendation-heading flex items-end justify-between gap-3"
+        aria-hidden="true"
+      >
         <div className="flex flex-1 items-start gap-3">
           <Skeleton className="size-9 shrink-0 rounded-md" />
           <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -22,7 +25,7 @@ export function ExamSubjectRecommendationsSkeleton() {
       </div>
 
       <div aria-hidden="true" className="w-full overflow-hidden pb-3">
-        <div className="flex w-max items-stretch gap-4 pr-4 md:pr-6">
+        <div className="flex w-max items-stretch gap-4 [padding-inline-start:var(--recommendation-rail-leading)] [padding-inline-end:var(--recommendation-rail-trailing)]">
           {skeletonLanes.map((lane) => (
             <div
               key={lane}

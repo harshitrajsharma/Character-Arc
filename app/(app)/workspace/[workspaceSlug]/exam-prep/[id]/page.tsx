@@ -56,8 +56,9 @@ export default async function ExamDetailPage({
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 pt-20 pb-8 sm:pt-24 sm:pb-10 md:px-6 xl:px-10">
+    <main className="w-full min-w-0 pt-20 pb-8 sm:pt-24 sm:pb-10">
       <SetNavbarBreadcrumbs
+        pathname={workspaceRoutes.examPrep.exam(workspaceSlug, id)}
         segments={[
           {
             label: "Workspace",
@@ -73,11 +74,13 @@ export default async function ExamDetailPage({
         backLabel="Back to Exam Prep"
       />
 
-      <ExamDetailHeader workspaceSlug={workspaceSlug} exam={exam} />
+      <div className="mx-auto w-full max-w-6xl px-4 md:px-6 xl:px-10">
+        <ExamDetailHeader workspaceSlug={workspaceSlug} exam={exam} />
+      </div>
 
       <Suspense
         fallback={
-          <div className="mt-4 md:px-4">
+          <div className="mt-4">
             <ExamSubjectRecommendationsSkeleton />
           </div>
         }
@@ -118,7 +121,7 @@ async function ExamStudySection({
 
   return (
     <>
-      <div className="mt-4 md:px-4">
+      <div className="mt-4">
         <ExamSubjectRecommendations
           workspaceSlug={workspaceSlug}
           examId={examId}
@@ -129,11 +132,13 @@ async function ExamStudySection({
         />
       </div>
 
-      <SubjectsView
-        workspaceSlug={workspaceSlug}
-        examId={examId}
-        subjects={subjects.map(getSubjectOverview)}
-      />
+      <div className="mx-auto w-full max-w-6xl px-4 md:px-6 xl:px-10">
+        <SubjectsView
+          workspaceSlug={workspaceSlug}
+          examId={examId}
+          subjects={subjects.map(getSubjectOverview)}
+        />
+      </div>
     </>
   )
 }

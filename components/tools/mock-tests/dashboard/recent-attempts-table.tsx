@@ -1,4 +1,6 @@
 "use client"
+
+import { assessmentAnalysisHint } from "@/components/navigation/breadcrumb-model"
 import {
   AttemptStatusBadge,
   AttemptResultSummary,
@@ -131,6 +133,10 @@ export function RecentAttemptsTable({
                               attempt.id
                             )}
                             action="review"
+                            breadcrumb={{
+                              ...assessmentAnalysisHint(workspaceSlug, attempt.assessmentId, attempt.assessmentTitle, attempt.isShared),
+                              label: attempt.status === "submitted" ? "Submission" : "Analysis",
+                            }}
                             accessibleLabel={`Review ${attempt.assessmentTitle}, ${formatDate(attempt.startedAt)} at ${formatTime(attempt.startedAt)}`}
                           />
                         ) : canResume ? (

@@ -1,4 +1,5 @@
 "use client"
+import { BreadcrumbUnavailable } from "@/components/navigation/breadcrumb-context"
 import { useParams } from "next/navigation"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -16,6 +17,7 @@ export default function QuestionAuthoringError({
   }>()
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pt-24 pb-28">
+      <BreadcrumbUnavailable />
       <h1 className="font-heading text-2xl font-semibold">
         Could not open question creation
       </h1>

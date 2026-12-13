@@ -1,3 +1,4 @@
+import { assessmentAnalysisHint } from "@/components/navigation/breadcrumb-model"
 import {
   AttemptStatusBadge,
   AttemptResultSummary,
@@ -13,12 +14,14 @@ import { AttemptHistoryPagination } from "../dashboard/attempt-history-paginatio
 export function AttemptHistoryList({
   workspaceSlug,
   assessmentId,
+  assessmentTitle,
   history,
   canResume,
   subjectReturnHref,
 }: {
   workspaceSlug: string
   assessmentId: string
+  assessmentTitle: string
   history: AttemptHistoryPage
   canResume: boolean
   subjectReturnHref?: string | null
@@ -85,6 +88,10 @@ export function AttemptHistoryList({
                       subjectReturnHref
                     )}
                     action="review"
+                    breadcrumb={{
+                      ...assessmentAnalysisHint(workspaceSlug, assessmentId, assessmentTitle),
+                      label: attempt.status === "submitted" ? "Submission" : "Analysis",
+                    }}
                     accessibleLabel={`Review attempt ${attempt.attemptNumber}`}
                   />
                 ) : null}

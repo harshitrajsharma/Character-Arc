@@ -96,17 +96,6 @@ function saveCountdownView(view: CountdownView) {
   window.dispatchEvent(new Event(COUNTDOWN_VIEW_CHANGE_EVENT))
 }
 
-function CountdownPlaceholder() {
-  return (
-    <div
-      aria-hidden="true"
-      className="mx-auto w-full max-w-xs text-center font-mono text-2xl font-bold tracking-tight text-muted-foreground/30 sm:max-w-sm sm:text-3xl lg:mx-0 lg:w-auto lg:max-w-none lg:text-right lg:text-4xl"
-    >
-      --d : --h : --m
-    </div>
-  )
-}
-
 function CountdownSettingsButton({
   onOpenSettings,
   className,
@@ -146,11 +135,11 @@ function CountdownToolbar({
   settingsHref?: string
 }) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <div
         role="radiogroup"
         aria-label="Countdown display style"
-        className="inline-flex items-center rounded-xl border border-border/50 bg-muted/60 p-1"
+        className="inline-flex max-w-full flex-wrap items-center rounded-xl border border-border/50 bg-muted/60 p-1"
       >
         <button
           type="button"
@@ -158,7 +147,7 @@ function CountdownToolbar({
           aria-checked={view === "clock"}
           onClick={() => saveCountdownView("clock")}
           className={cn(
-            "flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:px-3",
+            "flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-9 sm:px-3",
             view === "clock"
               ? "bg-background font-semibold text-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground"
@@ -173,7 +162,7 @@ function CountdownToolbar({
           aria-checked={view === "weeks"}
           onClick={() => saveCountdownView("weeks")}
           className={cn(
-            "flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:px-3",
+            "flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none sm:min-h-9 sm:px-3",
             view === "weeks"
               ? "bg-background font-semibold text-foreground shadow-xs"
               : "text-muted-foreground hover:text-foreground"
@@ -209,11 +198,11 @@ function CountdownDisplay({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      <div className="shrink-0">
+      <div className="max-w-full min-w-0">
         <span className="block text-xs font-semibold tracking-wider text-muted-foreground uppercase">
           Time Remaining
         </span>
-        <div aria-hidden="true" className="w-fit py-0.5">
+        <div aria-hidden="true" className="w-fit max-w-full py-0.5">
           {value}
         </div>
       </div>
@@ -226,63 +215,45 @@ function CountdownValue({
   timeLeft,
   view,
 }: {
-  timeLeft: TimeLeft
+  timeLeft: TimeLeft | null
   view: CountdownView
 }) {
-  if (view === "weeks") {
-    const weeks = Math.floor(timeLeft.days / 7)
-    const remainingDays = timeLeft.days % 7
-
-    return (
-      <div className="mx-auto flex w-full max-w-xs items-baseline justify-between gap-1 font-mono text-2xl font-bold tracking-tight text-foreground tabular-nums sm:max-w-sm sm:text-3xl lg:mx-0 lg:w-auto lg:max-w-none lg:justify-end lg:gap-0 lg:text-4xl">
-        <span className="inline-flex items-baseline">
-          <span>{weeks}</span>
-          <span className="ml-0.5 font-sans text-xs font-semibold tracking-wider text-muted-foreground uppercase sm:text-sm lg:text-base">
-            w
-          </span>
-        </span>
-        <span className="font-sans font-normal text-muted-foreground/40 lg:mx-2">
-          {"\u00B7"}
-        </span>
-        <span className="inline-flex items-baseline">
-          <span>{remainingDays}</span>
-          <span className="ml-0.5 font-sans text-xs font-semibold tracking-wider text-muted-foreground uppercase sm:text-sm lg:text-base">
-            d
-          </span>
-        </span>
-      </div>
-    )
-  }
-
-  const isFinalDay = timeLeft.days === 0
-  const clockParts = isFinalDay
-    ? [
-        {
-          unit: "h",
-          value: pad(timeLeft.days * 24 + timeLeft.hours),
-        },
-        { unit: "m", value: pad(timeLeft.minutes) },
-        { unit: "s", value: pad(timeLeft.seconds) },
-      ]
-    : [
-        { unit: "d", value: String(timeLeft.days) },
-        { unit: "h", value: pad(timeLeft.hours) },
-        { unit: "m", value: pad(timeLeft.minutes) },
-      ]
+  const parts =
+    view === "weeks"
+      ? [
+          { unit: "w", value: timeLeft && Math.floor(timeLeft.days / 7) },
+          { unit: "d", value: timeLeft && timeLeft.days % 7 },
+        ]
+      : timeLeft?.days === 0
+        ? [
+            { unit: "h", value: pad(timeLeft.hours) },
+            { unit: "m", value: pad(timeLeft.minutes) },
+            { unit: "s", value: pad(timeLeft.seconds) },
+          ]
+        : [
+            { unit: "d", value: timeLeft?.days },
+            { unit: "h", value: timeLeft && pad(timeLeft.hours) },
+            { unit: "m", value: timeLeft && pad(timeLeft.minutes) },
+          ]
 
   return (
-    <div className="mx-auto flex w-full max-w-xs items-baseline justify-between gap-1 font-mono text-2xl font-bold tracking-tight text-foreground tabular-nums sm:max-w-sm sm:text-3xl lg:mx-0 lg:w-auto lg:max-w-none lg:justify-end lg:gap-0 lg:text-4xl">
-      {clockParts.map((part, index) => (
+    <div
+      className={cn(
+        "flex max-w-full flex-wrap items-baseline gap-1 font-mono text-2xl font-bold tracking-tight tabular-nums sm:text-3xl lg:gap-0 lg:text-4xl",
+        timeLeft ? "text-foreground" : "text-muted-foreground/30"
+      )}
+    >
+      {parts.map((part, index) => (
         <Fragment key={part.unit}>
           <span className="inline-flex items-baseline">
-            <span>{part.value}</span>
+            <span>{part.value ?? "--"}</span>
             <span className="ml-0.5 font-sans text-xs font-semibold tracking-wider text-muted-foreground uppercase sm:text-sm lg:text-base">
               {part.unit}
             </span>
           </span>
-          {index < clockParts.length - 1 ? (
+          {index < parts.length - 1 ? (
             <span className="font-sans font-normal text-muted-foreground/40 lg:mx-2">
-              :
+              {view === "weeks" ? "·" : ":"}
             </span>
           ) : null}
         </Fragment>
@@ -378,7 +349,7 @@ export function ExamCountdown({
     return (
       <div className="w-full">
         <CountdownDisplay
-          value={<CountdownPlaceholder />}
+          value={<CountdownValue timeLeft={null} view={view} />}
           view={view}
           onOpenSettings={onOpenSettings}
           settingsHref={settingsHref}

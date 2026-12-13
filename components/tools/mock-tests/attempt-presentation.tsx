@@ -1,4 +1,5 @@
-import Link from "next/link"
+import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
+import type { BreadcrumbHint } from "@/components/navigation/breadcrumb-model"
 import { ArrowRightIcon, PlayIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { buttonVariants } from "@/components/ui/button"
@@ -87,6 +88,7 @@ export function AttemptAction({
   accessibleLabel,
   className,
   prefetch,
+  breadcrumb,
 }: {
   href: string
   action: "resume" | "review"
@@ -94,10 +96,12 @@ export function AttemptAction({
   accessibleLabel: string
   className?: string
   prefetch?: boolean
+  breadcrumb?: BreadcrumbHint
 }) {
   return (
-    <Link
+    <BreadcrumbLink
       href={href}
+      breadcrumb={breadcrumb}
       prefetch={prefetch}
       aria-label={accessibleLabel}
       className={cn(
@@ -116,6 +120,6 @@ export function AttemptAction({
       {action === "review" ? (
         <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
       ) : null}
-    </Link>
+    </BreadcrumbLink>
   )
 }

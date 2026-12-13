@@ -1,4 +1,4 @@
-import Link from "next/link"
+import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
 import { ArrowUpRightIcon, WrenchIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -71,7 +71,8 @@ export function RecommendationSubjectRow({
 
   return (
     <li className="min-w-0">
-      <Link
+      <BreadcrumbLink
+        breadcrumb={{ label: item.subjectName }}
         href={href}
         className={cn(
           "group flex min-h-[5.25rem] min-w-0 flex-col gap-1.5 rounded-2xl border p-2.5 outline-none hover:shadow-md active:shadow-sm sm:px-3 sm:py-2.5",
@@ -138,7 +139,7 @@ export function RecommendationSubjectRow({
             />
           </span>
         </div>
-      </Link>
+      </BreadcrumbLink>
     </li>
   )
 }

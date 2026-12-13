@@ -7,16 +7,19 @@ import type {
   SubjectWithRelations,
 } from "@/types/progressapp/domain"
 
+export type SubjectAssessmentData = {
+  assessments: SubjectLinkedAssessment[]
+  available: boolean
+  hasMore: boolean
+  issue?: string
+}
+
 /** Called only after the subject dashboard has validated its exam and syllabus graph. */
 export async function getSubjectAssessmentData(
   workspaceSlug: string,
   examId: string,
   subject: SubjectWithRelations
-): Promise<{
-  assessments: SubjectLinkedAssessment[]
-  available: boolean
-  hasMore: boolean
-}> {
+): Promise<SubjectAssessmentData> {
   const workspace = await getWorkspaceIdentity(workspaceSlug)
   // Reading a subject must not install or reactivate the Mock Tests tool.
   const installation = await prisma.toolInstallation.findFirst({

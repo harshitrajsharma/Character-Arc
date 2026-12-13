@@ -41,6 +41,7 @@ export function NavClock({ className }: NavClockProps) {
     <Tooltip>
       <TooltipTrigger
         type="button"
+        data-nav-clock=""
         onClick={() => setIs24Hour((current) => !current)}
         aria-label={`Switch clock to ${nextFormat} format`}
         className={cn(
@@ -48,9 +49,12 @@ export function NavClock({ className }: NavClockProps) {
           className
         )}
       >
-        <time dateTime={now?.toISOString()}>
-          {time}
-          {!is24Hour ? <span className="ml-1.5">{period}</span> : null}
+        <time
+          dateTime={now?.toISOString()}
+          className="flex flex-wrap items-baseline gap-x-1.5"
+        >
+          <span className="whitespace-nowrap">{time}</span>
+          {!is24Hour ? <span>{period}</span> : null}
         </time>
       </TooltipTrigger>
       <TooltipContent side="bottom">switch to {nextFormat} time</TooltipContent>

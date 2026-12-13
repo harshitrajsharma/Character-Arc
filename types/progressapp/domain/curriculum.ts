@@ -97,10 +97,6 @@ export interface SubjectWithRelations extends Subject {
   chapters: ChapterWithRelations[]
   tests: BaseTest[]
   mockTests: MockTest[]
-  linkedAssessments?: SubjectLinkedAssessment[]
-  linkedAssessmentsIssue?: string
-  assessmentToolAvailable?: boolean
-  linkedAssessmentsHasMore?: boolean
   canManageAssessments?: boolean
   assessmentViewerId?: string
   testRecords?: import("./assessment").BaseTestRecord[]

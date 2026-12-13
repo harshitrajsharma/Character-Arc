@@ -197,3 +197,43 @@ The automated suite in `scripts/e2e-browser-test.ts` executes and validates the 
 - The anonymous public-paper phase must assert the actual fixture heading and fail on a login redirect; merely taking a screenshot is not sufficient evidence.
 - After moving routes, run `next typegen` before `tsc --noEmit` if generated `.next/types/validator.ts` still references an old path.
 - The overview phase also expands Score trend for the suite's single evaluated attempt, verifies that its selected percentage/review destination match the recorded latest result, and asserts that one result does not render a comparison plot. Do not assume the automated answers earn 100%; bank question formats can differ. The separate score-trend browser matrix covers multi-result selection, mobile/light/dark layouts, negative/zero scores, contrast and scoped rendering failure; see [score-trend-ux-plan.md](./score-trend-ux-plan.md).
+## Global breadcrumb navigation
+
+Run the frame-based regression against a production build and an authorized test
+workspace. Supply a published assessment with an evaluated attempt, an exam and
+a linked subject. An optional fifth value exercises a second workspace the test
+user can access. The test opens existing resources and writes its trace to the
+ignored `scratch/breadcrumb-regression` folder by default.
+
+```bash
+node --import tsx scripts/e2e-breadcrumb-navigation.mjs PAPER_ID ATTEMPT_ID EXAM_ID SUBJECT_ID SECOND_WORKSPACE_SLUG
+```
+
+The assertions cover slow response handoffs, rendered hierarchy, ancestor
+identity, overlapping labels, width regressions, browser history, reduced
+motion and recovery from a missing resource.
+
+## Frontend foundations and protected surfaces
+
+Run the production build against the disposable local fixture. Choose an exam
+with visible recommendations and one of its authorized subjects. The assessment
+fixture creates an immutable three-question paper with interleaved sections and
+correct, incorrect and skipped responses. It validates the loopback database
+and explicit mutation opt-in before touching data.
+
+```bash
+bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 \
+  node --import tsx scripts/seed-ui-foundations-fixture.ts
+bash scripts/cloud-fixture/run.sh env E2E_BASE_URL=http://127.0.0.1:3210 \
+  E2E_DELAY_LINKED_ASSESSMENTS=1 node --import tsx scripts/e2e-ui-foundations.mjs \
+  EXAM_UUID SUBJECT_UUID FIXTURE_ATTEMPT_UUID FIXTURE_PAPER_UUID
+```
+
+The browser test checks viewport geometry before and after resizing, 200% root
+text, the tablet rail, recommendation edge alignment, protected notification
+material, reduced preferences, focus return, heatmap contrast and order, and
+lazy builder settings. It saves screenshots and numeric results under ignored
+`scratch/ui-foundations` by default. The optional delayed Tests scenario takes
+a short transaction lock against the dedicated fixture on loopback. It verifies
+that the syllabus is visible before the assessment data arrives, then checks
+that Tests appears after release. Leave that flag off for hosted browser checks.

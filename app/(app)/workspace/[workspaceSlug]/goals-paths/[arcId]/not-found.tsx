@@ -1,5 +1,6 @@
 "use client"
 
+import { BreadcrumbUnavailable } from "@/components/navigation/breadcrumb-context"
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import { RouteOffIcon } from "lucide-react"
@@ -20,6 +21,7 @@ export default function ArcNotFound() {
 
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-5xl items-center px-4 py-24">
+      <BreadcrumbUnavailable />
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">

@@ -3,31 +3,21 @@ import "server-only"
 import { prisma } from "@/lib/prisma"
 import type { Prisma } from "@/generated/prisma/client"
 import { formatDateInTimeZone } from "@/lib/dates/local-date"
+import { gradingStatus } from "@/lib/tools/mock-tests/submission-receipt"
 import {
   getAuthorizedActiveToolInstallations,
   getWorkspaceIdentity,
 } from "@/lib/workspaces/workspace-access"
 
-const attemptSummary = {
-  id: true,
-  status: true,
-  score: true,
-  maxScore: true,
-  startedAt: true,
+const attemptTitle = {
+  version: { select: { title: true } },
   assessment: { select: { block: { select: { title: true } } } },
 } satisfies Prisma.AttemptSelect
 
-function summarizeAttempt(
-  attempt: Prisma.AttemptGetPayload<{ select: typeof attemptSummary }>
+function titleOf(
+  attempt: Prisma.AttemptGetPayload<{ select: typeof attemptTitle }>
 ) {
-  return {
-    id: attempt.id,
-    title: attempt.assessment.block.title,
-    status: attempt.status.toLowerCase() as Lowercase<typeof attempt.status>,
-    score: attempt.score === null ? null : Number(attempt.score),
-    maxScore: attempt.maxScore === null ? null : Number(attempt.maxScore),
-    startedAt: attempt.startedAt.toISOString(),
-  }
+  return attempt.version?.title ?? attempt.assessment.block.title
 }
 
 export async function getWorkspaceHome(workspaceSlug: string) {
@@ -41,12 +31,13 @@ export async function getWorkspaceHome(workspaceSlug: string) {
   const assessments = installations.find(
     (i) => i.toolDefinition.key === "core.mock-tests"
   )
-  const today = formatDateInTimeZone(new Date(), workspace.timezone)
+  const now = new Date()
+  const today = formatDateInTimeZone(now, workspace.timezone)
   const attemptScope = {
     workspaceId: workspace.id,
     userId: workspace.userId,
   } satisfies Prisma.AttemptWhereInput
-  const [exams, papers, attempts, activeAttempt, latestResult, scheduledTests] =
+  const [exams, papers, receipt, activeAttempt, latestResult, scheduledTests] =
     await Promise.all([
       examPrep
         ? prisma.block.findMany({
@@ -111,19 +102,30 @@ export async function getWorkspaceHome(workspaceSlug: string) {
           })
         : [],
       assessments
-        ? prisma.attempt.findMany({
-            where: attemptScope,
-            select: attemptSummary,
-            orderBy: [{ startedAt: "desc" }, { id: "desc" }],
-            take: 4,
-          })
-        : [],
-      assessments
         ? prisma.attempt.findFirst({
-            where: { ...attemptScope, status: "IN_PROGRESS" },
+            where: {
+              ...attemptScope,
+              status: "SUBMITTED",
+              submittedAt: { not: null },
+            },
             select: {
               id: true,
-              assessment: { select: { block: { select: { title: true } } } },
+              ...attemptTitle,
+              gradingJob: { select: { status: true, phase: true } },
+            },
+            orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+          })
+        : null,
+      assessments
+        ? prisma.attempt.findFirst({
+            where: {
+              ...attemptScope,
+              status: "IN_PROGRESS",
+              OR: [{ deadlineAt: null }, { deadlineAt: { gt: now } }],
+            },
+            select: {
+              id: true,
+              ...attemptTitle,
             },
             orderBy: [{ startedAt: "desc" }, { id: "desc" }],
           })
@@ -131,7 +133,7 @@ export async function getWorkspaceHome(workspaceSlug: string) {
       assessments
         ? prisma.attempt.findFirst({
             where: { ...attemptScope, status: "EVALUATED" },
-            select: attemptSummary,
+            select: { id: true, ...attemptTitle, score: true, maxScore: true },
             orderBy: [
               { evaluatedAt: { sort: "desc", nulls: "last" } },
               { startedAt: "desc" },
@@ -193,9 +195,31 @@ export async function getWorkspaceHome(workspaceSlug: string) {
           ]
         : []
     ),
-    latestResult: latestResult ? summarizeAttempt(latestResult) : null,
+    latestResult: latestResult
+      ? {
+          id: latestResult.id,
+          title: titleOf(latestResult),
+          score:
+            latestResult.score === null ? null : Number(latestResult.score),
+          maxScore:
+            latestResult.maxScore === null
+              ? null
+              : Number(latestResult.maxScore),
+        }
+      : null,
+    pendingSubmission: receipt
+      ? {
+          id: receipt.id,
+          title: titleOf(receipt),
+          processing: gradingStatus(
+            "SUBMITTED",
+            receipt.gradingJob?.status,
+            receipt.gradingJob?.phase
+          ),
+        }
+      : null,
     activeAttempt: activeAttempt
-      ? { id: activeAttempt.id, title: activeAttempt.assessment.block.title }
+      ? { id: activeAttempt.id, title: titleOf(activeAttempt) }
       : null,
     exams: exams.map((exam) => ({
       id: exam.id,
@@ -210,9 +234,6 @@ export async function getWorkspaceHome(workspaceSlug: string) {
       questionCount: paper._count.questions,
       durationMinutes: paper.durationMinutes,
     })),
-    attempts: attempts
-      .filter((attempt) => attempt.id !== activeAttempt?.id)
-      .map(summarizeAttempt),
   }
 }
 

@@ -1,3 +1,4 @@
+import { BreadcrumbUnavailable } from "@/components/navigation/breadcrumb-context"
 import Link from "next/link"
 import { CompassIcon } from "lucide-react"
 
@@ -7,6 +8,7 @@ import { buttonVariants } from "@/components/ui/button"
 export default function NotFound() {
   return (
     <main className="flex min-h-svh w-full flex-col items-center justify-center bg-background px-4 py-16">
+      <BreadcrumbUnavailable />
       <Link href="/" className="mb-10 inline-flex items-center">
         <CharacterArcLogo />
       </Link>
