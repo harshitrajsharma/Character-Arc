@@ -237,3 +237,41 @@ lazy builder settings. It saves screenshots and numeric results under ignored
 a short transaction lock against the dedicated fixture on loopback. It verifies
 that the syllabus is visible before the assessment data arrives, then checks
 that Tests appears after release. Leave that flag off for hosted browser checks.
+
+## Responsive overlays and mobile Exam Prep
+
+Run a production build against the isolated fixture. Use an exam and linked
+subject the browser account can edit, and an assessment it owns that contains
+at least one question. Set `E2E_OVERLAY_ENGINE=webkit` to use Playwright WebKit
+on a compatible host. Each run saves screenshots and bounds per viewport.
+
+```bash
+bash scripts/cloud-fixture/run.sh env E2E_BASE_URL=http://127.0.0.1:3214 \
+  node --import tsx scripts/e2e-responsive-overlays.mjs EXAM_UUID SUBJECT_UUID PAPER_UUID
+bash scripts/cloud-fixture/run.sh env E2E_BASE_URL=http://127.0.0.1:3214 \
+  E2E_ALLOW_MUTATIONS=1 node --import tsx scripts/e2e-mobile-exam-prep.mjs
+```
+
+The overlay run cancels changes after exercising the controls. The mobile
+journey leaves a uniquely named learning plan in the disposable fixture so
+the schedule can be inspected after a reload. The synthetic keyboard test
+exercises the Visual Viewport listener. On-device testing covers the actual
+iOS and Android keyboard, safe-area behavior and assistive technologies.
+
+## Mathematical authoring profile
+
+Seed the large draft once in a disposable fixture. Run the same profile against
+each production build using the same database, browser and viewport. The test
+opens a new document for each sample, expands the first question, opens the
+editor, and asserts rich text input. It closes the editor without saving.
+
+```bash
+bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 \
+  node --import tsx scripts/seed-math-authoring-review.mjs
+bash scripts/cloud-fixture/run.sh env E2E_BASE_URL=http://127.0.0.1:3214 \
+  E2E_CHECK_DEFERRED_MATH=1 node --import tsx scripts/profile-math-authoring.mjs PAPER_UUID
+```
+
+Use `E2E_CHECK_DEFERRED_MATH=1` for the implementation with deferred previews.
+It checks the initial formula count and scrolls to the last question to verify
+its render. Run larger independent samples before drawing latency conclusions.
