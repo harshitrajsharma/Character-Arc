@@ -4,93 +4,33 @@ import { headers } from "next/headers"
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { prisma } from "@/lib/prisma"
 import { listFirstPartyToolManifests } from "@/lib/tools/registry"
-import { listMcpTokens } from "@/lib/mcp/token-actions"
-import { getToolCatalog } from "@/lib/tools/catalog"
+import { getWorkspaceIdentity } from "./workspace-access"
 
 export async function getSettingsModalData(workspaceSlug?: string) {
   const claims = await requireVerifiedClaims()
-  const userId = claims.sub!
-
-  let workspace = null
-  if (workspaceSlug) {
-    workspace = await prisma.workspace.findFirst({
-      where: {
-        slug: workspaceSlug,
-        archivedAt: null,
-        members: {
-          some: { userId },
-        },
-      },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        description: true,
-        kind: true,
-        createdAt: true,
-      },
-    })
-  }
-
-  if (!workspace) {
-    workspace = await prisma.workspace.findFirst({
-      where: {
-        archivedAt: null,
-        members: {
-          some: { userId },
-        },
-      },
-      orderBy: [{ kind: "asc" }, { createdAt: "asc" }],
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        description: true,
-        kind: true,
-        createdAt: true,
-      },
-    })
-  }
-
-  if (!workspace) {
-    throw new Error("No active workspace found")
-  }
-
-  const [rawMembers, tokens, manifests, catalog] = await Promise.all([
-    prisma.workspaceMember.findMany({
-      where: { workspaceId: workspace.id },
-      select: {
-        userId: true,
-        role: true,
-        joinedAt: true,
-        user: {
-          select: {
-            displayName: true,
-            avatarUrl: true,
-          },
-        },
-      },
-      orderBy: { joinedAt: "asc" },
-    }),
-    listMcpTokens(workspace.id)
-      .then((items) => ({ items, unavailable: false }))
-      .catch(() => ({ items: [], unavailable: true })),
-    Promise.resolve(listFirstPartyToolManifests()),
-    getToolCatalog().catch(() => ({ items: [] })),
-  ])
-
-  const members = (rawMembers || []).map((m) => ({
-    userId: m.userId,
-    role: m.role,
-    joinedAt: m.joinedAt.toISOString(),
-    displayName: m.user?.displayName ?? null,
-    avatarUrl: m.user?.avatarUrl ?? null,
-  }))
-
-  const headersList = await headers()
-  const host = headersList.get("host") ?? "localhost:3000"
-  const proto = headersList.get("x-forwarded-proto") ?? "http"
-  const origin = `${proto}://${host}`
+  const userId = claims.sub
+  const workspace = await prisma.workspace.findFirst({
+    where: {
+      slug: workspaceSlug,
+      archivedAt: null,
+      members: { some: { userId } },
+    },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      description: true,
+      kind: true,
+      createdAt: true,
+      members: { where: { userId }, take: 1, select: { role: true } },
+    },
+    orderBy: [{ kind: "asc" }, { createdAt: "asc" }],
+  })
+  if (!workspace) throw new Error("No active workspace found")
+  const { members, ...identity } = workspace
+  const requestHeaders = await headers()
+  const host = requestHeaders.get("host") ?? "localhost:3000"
+  const proto = requestHeaders.get("x-forwarded-proto") ?? "http"
 
   const metadata = (
     claims.user_metadata && typeof claims.user_metadata === "object"
@@ -103,26 +43,63 @@ export async function getSettingsModalData(workspaceSlug?: string) {
   const avatarUrl =
     typeof metadata.avatar_url === "string" ? metadata.avatar_url : undefined
   const initials = name
-    .split(" ")
-    .map((part: string) => part[0])
-    .join("")
+    .trim()
+    .split(/\s+/)
     .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
     .toUpperCase()
 
   return {
     workspace: {
-      ...workspace,
-      canManageMcpKeys: rawMembers.some(
-        (member) => member.userId === userId && member.role === "OWNER"
-      ),
-      createdAt: workspace.createdAt.toISOString(),
+      ...identity,
+      canManageMcpKeys: members[0]?.role === "OWNER",
+      createdAt: identity.createdAt.toISOString(),
     },
-    members,
-    initialTokens: tokens.items,
-    mcpTokensUnavailable: tokens.unavailable,
-    manifests: manifests || [],
-    catalogItems: catalog.items || [],
-    origin,
+    origin: `${proto}://${host}`,
     user: { name, email, avatarUrl, initials },
   }
+}
+
+export async function getSettingsMembers(workspaceSlug: string) {
+  const workspace = await getWorkspaceIdentity(workspaceSlug)
+  const members = await prisma.workspaceMember.findMany({
+    where: { workspaceId: workspace.id },
+    select: {
+      userId: true,
+      role: true,
+      joinedAt: true,
+      user: { select: { displayName: true, avatarUrl: true } },
+    },
+    orderBy: { joinedAt: "asc" },
+  })
+  return members.map(({ user, ...member }) => ({
+    ...member,
+    joinedAt: member.joinedAt.toISOString(),
+    displayName: user?.displayName ?? null,
+    avatarUrl: user?.avatarUrl ?? null,
+  }))
+}
+
+export async function getSettingsToolInventory(workspaceSlug: string) {
+  const workspace = await getWorkspaceIdentity(workspaceSlug)
+  const installations = await prisma.toolInstallation.findMany({
+    where: { workspaceId: workspace.id, status: { not: "REMOVED" } },
+    select: {
+      status: true,
+      toolDefinition: { select: { key: true, name: true } },
+    },
+    orderBy: { toolDefinition: { name: "asc" } },
+  })
+  const actions = new Map(
+    listFirstPartyToolManifests().map((manifest) => [
+      manifest.tool.key,
+      manifest.actions.length,
+    ])
+  )
+  return installations.map(({ status, toolDefinition }) => ({
+    ...toolDefinition,
+    status: status.toLowerCase(),
+    actionCount: actions.get(toolDefinition.key) ?? 0,
+  }))
 }

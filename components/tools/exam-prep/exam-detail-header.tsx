@@ -4,13 +4,13 @@ import {
   parseTimestamp as getOfficialStart,
 } from "@/lib/dates/local-date"
 
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { CalendarDaysIcon, GraduationCapIcon, InfoIcon } from "lucide-react"
 
 import { ExamCountdown } from "@/components/tools/exam-prep/exam-countdown"
 import { ExamDetailsDialogContent } from "@/components/tools/exam-prep/exam-details-dialog"
 import { UpdateExamDateDialog } from "./update-exam-date-dialog"
-import { ExamSettingsDialog } from "./exam-settings-dialog"
+import { useSettings } from "@/components/settings/settings-provider"
 import type { ExamDetailHeaderData } from "./exam-detail-types"
 import { Dialog } from "@/components/ui/dialog"
 
@@ -38,7 +38,10 @@ export function ExamDetailHeader({
   settingsHref: _settingsHref,
 }: ExamDetailHeaderProps) {
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false)
+  const { openSettings } = useSettings()
+  const detailsTrigger = useRef<HTMLButtonElement>(null)
+  const openExamSettings = () =>
+    openSettings({ kind: "exam", examId: exam.id }, workspaceSlug)
   const target = useMemo(() => {
     const officialTarget = getOfficialStart(exam.officialStartAt)
 
@@ -101,6 +104,7 @@ export function ExamDetailHeader({
               />
             </div>
             <button
+              ref={detailsTrigger}
               type="button"
               onClick={() => setIsDetailsOpen(true)}
               className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg px-2 font-semibold text-brand-violet-ink transition-colors outline-none hover:bg-brand-violet-soft focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9"
@@ -116,7 +120,7 @@ export function ExamDetailHeader({
             expectedStartDate={exam.expectedStartDate}
             officialStartAt={exam.officialStartAt}
             scheduleStatus={exam.scheduleStatus}
-            onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenSettings={openExamSettings}
           />
         </div>
       </header>
@@ -127,19 +131,14 @@ export function ExamDetailHeader({
           exam={exam}
           onOpenSettings={() => {
             setIsDetailsOpen(false)
-            setIsSettingsOpen(true)
+            openSettings(
+              { kind: "exam", examId: exam.id },
+              workspaceSlug,
+              detailsTrigger.current
+            )
           }}
         />
       </Dialog>
-
-      {/* Settings Dialog */}
-      <ExamSettingsDialog
-        key={`${exam.id}-${isSettingsOpen ? "open" : "closed"}`}
-        workspaceSlug={workspaceSlug}
-        exam={exam}
-        open={isSettingsOpen}
-        onOpenChange={setIsSettingsOpen}
-      />
     </>
   )
 }

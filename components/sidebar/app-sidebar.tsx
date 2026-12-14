@@ -206,7 +206,7 @@ export function AppSidebar({
                 className="max-md:min-h-11"
                 onClick={() => {
                   dismissSidebarOverlay()
-                  openSettings("workspace", workspace.slug)
+                  openSettings(undefined, workspace.slug)
                 }}
               >
                 <SettingsIcon aria-hidden="true" />

@@ -1038,3 +1038,88 @@
     border-radius: 0;
   }
 }
+
+/* Settings keeps one dialog, scroll area and footer across presentation changes. */
+.overlay-center:has(> [data-unified-settings]) {
+  padding: var(--overlay-safe-top) var(--overlay-safe-right)
+    var(--overlay-safe-bottom) var(--overlay-safe-left);
+}
+
+.overlay-center > [data-unified-settings] {
+  width: 100%;
+  height: 100%;
+  max-inline-size: none;
+  border-radius: 0;
+}
+
+.unified-settings-desktop {
+  display: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .unified-settings-header { background: var(--popover); }
+}
+
+.unified-settings-header {
+  position: absolute;
+  inset: 0 0 auto;
+  grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+  background: linear-gradient(to bottom, var(--popover), transparent);
+}
+
+.unified-settings-panel {
+  padding-block: 4.5rem 5.25rem;
+  scroll-padding-block: 4.5rem 5.25rem;
+}
+
+.unified-settings-footer {
+  position: absolute;
+  inset: auto 0.75rem 0.75rem;
+}
+
+@media (min-width: 56rem) and (min-height: 34rem) {
+  .overlay-center:has(> [data-unified-settings]) {
+    padding: var(--overlay-gutter);
+  }
+
+  .overlay-center > [data-unified-settings] {
+    height: min(740px, 100%);
+    max-inline-size: 64rem;
+    border-radius: var(--radius-4xl);
+  }
+
+  .unified-settings-index { display: none; }
+  .unified-settings-desktop { display: block; }
+  button.unified-settings-desktop { display: inline-flex; justify-self: end; }
+
+  .unified-settings-header {
+    position: relative;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .unified-settings-panel {
+    padding-block: 1.5rem;
+    scroll-padding-block: 1.5rem;
+  }
+
+  .unified-settings-footer {
+    position: relative;
+    inset: auto;
+    align-self: flex-end;
+    width: min(22rem, calc(100% - 2rem));
+    margin: 0.5rem 1rem;
+  }
+}
+
+
+/* Long form dialogs keep their controls in flow on very short viewports. */
+.bounded-form-dialog { overflow: hidden; }
+
+@media (max-height: 28rem) {
+  .bounded-form-dialog { overflow-y: auto; }
+  .bounded-dialog-form { flex: none; }
+  .bounded-dialog-form > [data-slot="overlay-body"] {
+    flex: none;
+    overflow: visible;
+  }
+}

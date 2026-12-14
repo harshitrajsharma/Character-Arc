@@ -3,73 +3,41 @@
 import * as React from "react"
 import { useParams } from "next/navigation"
 import dynamic from "next/dynamic"
-import type { SettingsSectionKey } from "@/components/settings/settings-dialog"
 import { getSettingsModalData } from "@/lib/workspaces/settings-actions"
+import type {
+  SettingsDestination,
+  SettingsSectionKey,
+} from "./settings-destination"
 
 const SettingsDialog = dynamic(
-  () =>
-    import("@/components/settings/settings-dialog").then(
-      (mod) => mod.SettingsDialog
-    ),
+  () => import("./settings-dialog").then((module) => module.SettingsDialog),
   { ssr: false }
 )
-import type { ToolManifest } from "@/lib/tools/contracts"
-import type { ToolCatalogItem } from "@/lib/tools/catalog"
 
-type TokenItem = {
-  id: string
-  name: string
-  keyPrefix: string
-  createdAt: string
-  lastUsedAt: string | null
-}
-
-type WorkspaceMemberItem = {
-  userId: string
-  role: string
-  joinedAt: string
-  displayName: string | null
-  avatarUrl: string | null
-}
-
-export type SettingsData = {
-  workspace: {
-    id: string
-    name: string
-    slug: string
-    description: string | null
-    kind: string
-    createdAt: string
-    canManageMcpKeys?: boolean
-  }
-  members: WorkspaceMemberItem[]
-  initialTokens: TokenItem[]
-  mcpTokensUnavailable?: boolean
-  manifests: ToolManifest[]
-  catalogItems: ToolCatalogItem[]
+type SettingsData = Awaited<ReturnType<typeof getSettingsModalData>>
+type User = SettingsData["user"]
+type Entry = {
+  destination: SettingsDestination
+  workspaceSlug?: string
   origin: string
-  user: {
-    name: string
-    email: string
-    avatarUrl?: string
-    initials: string
-  }
 }
 
 type SettingsContextType = {
   isOpen: boolean
-  openSettings: (section?: SettingsSectionKey, workspaceSlug?: string) => void
-  closeSettings: () => void
-  toggleSettings: (workspaceSlug?: string) => void
+  openSettings: (
+    destination?: SettingsDestination | SettingsSectionKey,
+    workspaceSlug?: string,
+    trigger?: HTMLElement | null
+  ) => void
 }
 
 const SettingsContext = React.createContext<SettingsContextType | null>(null)
+const historyKey = "characterArcSettings"
 
 export function useSettings() {
   const context = React.useContext(SettingsContext)
-  if (!context) {
+  if (!context)
     throw new Error("useSettings must be used within a SettingsProvider")
-  }
   return context
 }
 
@@ -79,12 +47,7 @@ export function SettingsProvider({
   initialWorkspaces,
 }: {
   children: React.ReactNode
-  initialUser?: {
-    name: string
-    email: string
-    avatarUrl?: string
-    initials: string
-  }
+  initialUser?: User
   initialWorkspaces?: Array<{
     id: string
     name: string
@@ -93,131 +56,134 @@ export function SettingsProvider({
     role?: string
   }>
 }) {
-  const [isOpen, setIsOpen] = React.useState(false)
+  const [entry, setEntry] = React.useState<Entry | null>(null)
+  const [data, setData] = React.useState<SettingsData>()
   const [isLoading, setIsLoading] = React.useState(false)
   const [loadFailed, setLoadFailed] = React.useState(false)
-  const loadGeneration = React.useRef(0)
-  const [activeSection, setActiveSection] =
-    React.useState<SettingsSectionKey>("profile")
-  const [data, setData] = React.useState<SettingsData | undefined>(undefined)
+  const generation = React.useRef(0)
+  const opener = React.useRef<HTMLElement | null>(null)
+  const requestClose = React.useRef<(() => void) | null>(null)
   const params = useParams()
-  const currentWorkspaceSlug =
+  const currentSlug =
     typeof params?.workspaceSlug === "string" ? params.workspaceSlug : undefined
+  const currentEntry = React.useRef<Entry | null>(null)
 
-  // Derive immediate fallback workspace data
-  const fallbackWorkspace = React.useMemo(() => {
-    if (!initialWorkspaces || initialWorkspaces.length === 0) return null
-    const matched = currentWorkspaceSlug
-      ? initialWorkspaces.find((m) => m.slug === currentWorkspaceSlug)
-      : null
-    const ws = matched || initialWorkspaces[0]
-    return {
-      id: ws.id,
-      name: ws.name,
-      slug: ws.slug,
-      description: null,
-      kind: ws.kind,
-      createdAt: new Date().toISOString(),
+  const loadData = React.useCallback(async (slug?: string) => {
+    const request = ++generation.current
+    setIsLoading(true)
+    setLoadFailed(false)
+    try {
+      const result = await getSettingsModalData(slug)
+      if (request === generation.current) setData(result)
+    } catch {
+      if (request === generation.current) setLoadFailed(true)
+    } finally {
+      if (request === generation.current) setIsLoading(false)
     }
-  }, [initialWorkspaces, currentWorkspaceSlug])
-
-  const loadData = React.useCallback(
-    async (slug?: string) => {
-      const generation = ++loadGeneration.current
-      setIsLoading(true)
-      setLoadFailed(false)
-      setData(undefined)
-      try {
-        const res = await getSettingsModalData(slug || currentWorkspaceSlug)
-        if (generation === loadGeneration.current) setData(res)
-      } catch {
-        if (generation === loadGeneration.current) setLoadFailed(true)
-      } finally {
-        if (generation === loadGeneration.current) setIsLoading(false)
-      }
-    },
-    [currentWorkspaceSlug]
-  )
-
-  const openSettings = React.useCallback(
-    (section: SettingsSectionKey = "profile", workspaceSlug?: string) => {
-      setActiveSection(section)
-      setIsOpen(true)
-      loadData(workspaceSlug)
-    },
-    [loadData]
-  )
-
-  const closeSettings = React.useCallback(() => {
-    setIsOpen(false)
   }, [])
 
-  const toggleSettings = React.useCallback(
-    (workspaceSlug?: string) => {
-      if (isOpen) {
-        closeSettings()
-      } else {
-        openSettings("profile", workspaceSlug)
+  const openSettings = React.useCallback(
+    (
+      target?: SettingsDestination | SettingsSectionKey,
+      slug?: string,
+      trigger?: HTMLElement | null
+    ) => {
+      if (currentEntry.current) return
+      const next: Entry = {
+        destination:
+          typeof target === "string"
+            ? { kind: "section", section: target }
+            : (target ?? { kind: "root" }),
+        workspaceSlug: slug ?? currentSlug ?? initialWorkspaces?.[0]?.slug,
+        origin: window.location.href,
       }
+      const focused = trigger ?? document.activeElement
+      opener.current = focused instanceof HTMLElement ? focused : null
+      currentEntry.current = next
+      history.pushState({ [historyKey]: true }, "", next.origin)
+      setData(undefined)
+      setEntry(next)
+      void loadData(next.workspaceSlug)
     },
-    [isOpen, closeSettings, openSettings]
+    [currentSlug, initialWorkspaces, loadData]
   )
 
-  // Keyboard shortcut: Cmd+, / Ctrl+, to toggle settings dialog
+  const close = React.useCallback(() => {
+    const previous = currentEntry.current
+    currentEntry.current = null
+    generation.current += 1
+    setEntry(null)
+    if (
+      previous &&
+      window.location.href === previous.origin &&
+      history.state?.[historyKey]
+    )
+      history.back()
+    window.requestAnimationFrame(() => {
+      if (opener.current?.isConnected)
+        opener.current.focus({ preventScroll: true })
+    })
+  }, [])
+
   React.useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
+    function handleKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key === ",") {
         event.preventDefault()
-        toggleSettings()
+        if (currentEntry.current) (requestClose.current ?? close)()
+        else openSettings()
       }
     }
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [toggleSettings])
-
-  // Active workspace object to render immediately
-  const activeWorkspace = data?.workspace ?? fallbackWorkspace
-  const activeUser = data?.user ??
-    initialUser ?? {
-      name: "Account",
-      email: "",
-      initials: "CA",
+    function handlePopState() {
+      const active = currentEntry.current
+      if (!active) return
+      if (window.location.href !== active.origin) {
+        close()
+        return
+      }
+      if (history.state?.[historyKey]) return
+      // Restore this single entry while the dialog decides whether an edit can be left.
+      history.pushState({ [historyKey]: true }, "", active.origin)
+      ;(requestClose.current ?? close)()
     }
+    window.addEventListener("keydown", handleKeyDown)
+    window.addEventListener("popstate", handlePopState)
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown)
+      window.removeEventListener("popstate", handlePopState)
+    }
+  }, [close, openSettings])
+
+  React.useEffect(() => {
+    const active = currentEntry.current
+    if (active && new URL(active.origin).pathname !== window.location.pathname)
+      close()
+  }, [currentSlug, close])
+
+  const fallback = initialWorkspaces?.find(
+    (workspace) => workspace.slug === entry?.workspaceSlug
+  )
+  const workspace =
+    data?.workspace ??
+    (fallback ? { ...fallback, description: null, createdAt: "" } : undefined)
+  const user = data?.user ?? initialUser
 
   return (
-    <SettingsContext.Provider
-      value={{
-        isOpen,
-        openSettings,
-        closeSettings,
-        toggleSettings,
-      }}
-    >
+    <SettingsContext.Provider value={{ isOpen: Boolean(entry), openSettings }}>
       {children}
-
-      {isOpen && activeWorkspace && (
+      {entry && workspace && (
         <SettingsDialog
-          key={activeWorkspace.id}
-          open={isOpen}
-          onOpenChange={setIsOpen}
-          defaultSection={activeSection}
-          user={activeUser}
-          workspace={activeWorkspace}
-          members={data?.members ?? []}
-          initialTokens={data?.initialTokens ?? []}
-          mcpTokensUnavailable={
-            loadFailed || (data?.mcpTokensUnavailable ?? false)
-          }
+          open
+          onOpenChange={(open) => {
+            if (!open) close()
+          }}
+          defaultDestination={entry.destination}
+          requestCloseRef={requestClose}
+          finalFocus={opener}
+          user={user}
+          workspace={workspace}
           settingsUnavailable={loadFailed}
-          onReload={() => loadData(activeWorkspace.slug)}
-          manifests={data?.manifests ?? []}
-          catalogItems={data?.catalogItems ?? []}
-          origin={
-            data?.origin ??
-            (typeof window !== "undefined"
-              ? window.location.origin
-              : "http://localhost:3000")
-          }
+          onReload={() => void loadData(entry.workspaceSlug)}
+          origin={data?.origin ?? window.location.origin}
           isLoading={isLoading}
         />
       )}

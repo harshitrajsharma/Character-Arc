@@ -49,7 +49,7 @@ export async function reviewSettingsRecovery(
       .getByRole("button", { name: "Workspace settings", exact: true })
       .first()
       .click()
-    const settings = page.getByRole("dialog", { name: "Settings", exact: true })
+    const settings = page.locator("[data-unified-settings]")
     await settings
       .getByText("Could not load settings", { exact: true })
       .waitFor()
@@ -60,7 +60,9 @@ export async function reviewSettingsRecovery(
       "A temporary read failure must not log the user out"
     )
     await settings
-      .getByRole("button", { name: /^AI & Agents(?:\s+\d+)?$/ })
+      .getByRole("button", { name: "Developer", exact: true })
+      .filter({ visible: true })
+      .first()
       .click()
     await settings
       .getByText("Could not load agent keys", { exact: true })

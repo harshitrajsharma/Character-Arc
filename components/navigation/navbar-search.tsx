@@ -234,11 +234,11 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
       items.push({
         key: "action-settings",
         label: "Workspace Settings",
-        description: "Configure workspace, members, appearance, and MCP tokens",
+        description: "Manage account, learning, and AI connections",
         category: "Quick Actions",
         action: () => {
           setOpen(false)
-          openSettings("workspace", primarySlug)
+          openSettings(undefined, primarySlug)
         },
         icon: SettingsIcon,
         badge: "Settings",

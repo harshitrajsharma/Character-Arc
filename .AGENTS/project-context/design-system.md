@@ -41,6 +41,14 @@ Sidebar, home, search, settings, question bank and builder are open to evidence-
 - `OverlayViewport` follows the usable visual viewport and safe-area insets. Base UI owns the portal, focus trap and page scroll lock. Use an in-flow title, `DialogBody` or `SheetBody` for long content, and a wrapping action footer. A compact dialog can scroll as a whole when its contents exceed the panel. Keep meaningful dismiss controls reachable by touch and keyboard.
 - Place nested dialogs inside their parent root. For programmatically opened children, return focus to the actual invoking control. Keep drafts in the form across orientation changes. A soft keyboard can resize or offset the visual viewport. Pinch zoom remains under browser control.
 
+### Settings
+
+- The authenticated shell mounts one Settings provider. Global shortcuts open the index. Exam and subject shortcuts open the corresponding destination by ID after an authorized scoped read. Keep the originating app route and focus independent of the active settings destination.
+- A wide, tall viewport uses the glass split view. At narrower widths or heights, Settings fills the usable viewport and presents grouped disclosure rows. The floating header reserves equal space on both sides, keeps its title centered and puts Back on the left. Close lives in the footer.
+- Preserve one draft across sections of the same exam or subject. Compare against committed values, submit the entire entity draft through the existing server action, and protect edits before leaving the entity. Immediate appearance preferences and credential operations use their own save lifecycles.
+- Keep one action footer mounted. Its secondary button changes from full-width Close to Cancel while a primary Save Changes button becomes available. Honor reduced motion and keep the last field and its feedback above the floating controls. Use real glass materials with the reduced-transparency fallback.
+- AI Connections reports the deployment's OAuth capability and shows recorded authorizations when enabled. Developer settings contains API keys and workspace tool inventory. Keep one-time key disclosure out of visual evidence and logs.
+
 ## Regression checks
 
 Exercise real interactions in both themes at 1440, 1280, 1024, 768 and 390 CSS px where supported. Verify responsive reflow at enlarged text, focus return and visible focus, realistic long labels, keyboard selection, reduced motion and transparency, shell history and failure states. Keep protected comparisons rooted in actual browser captures. Individual timings are lab observations. See [E2E testing guide](e2e-testing-guide.md) and [engineering validation](../engineering/VALIDATION.md).

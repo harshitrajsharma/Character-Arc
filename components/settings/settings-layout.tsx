@@ -1,57 +1,11 @@
 "use client"
 
 import type { ComponentProps, ComponentType, ReactNode } from "react"
+import { ChevronLeftIcon, XIcon } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { DialogBody, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
-
-export function SettingsDialogContent({
-  className,
-  ...props
-}: ComponentProps<typeof DialogContent>) {
-  return (
-    <DialogContent
-      presentation="full-screen"
-      {...props}
-      className={cn(
-        "flex h-[min(700px,calc(100dvh-2rem))] w-[calc(100vw-1.5rem)] max-w-4xl flex-col gap-0 rounded-4xl bg-popover/60 p-0 shadow-2xl ring-1 ring-foreground/5 backdrop-blur-2xl sm:max-w-4xl dark:ring-foreground/10",
-        className
-      )}
-    />
-  )
-}
-
-export function SettingsHeader({
-  title,
-  context,
-  icon: Icon,
-}: {
-  title: string
-  context: string
-  icon: ComponentType<{ className?: string }>
-}) {
-  return (
-    <div className="flex min-h-14 shrink-0 items-center border-b border-border/60 bg-muted/20 px-5 sm:px-6">
-      <div className="flex min-w-0 items-center gap-3 pr-8">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary shadow-xs">
-          <Icon className="size-4" />
-        </span>
-        <DialogTitle className="truncate font-heading text-sm font-semibold sm:text-base">
-          {title}
-        </DialogTitle>
-        <span
-          aria-hidden="true"
-          className="hidden text-muted-foreground sm:inline"
-        >
-          /
-        </span>
-        <span className="hidden max-w-48 truncate text-xs text-muted-foreground sm:inline">
-          {context}
-        </span>
-      </div>
-    </div>
-  )
-}
+import type { SettingsDraft } from "./settings-destination"
 
 export type SettingsNavigationGroup<K extends string> = {
   group: string
@@ -59,8 +13,64 @@ export type SettingsNavigationGroup<K extends string> = {
     key: K
     label: string
     icon: ComponentType<{ className?: string }>
-    badge?: string | number
   }[]
+}
+
+export function SettingsDialogContent(
+  props: ComponentProps<typeof DialogContent>
+) {
+  return (
+    <DialogContent
+      {...props}
+      showCloseButton={false}
+      data-unified-settings=""
+      className="flex h-[min(740px,calc(100dvh-2rem))] w-full max-w-5xl flex-col gap-0 overflow-hidden rounded-4xl bg-popover/90 p-0 shadow-2xl backdrop-blur-2xl"
+    />
+  )
+}
+
+export function SettingsHeader({
+  title,
+  isRoot,
+  onBack,
+  onClose,
+}: {
+  title: string
+  isRoot: boolean
+  onBack: () => void
+  onClose: () => void
+}) {
+  return (
+    <div className="unified-settings-header z-10 grid min-w-0 shrink-0 items-center gap-2 px-4 py-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label={isRoot ? "Back to workspace" : "Back"}
+        onClick={onBack}
+        className="glass-material size-11 rounded-full bg-popover/65 backdrop-blur-xl"
+      >
+        <ChevronLeftIcon aria-hidden="true" />
+      </Button>
+      <DialogTitle
+        data-settings-title=""
+        tabIndex={-1}
+        className="line-clamp-2 min-w-0 text-center font-heading text-base font-semibold wrap-anywhere outline-none"
+      >
+        {title}
+      </DialogTitle>
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        aria-label="Close settings"
+        onClick={onClose}
+        className="unified-settings-desktop size-9 rounded-full"
+      >
+        <XIcon aria-hidden="true" />
+      </Button>
+    </div>
+  )
 }
 
 export function SettingsNavigation<K extends string>({
@@ -69,87 +79,97 @@ export function SettingsNavigation<K extends string>({
   onChange,
 }: {
   groups: SettingsNavigationGroup<K>[]
-  active: K
+  active?: K
   onChange: (key: K) => void
 }) {
   return (
-    <aside className="flex w-full min-w-0 shrink-0 flex-col overflow-x-auto border-b border-border/60 bg-muted/15 p-3 md:w-56 md:justify-between md:overflow-x-hidden md:overflow-y-auto md:border-r md:border-b-0 md:p-3.5">
-      <nav
-        aria-label="Settings sections"
-        className="flex w-max min-w-full gap-4 md:w-full md:min-w-0 md:flex-col"
-      >
+    <aside className="unified-settings-desktop min-h-0 w-52 shrink-0 overflow-y-auto border-r border-border/60 bg-muted/15 p-3">
+      <nav aria-label="Settings sections" className="space-y-4">
         {groups.map((group) => (
-          <div key={group.group} className="flex flex-col gap-1">
-            <p className="hidden px-2.5 text-[11px] font-semibold text-muted-foreground uppercase md:block">
+          <div key={group.group} className="space-y-1">
+            <p className="px-2 text-[11px] font-semibold text-muted-foreground uppercase">
               {group.group}
             </p>
-            <div className="flex gap-1 md:flex-col">
-              {group.items.map((item) => {
-                const Icon = item.icon,
-                  selected = active === item.key
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    aria-current={selected ? "true" : undefined}
-                    onClick={() => onChange(item.key)}
-                    className={cn(
-                      "flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      selected
-                        ? "bg-background font-semibold text-foreground shadow-xs ring-1 ring-border/60"
-                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                    )}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Icon className="size-4 shrink-0" />
-                      <span>{item.label}</span>
-                    </span>
-                    {item.badge !== undefined ? (
-                      <Badge variant={selected ? "default" : "secondary"}>
-                        {item.badge}
-                      </Badge>
-                    ) : null}
-                  </button>
-                )
-              })}
-            </div>
+            {group.items.map(({ key, label, icon: Icon }) => (
+              <button
+                key={key}
+                type="button"
+                aria-current={active === key ? "page" : undefined}
+                onClick={() => onChange(key)}
+                className={cn(
+                  "flex min-h-10 w-full items-center gap-2 rounded-xl px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active === key
+                    ? "bg-background font-semibold shadow-xs"
+                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                )}
+              >
+                <Icon className="size-4 shrink-0" />
+                <span>{label}</span>
+              </button>
+            ))}
           </div>
         ))}
       </nav>
-      <p className="mt-3 hidden border-t border-border/40 px-2 pt-3 text-[11px] text-muted-foreground md:block">
-        <kbd>Esc</kbd> to close
-      </p>
     </aside>
   )
 }
 
-export function SettingsBody({ children }: { children: ReactNode }) {
+export function SettingsPanel({
+  children,
+  ref,
+}: {
+  children: ReactNode
+  ref?: React.Ref<HTMLDivElement>
+}) {
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:flex-row">
+    <DialogBody ref={ref} className="unified-settings-panel px-4 sm:px-6">
       {children}
-    </div>
+    </DialogBody>
   )
 }
 
-export function SettingsPanel({ children }: { children: ReactNode }) {
-  return <DialogBody className="p-4 sm:p-6 md:p-8">{children}</DialogBody>
-}
-
 export function SettingsFooter({
-  children,
-  className,
+  draft,
+  onClose,
 }: {
-  children: ReactNode
-  className?: string
+  draft?: SettingsDraft
+  onClose: () => void
 }) {
+  const dirty = Boolean(draft?.dirty)
   return (
     <div
       className={cn(
-        "flex min-h-14 shrink-0 items-center justify-between border-t border-border/60 bg-muted/10 px-4 py-2 sm:px-6 [&_button]:min-h-11",
-        className
+        "glass-material unified-settings-footer z-10 grid items-center rounded-full border border-border/70 bg-popover/75 p-1.5 backdrop-blur-xl motion-safe:transition-[grid-template-columns] motion-safe:duration-200",
+        dirty
+          ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+          : "grid-cols-[minmax(0,1fr)_minmax(0,0fr)]"
       )}
     >
-      {children}
+      <Button
+        type="button"
+        variant="outline"
+        disabled={draft?.pending}
+        onClick={dirty ? draft?.reset : onClose}
+        className="min-h-11 min-w-0 rounded-full whitespace-normal"
+      >
+        {dirty ? "Cancel" : "Close"}
+      </Button>
+      <div
+        className={cn(
+          "min-w-0 overflow-hidden motion-safe:transition-opacity motion-safe:duration-200",
+          dirty ? "pl-1.5 opacity-100" : "pointer-events-none opacity-0"
+        )}
+        aria-hidden={!dirty}
+      >
+        <Button
+          type="submit"
+          form={draft?.formId}
+          disabled={!dirty || !draft?.valid || draft.pending}
+          className="min-h-11 w-full min-w-0 rounded-full whitespace-normal"
+        >
+          {draft?.pending ? "Saving…" : "Save Changes"}
+        </Button>
+      </div>
     </div>
   )
 }

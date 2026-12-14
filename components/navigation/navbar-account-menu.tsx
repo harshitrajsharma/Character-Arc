@@ -104,7 +104,7 @@ export function NavbarAccountMenu({
             Workspace
           </DropdownMenuItem>
           <DropdownMenuItem
-            onClick={() => openSettings("workspace", workspaceSlug)}
+            onClick={() => openSettings(undefined, workspaceSlug)}
           >
             <SettingsIcon className="size-4" aria-hidden="true" />
             Settings

@@ -22,10 +22,14 @@ export async function reviewMcpSettings(
     .getByRole("button", { name: "Workspace settings", exact: true })
     .first()
     .click()
-  await page.getByRole("button", { name: /^AI & Agents(?:\s+\d+)?$/ }).click()
-  const settings = page.getByRole("dialog", { name: "Settings", exact: true })
+  await page
+    .getByRole("button", { name: "Developer", exact: true })
+    .filter({ visible: true })
+    .first()
+    .click()
+  const settings = page.locator("[data-unified-settings]")
   await settings
-    .getByRole("heading", { name: "AI agents", exact: true })
+    .getByRole("heading", { name: "Developer connections", exact: true })
     .waitFor()
   await settings
     .locator('[data-slot="skeleton"]')

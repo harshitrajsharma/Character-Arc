@@ -316,7 +316,7 @@ export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
                 type="button"
                 onClick={() => {
                   setDrawerOpen(false)
-                  openSettings("workspace", currentSlug)
+                  openSettings(undefined, currentSlug)
                 }}
                 className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-accent"
               >

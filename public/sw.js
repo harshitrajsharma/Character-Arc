@@ -1,7 +1,7 @@
 // Cache only explicitly public assets. Workspace HTML, RSC and API data always
 // require the network so a prior user's session cannot survive logout in Cache API.
 const CACHE_PREFIX = "character-arc-"
-const CACHE_NAME = "character-arc-public-v2"
+const CACHE_NAME = "character-arc-public-v3"
 const OFFLINE_URL = "/offline"
 const MAX_BUILD_ASSETS = 160
 const PUBLIC_ASSETS = new Set([
