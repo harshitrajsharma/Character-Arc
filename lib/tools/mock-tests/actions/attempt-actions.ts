@@ -28,6 +28,7 @@ const createAttemptSchema = z.object({
   assessmentId: z.string().uuid(),
   community: z.boolean().optional(),
   idempotencyKey: idempotencyKeySchema,
+  instructionsAccepted: z.literal(true),
 })
 
 export type CreateAttemptResult = {

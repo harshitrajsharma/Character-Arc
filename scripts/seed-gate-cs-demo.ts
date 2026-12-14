@@ -36,12 +36,6 @@ async function main() {
     )
   }
 
-  const dbUrl = process.env.DATABASE_URL || "unknown"
-  const dbHost = dbUrl.match(/@([^/:]+)/)?.[1] || "unknown-host"
-  const dbName = dbUrl.match(/\/([^?]+)/)?.[1] || "unknown-db"
-
-  console.log(`Database Host: ${dbHost}`)
-  console.log(`Database Name: ${dbName}`)
   console.log(`Target Workspace Slug: ${workspaceSlug}`)
 
   if (!confirm) {

@@ -51,12 +51,6 @@ import {
 import { RichContent } from "@/components/tools/mock-tests/editor/rich-content"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { withSubjectReturn } from "@/lib/tools/exam-prep/assessment-study-context"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import dynamic from "next/dynamic"
 
 const VirtualCalculator = dynamic(
@@ -66,7 +60,9 @@ const VirtualCalculator = dynamic(
 
 const CBT_RICH_STYLE: React.CSSProperties = { color: "#020617" }
 
-import { InstructionsDialog } from "./instructions-dialog"
+import { AssessmentInstructions } from "./assessment-instructions"
+import { AssessmentSectionTabs } from "./assessment-section-tabs"
+import { ExamRoomHeader } from "./exam-room-header"
 import { QuestionPaperDialog } from "./question-paper-dialog"
 import {
   createAttemptAnswerQueue,
@@ -90,6 +86,8 @@ type PaletteStatus = ReturnType<typeof getPaletteStatus>
 
 const SAVE_DELAY_MS = 300
 const SAVE_MAX_WAIT_MS = 1200
+const CBT_TOOLBAR_BUTTON_CLASS =
+  "inline-flex min-h-7 cursor-pointer items-center gap-1.5 px-2 text-sm font-normal whitespace-nowrap hover:bg-(--cbt-toolbar-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white aria-expanded:bg-(--cbt-toolbar-hover)"
 const EMPTY_ANSWER: AnswerState = {
   selectedKeys: [],
   answerText: null,
@@ -585,8 +583,20 @@ export function AttemptPlayer({
     activeSectionQuestions,
   ])
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false)
-  const [isInstructionsOpen, setIsInstructionsOpen] = useState(false)
   const [isQuestionPaperOpen, setIsQuestionPaperOpen] = useState(false)
+  const [isInstructionsOpen, setIsInstructionsOpen] = useState(false)
+  const instructionsButton = useRef<HTMLButtonElement>(null)
+  const instructionsHeading = useRef<HTMLHeadingElement>(null)
+
+  useEffect(() => {
+    if (isInstructionsOpen && displayAllowed)
+      instructionsHeading.current?.focus()
+  }, [isInstructionsOpen, displayAllowed])
+
+  function closeInstructions() {
+    setIsInstructionsOpen(false)
+    instructionsButton.current?.focus()
+  }
 
   const submitStarted = useRef(false)
   const questionStartedAt = useRef<Record<string, number>>({})
@@ -773,7 +783,9 @@ export function AttemptPlayer({
   const goToQuestion = useCallback(
     (index: number, now: number) => {
       const target = attempt.questions[index]
-      if (!target || index === currentRef.current) return
+      if (!target) return
+      setIsInstructionsOpen(false)
+      if (index === currentRef.current) return
       const previous = attempt.questions[currentRef.current]
       if (previous) spendTime(previous.id, now)
       const targetAnswer = drafts.get(target.id)
@@ -825,7 +837,8 @@ export function AttemptPlayer({
       goToQuestion(current + 1, now)
     } else {
       toast.info("You are on the last question.", {
-        description: "Review your answers or click Submit Exam when ready.",
+        description:
+          "Review your answers or select Submit Assessment when ready.",
       })
     }
   }
@@ -1037,10 +1050,13 @@ export function AttemptPlayer({
         showSubmitModal ||
         abandonOpen ||
         isCalculatorOpen ||
-        isInstructionsOpen ||
         isQuestionPaperOpen
       )
         return
+      if (isInstructionsOpen) {
+        if (e.key === "Escape") closeInstructions()
+        return
+      }
       const target = e.target as HTMLElement | null
       const isInput = Boolean(
         target &&
@@ -1108,206 +1124,155 @@ export function AttemptPlayer({
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-white font-sans text-xs text-slate-900 select-none">
-      {/* ── TIER 1: INSTITUTION / ASSESSMENT BRANDING (h-8, white, center-aligned) ───────── */}
-      <div className="flex h-8 shrink-0 items-center justify-between border-b border-slate-300 bg-white px-4 font-sans text-xs">
-        <div className="hidden w-24 items-center text-slate-400 sm:flex">
-          <FileTextIcon className="size-3.5" />
-        </div>
-        <div className="flex-1 py-0.5 text-center leading-none">
-          <span className="block text-sm font-black tracking-wide text-[#800000] uppercase">
-            Mock Test Assessment
-          </span>
-          <span className="mt-0.5 block text-[11px] font-bold text-[#0284c7]">
-            Organizer : {attempt.organizerName || "Online Examination Portal"}
-          </span>
-        </div>
-        <div className="hidden w-24 items-center justify-end text-slate-400 sm:flex">
-          <InfoIcon className="size-3.5" />
-        </div>
-      </div>
-
-      {/* ── TIER 2: ASSESSMENT TITLE & TOOLBAR RIBBON (h-9, dark slate) ─────────────────── */}
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-slate-700 bg-[#1e293b] px-4 text-white">
-        <div className="flex max-w-lg items-center gap-2 truncate">
-          <span className="truncate text-xs font-bold text-[#fef08a]">
-            {attempt.assessmentTitle}
-          </span>
+      <ExamRoomHeader
+        title={attempt.assessmentTitle}
+        status={
           <AttemptAnswerSaveStatus
             queue={queue}
             localBackupAvailable={draftSession.kind === "ready"}
           />
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setIsInstructionsOpen(true)}
-            className="flex items-center gap-1 rounded-none border border-slate-600 bg-[#0284c7] px-2 py-0.5 text-[11px] font-semibold text-white shadow-none transition-colors hover:bg-[#0369a1]"
-          >
-            <InfoIcon className="size-3" />
-            Instructions
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsQuestionPaperOpen(true)}
-            className="flex items-center gap-1 rounded-none border border-slate-600 bg-[#16a34a] px-2 py-0.5 text-[11px] font-semibold text-white shadow-none transition-colors hover:bg-[#15803d]"
-          >
-            <FileTextIcon className="size-3" />
-            Question Paper
-          </button>
-          {attempt.calculatorAllowed ? (
+        }
+        tools={
+          <>
             <button
               type="button"
-              onClick={() => setIsCalculatorOpen((prev) => !prev)}
-              className="flex items-center gap-1 rounded-none border border-slate-600 bg-slate-700 px-2 py-0.5 text-[11px] font-semibold text-white shadow-none transition-colors hover:bg-slate-600"
+              ref={instructionsButton}
+              className={CBT_TOOLBAR_BUTTON_CLASS}
+              aria-expanded={isInstructionsOpen}
+              onClick={() => {
+                if (isInstructionsOpen) closeInstructions()
+                else setIsInstructionsOpen(true)
+              }}
             >
-              <CalculatorIcon className="size-3" />
-              Calculator
+              <InfoIcon className="size-4 text-sky-300" aria-hidden="true" />
+              Instructions
             </button>
-          ) : null}
-        </div>
-      </div>
-
-      {/* ── TIER 3: SECTIONS ROW & TIMER (h-9, white, 1px bottom border) ──────────────────── */}
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-slate-300 bg-white px-4 font-sans text-xs">
-        <div className="flex items-center gap-2 truncate">
-          <span className="shrink-0 text-xs font-bold text-slate-800">
-            Sections
-          </span>
-          {sections.length > 0 ? (
-            <TooltipProvider delay={100}>
-              <div className="cbt-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5">
-                {sections.map((sec) => {
-                  const isActive = activeSection === sec.key
-                  const count = attempt.questions.filter((q) =>
-                    matchesSection(q.section, sec)
-                  ).length
-
-                  const buttonContent = (
-                    <button
-                      key={sec.key}
-                      type="button"
-                      onClick={() => handleSelectSection(sec.key, Date.now())}
-                      className={cn(
-                        "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-none px-3 py-0.5 text-xs shadow-none transition-colors select-none",
-                        isActive
-                          ? "bg-[#0284c7] font-bold text-white"
-                          : "border border-slate-300 bg-slate-100 font-medium text-slate-700 hover:bg-slate-200"
-                      )}
-                    >
-                      <span>
-                        {sec.title} ({count})
-                      </span>
-                      {sec.description ? (
-                        <span
-                          title={sec.description}
-                          className={cn(
-                            "inline-flex items-center rounded-xs p-0.5 transition-colors",
-                            isActive
-                              ? "text-white/90 hover:text-white"
-                              : "text-slate-500 hover:text-slate-800"
-                          )}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                          }}
-                        >
-                          <InfoIcon className="size-3 shrink-0" />
-                        </span>
-                      ) : null}
-                    </button>
-                  )
-
-                  if (sec.description) {
-                    return (
-                      <Tooltip key={sec.key}>
-                        <TooltipTrigger render={buttonContent} />
-                        <TooltipContent
-                          side="bottom"
-                          align="start"
-                          className="z-50 max-w-xs space-y-1 rounded-none border border-slate-700 bg-slate-900 p-2.5 text-xs text-white shadow-lg"
-                        >
-                          <div className="font-bold text-amber-300">
-                            {sec.title} Instructions
-                          </div>
-                          <div className="text-[11px] leading-relaxed whitespace-pre-wrap text-slate-200">
-                            {sec.description}
-                          </div>
-                        </TooltipContent>
-                      </Tooltip>
-                    )
-                  }
-
-                  return buttonContent
-                })}
-                {sections.length > 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectSection("ALL", Date.now())}
-                    className={cn(
-                      "flex shrink-0 cursor-pointer items-center gap-1 rounded-none px-3 py-0.5 text-xs shadow-none transition-colors select-none",
-                      activeSection === "ALL"
-                        ? "bg-[#0284c7] font-bold text-white"
-                        : "border border-slate-300 bg-slate-100 font-medium text-slate-700 hover:bg-slate-200"
-                    )}
-                  >
-                    <span>All ({attempt.questions.length})</span>
-                  </button>
-                ) : null}
-              </div>
-            </TooltipProvider>
-          ) : (
-            <div className="flex shrink-0 items-center gap-1 bg-[#0284c7] px-3 py-0.5 text-xs font-bold text-white">
-              <span>All Questions ({attempt.questions.length})</span>
-            </div>
-          )}
-        </div>
-
-        {/* Time Left & Calculator Icon */}
-        <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-slate-900 sm:text-sm">
-          <span>Time Left :</span>
-          {mounted ? (
-            <ExamCountdown
-              deadlineAt={attempt.deadlineAt}
-              serverNow={attempt.serverNow}
-              onTimeUp={handleTimeUp}
-            />
-          ) : (
-            <span>--:--</span>
-          )}
-          {attempt.calculatorAllowed ? (
             <button
               type="button"
-              onClick={() => setIsCalculatorOpen(true)}
-              title="Open Virtual Calculator"
-              className="ml-1 border border-slate-300 bg-amber-50 p-0.5 text-amber-700 transition-colors hover:bg-amber-100"
+              className={CBT_TOOLBAR_BUTTON_CLASS}
+              aria-haspopup="dialog"
+              onClick={() => setIsQuestionPaperOpen(true)}
             >
-              <CalculatorIcon className="size-4" />
+              <FileTextIcon
+                className="size-4 text-emerald-300"
+                aria-hidden="true"
+              />
+              Question Paper
             </button>
-          ) : null}
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* ── MAIN BODY: LEFT WORKSPACE + RIGHT PALETTE ────────────────────────────────────────── */}
       <div className="m-0 flex flex-1 flex-col gap-0 overflow-hidden md:flex-row">
         {/* ── ZONE B: LEFT PANE: ACTIVE QUESTION WORKSPACE ──────────────────────────────────── */}
-        <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden border-r border-slate-300 bg-white">
+        <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-white">
+          <div className="flex min-h-11 shrink-0 items-center justify-between gap-3 border-b border-border bg-muted px-3">
+            <AssessmentSectionTabs
+              sections={sections.map((section) => ({
+                key: section.key,
+                title: section.title,
+                count: attempt.questions.filter((question) =>
+                  matchesSection(question.section, section)
+                ).length,
+              }))}
+              activeSection={activeSection}
+              questionCount={attempt.questions.length}
+              onSelect={(key) => handleSelectSection(key, Date.now())}
+            />
+            <div className="flex shrink-0 items-center gap-2">
+              <span
+                role="timer"
+                aria-label={
+                  attempt.deadlineAt
+                    ? "Time remaining"
+                    : "Assessment is untimed"
+                }
+                className="flex items-center gap-1.5 text-sm font-bold tabular-nums"
+              >
+                {attempt.deadlineAt && (
+                  <span className="text-xs font-semibold">Time left</span>
+                )}
+                <span className="font-mono">
+                  {mounted ? (
+                    <ExamCountdown
+                      deadlineAt={attempt.deadlineAt}
+                      serverNow={attempt.serverNow}
+                      onTimeUp={handleTimeUp}
+                    />
+                  ) : attempt.deadlineAt ? (
+                    "--:--"
+                  ) : (
+                    "Untimed"
+                  )}
+                </span>
+              </span>
+              {attempt.calculatorAllowed && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-none border-amber-300 bg-card text-amber-800 hover:bg-amber-50 hover:text-amber-900"
+                  aria-pressed={isCalculatorOpen}
+                  onClick={() => setIsCalculatorOpen((open) => !open)}
+                >
+                  <CalculatorIcon aria-hidden="true" />
+                  Calculator
+                </Button>
+              )}
+            </div>
+          </div>
+          {isInstructionsOpen && (
+            <section
+              aria-labelledby="live-instructions-heading"
+              className="cbt-scrollbar-light min-h-0 flex-1 space-y-4 overflow-y-auto p-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+                <h2
+                  id="live-instructions-heading"
+                  ref={instructionsHeading}
+                  tabIndex={-1}
+                  className="text-lg font-semibold"
+                >
+                  Assessment instructions
+                </h2>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-none"
+                  onClick={closeInstructions}
+                >
+                  Back to question
+                </Button>
+              </div>
+              <AssessmentInstructions
+                paper={{
+                  durationMinutes: attempt.durationMinutes,
+                  totalQuestions: attempt.questions.length,
+                  instructionsText: attempt.instructions,
+                  calculatorAllowed: attempt.calculatorAllowed === true,
+                  hasNegativeMarking: attempt.questions.some(
+                    (question) => question.negativeMarks < 0
+                  ),
+                  sections,
+                }}
+              />
+            </section>
+          )}
+
           {/* 1. Question Metadata Ribbon (Question Type & Marks) */}
-          <div className="flex h-8 shrink-0 items-center justify-between border-b border-slate-300 bg-[#f8fafc] px-4 font-sans text-xs select-none">
+          <div
+            className={cn(
+              "h-8 shrink-0 items-center justify-between border-b border-slate-300 bg-[#f8fafc] px-4 font-sans text-xs select-none",
+              isInstructionsOpen ? "hidden" : "flex"
+            )}
+          >
             <div className="flex items-center gap-1.5 truncate">
               <span className="text-slate-600">Question Type :</span>
               <span className="font-bold text-slate-900">
                 {getCbtKindBadge(currentQuestion.kind).full}
               </span>
-              {currentQuestion.section ? (
-                <>
-                  <span className="mx-1 text-slate-300">|</span>
-                  <span className="text-slate-600">Section :</span>
-                  <span className="font-bold text-blue-700">
-                    {findQuestionSection(currentQuestion.section, sections)
-                      ?.title ?? currentQuestion.section}
-                  </span>
-                </>
-              ) : null}
             </div>
 
             <div className="flex items-center gap-2 font-sans text-xs">
@@ -1330,12 +1295,22 @@ export function AttemptPlayer({
           </div>
 
           {/* 2. Question Number Bar */}
-          <div className="flex h-8 shrink-0 items-center border-b border-slate-200 bg-white px-4 text-xs font-bold text-slate-900 select-none">
+          <div
+            className={cn(
+              "h-8 shrink-0 items-center border-b border-slate-200 bg-white px-4 text-xs font-bold text-slate-900 select-none",
+              isInstructionsOpen ? "hidden" : "flex"
+            )}
+          >
             Question Number. {current + 1}
           </div>
 
           {/* 3. Question Canvas (Scrollable) */}
-          <div className="cbt-scrollbar-light flex-1 overflow-y-auto bg-white p-6">
+          <div
+            className={cn(
+              "cbt-scrollbar-light flex-1 overflow-y-auto bg-white p-6",
+              isInstructionsOpen && "hidden"
+            )}
+          >
             <div className="max-w-4xl space-y-6">
               {/* Question Statement with KaTeX & Code - guaranteed pitch-black text */}
               <div
@@ -1523,7 +1498,12 @@ export function AttemptPlayer({
           </div>
 
           {/* 4. Sticky Action Footer Bar (matches screenshot) */}
-          <footer className="flex h-12 shrink-0 items-center justify-between border-t border-slate-300 bg-white px-4 font-sans select-none">
+          <footer
+            className={cn(
+              "h-12 shrink-0 items-center justify-between border-t border-slate-300 bg-white px-4 font-sans select-none",
+              isInstructionsOpen ? "hidden" : "flex"
+            )}
+          >
             {/* Left Actions */}
             <div className="flex items-center gap-2">
               <button
@@ -1564,24 +1544,15 @@ export function AttemptPlayer({
               >
                 Save &amp; Next
               </button>
-
-              <button
-                type="button"
-                onClick={() => handleSubmit(Date.now())}
-                disabled={submitting || abandoning}
-                className="rounded-none border border-[#38bdf8] bg-[#38bdf8] px-5 py-1.5 text-xs font-bold tracking-wider text-white uppercase shadow-none transition-colors hover:bg-[#0ea5e9] disabled:opacity-50"
-              >
-                {submitting ? (
-                  <Loader2Icon className="size-3.5 animate-spin" />
-                ) : null}
-                Submit
-              </button>
             </div>
           </footer>
         </main>
 
         {/* ── ZONE C: RIGHT PANE: QUESTION PALETTE & TEST TELEMETRY (w-80 / 320px) ─────────── */}
-        <aside className="flex h-full w-full shrink-0 flex-col overflow-hidden border-t border-slate-300 bg-[#f8fafc] font-sans text-xs select-none md:w-80 md:border-t-0 md:border-l lg:w-[320px]">
+        <aside
+          aria-label="Question panel"
+          className="flex h-full w-full shrink-0 flex-col overflow-hidden border-t border-slate-300 bg-[#f8fafc] font-sans text-xs select-none md:w-80 md:border-t-0 md:border-l lg:w-[320px]"
+        >
           {/* 1. Candidate Profile Box (From screenshot) */}
           <div className="flex items-center gap-3 border-b border-slate-300 bg-white p-3">
             <div className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-300 bg-[#e0f2fe]">
@@ -1667,10 +1638,11 @@ export function AttemptPlayer({
             <span className="truncate">
               {activeSection === "ALL"
                 ? "All Sections"
-                : `${activeSectionDef?.title ?? activeSection} Section`}
+                : (activeSectionDef?.title ?? activeSection)}
             </span>
             <span className="ml-2 shrink-0 font-mono text-[10px] opacity-90">
-              {activeSectionQuestions.length} Questions
+              {activeSectionQuestions.length}{" "}
+              {activeSectionQuestions.length === 1 ? "Question" : "Questions"}
             </span>
           </div>
 
@@ -1707,7 +1679,7 @@ export function AttemptPlayer({
           </div>
 
           {/* 4. Question Palette Grid with TCS iON Shaped Chips */}
-          <div className="cbt-scrollbar-light flex-1 space-y-2 overflow-y-auto bg-white p-3">
+          <div className="cbt-scrollbar-light flex-1 space-y-2 overflow-y-auto bg-(--cbt-palette) p-3">
             <div className="grid grid-cols-5 gap-2 pt-1">
               {displayedPaletteQuestions.map((question) => {
                 const index = questionIndex.get(question.id)!
@@ -1731,6 +1703,22 @@ export function AttemptPlayer({
               })}
             </div>
           </div>
+          <div className="flex h-12 shrink-0 items-center border-t border-border bg-(--cbt-palette) px-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => handleSubmit(Date.now())}
+              disabled={submitting || abandoning}
+              className="h-8 w-full rounded-none border-destructive/40 bg-card text-destructive hover:bg-red-50 hover:text-destructive"
+            >
+              {submitting ? (
+                <Loader2Icon aria-hidden="true" className="animate-spin" />
+              ) : (
+                <SendIcon aria-hidden="true" />
+              )}
+              Submit Assessment
+            </Button>
+          </div>
         </aside>
       </div>
 
@@ -1744,19 +1732,6 @@ export function AttemptPlayer({
               onClose={() => setIsCalculatorOpen(false)}
             />
           ) : null}
-
-          {/* CBT INSTRUCTIONS DIALOG */}
-          <InstructionsDialog
-            isOpen={isInstructionsOpen}
-            onClose={() => setIsInstructionsOpen(false)}
-            durationMinutes={attempt.durationMinutes}
-            totalQuestions={attempt.questions.length}
-            instructionsText={attempt.instructions}
-            calculatorAllowed={attempt.calculatorAllowed}
-            hasNegativeMarking={attempt.questions.some(
-              (q) => q.negativeMarks < 0
-            )}
-          />
 
           {/* CBT QUESTION PAPER MODAL */}
           <QuestionPaperDialog

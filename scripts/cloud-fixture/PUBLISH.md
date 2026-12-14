@@ -1,25 +1,10 @@
-# Character Arc environment review
+# Publish the Character Arc development environment
 
-Use the saved private **Character-Arc** Cloud environment. Keep the existing repository and mount, environment-variable bindings, privacy settings and SSH access. Stage the draft for review before publishing it.
+1. Choose a repository ref containing this checkout’s `scripts/cloud-fixture` changes.
+2. Use the Debian x86-64 Cloud image with a writable workspace and system Chromium. The install script provisions the locked Node.js, npm, Bun, and application packages. Use `cd /workspace/Character-Arc && bash scripts/cloud-fixture/install.sh` as the environment install command.
+3. Replace the environment start skill with `scripts/cloud-fixture/START-SKILL.md`. Remove any older initialization command that starts the scratch Supabase Docker stack. It consumes disk and memory as a separate project. The native runtime needs no Docker daemon.
+4. Enable the private HTTP Preview on **3000**. Leave PostgreSQL **55432** and the gateway **55421** out of the preview list. Use the exact assigned preview URL as `CHARACTER_ARC_PREVIEW_URL` when running preparation.
+5. Keep HTTPS package access for the applicable package-manager preset, `registry.npmjs.org`, `binaries.prisma.sh`, and `supabase-cli-artifacts.s3.us-east-1.amazonaws.com`. If using Playwright downloads, allow the official browser archive and its redirects. Local development needs no Tailscale authorization and no hosted database, Supabase, or AI Gateway credential bindings. Use a separate saved environment for hosted checks.
+6. Save and publish the configuration. Start a fresh Cloud task and run the startup commands in the start skill. Each new machine can rebuild the fixture from the checked-in migrations and synthetic seed. Use a separate terminal for the assessment worker.
 
-1. Replace the diagnostic install script with `install.sh` from this directory. It is the script already executed in the coding runtime.
-2. Set the start skill to `START-SKILL.md`. This retains the verified start instructions and adds the separate loopback fixture workflow. Keep fixture startup on demand.
-3. Use a repository ref that includes `scripts/cloud-fixture` and the system Chromium support in the browser review scripts. Keep generated fixture credentials and state on the runtime.
-4. Keep the `package_managers` preset and the existing custom hosts. The reviewed custom hosts are listed below. The Playwright Chromium archive redirects to `storage.googleapis.com`. `playwright.download.prss.microsoft.com` is a Playwright download mirror.
-
-```text
-ai-gateway.vercel.sh
-api.github.com
-aws-1-ap-south-1.pooler.supabase.com
-binaries.prisma.sh
-cdn.playwright.dev
-geewbfspubezymhiiydm.supabase.co
-github.com
-playwright.download.prss.microsoft.com
-registry.npmjs.org
-storage.googleapis.com
-```
-
-The package-manager preset supplies GHCR and the GitHub container package CDN for pulling the pinned fixture images. The pooler needs an approved native PostgreSQL route on ports 5432 and 6543. HTTPS allowlist membership alone did not carry a PostgreSQL handshake in the inspected runtime. Use the isolated fixture until a native route can be verified.
-
-After saving and publishing, launch a fresh task from the reviewed version. Confirm the install log reports successful dependency installation and Prisma generation. Run the appropriate startup path, verify a real browser sign-in and the authenticated MCP inventory calls, then run `npm run verify` and the CI-style production build. Confirm the Playwright download redirect from the fresh runtime if using managed browser binaries.
+Use a Cloud terminal or the outer executor for native stack lifecycle operations when the command sandbox restricts the agent's home directory. The CLI writes its native port registry there. Keep the app’s HTTP port private and the runtime state outside the checkout.

@@ -22,7 +22,7 @@ function isFixtureDatabase(value?: string) {
 
 async function run() {
   assert.ok(
-    /^http:\/\/127\.0\.0\.1:32[0-9]{2}$/.test(appOrigin) &&
+    /^http:\/\/127\.0\.0\.1:(?:3000|32[0-9]{2})$/.test(appOrigin) &&
       process.env.E2E_ALLOW_MUTATIONS === "1" &&
       process.env.NEXT_PUBLIC_SUPABASE_URL === authOrigin &&
       isFixtureDatabase(process.env.DATABASE_URL) &&

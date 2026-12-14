@@ -104,7 +104,7 @@ async function review() {
   requireBrowserMutationOptIn()
   assert.match(
     new URL(baseUrl).origin,
-    /^http:\/\/127\.0\.0\.1:32[0-9]{2}$/,
+    /^http:\/\/127\.0\.0\.1:(?:3000|32[0-9]{2})$/,
     "Use the loopback fixture app"
   )
   const authOrigin = "http://127.0.0.1:55421"

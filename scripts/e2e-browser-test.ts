@@ -392,17 +392,18 @@ async function main() {
       console.log(`[Step 4] Builder Exam Tag: "${examTagValue}"`)
     }
 
-    // Add Section in Builder
-    console.log("[Step 4] Adding a Section...")
+    // Long section names exercise overflow at the minimum supported exam width.
+    const sectionTitles = [
+      "Section 1: Core Physics, Classical Mechanics and Thermodynamics",
+      "Section 2: Chemistry, Atomic Structure and Molecular Bonding",
+    ]
+    console.log("[Step 4] Adding sections...")
     const addSectionBtn = page.locator('button:has-text("Add Section")').first()
-    if (await addSectionBtn.isVisible()) {
+    for (const title of sectionTitles) {
       await addSectionBtn.click()
       const sectionDialog = page.locator('div[role="dialog"]')
       await sectionDialog.waitFor({ state: "visible", timeout: 30000 })
-      await sectionDialog
-        .locator("input")
-        .first()
-        .fill("Section 1: Core Physics & Chemistry")
+      await sectionDialog.locator("input").first().fill(title)
       await sectionDialog.locator('button[type="submit"]').click()
       await sectionDialog.waitFor({ state: "hidden", timeout: 5000 })
       await page.waitForTimeout(800)
@@ -424,15 +425,11 @@ async function main() {
         name: "Add to section",
         exact: true,
       })
-      if (await sectionSelect.isVisible()) {
+      const selectSection = async (title: string) => {
         await sectionSelect.click()
-        await page
-          .getByRole("option", {
-            name: "Section 1: Core Physics & Chemistry",
-            exact: true,
-          })
-          .click()
+        await page.getByRole("option", { name: title, exact: true }).click()
       }
+      await selectSection(sectionTitles[0])
       const addBtn = sheet
         .getByRole("button", { name: "Add question", exact: true })
         .first()
@@ -443,6 +440,7 @@ async function main() {
         console.log("[Step 4] Question 1 added from bank!")
       }
       // Add Question 2 in the same drawer session (find the next enabled Add button)
+      await selectSection(sectionTitles[1])
       const addBtn2 = sheet
         .getByRole("button", { name: "Add question", exact: true })
         .first()
@@ -539,6 +537,41 @@ async function main() {
     await page.getByRole("button", { name: "Got it", exact: true }).click()
     await page.setViewportSize({ width: 1440, height: 900 })
 
+    const overviewTab = await context.newPage()
+    try {
+      await overviewTab.goto(
+        `${BASE_URL}/workspace/${WORKSPACE_SLUG}/assessments/${assessmentId}`,
+        { waitUntil: "domcontentloaded" }
+      )
+      await overviewTab
+        .getByRole("button", { name: "Start test", exact: true })
+        .click()
+      const entry = overviewTab.getByRole("main")
+      await entry.getByRole("button", { name: "Start", exact: true }).click()
+      const instructions = overviewTab.getByRole("main", {
+        name: "Assessment instructions",
+      })
+      await instructions.getByRole("checkbox").waitFor()
+      assert.equal(await overviewTab.getByRole("timer").count(), 0)
+      assert(
+        await instructions
+          .getByRole("button", { name: "Start assessment", exact: true })
+          .isDisabled()
+      )
+      await instructions
+        .getByRole("button", { name: "Back", exact: true })
+        .click()
+      await entry
+        .getByRole("link", { name: "Back to assessment", exact: true })
+        .click()
+      await overviewTab.waitForURL((url) =>
+        url.pathname.endsWith(`/assessments/${assessmentId}`)
+      )
+      assert.equal(await prisma.attempt.count({ where: { assessmentId } }), 0)
+    } finally {
+      await overviewTab.close()
+    }
+
     // -------------------------------------------------------------
     // STEP 6: START CBT ATTEMPT & TEST PLAYER
     // -------------------------------------------------------------
@@ -547,14 +580,50 @@ async function main() {
       .getByRole("button", { name: "Test run", exact: true })
       .filter({ visible: true })
       .click()
-    await page
-      .getByRole("alertdialog", { name: "Start a test run?", exact: true })
-      .getByRole("button", { name: "Start test run", exact: true })
-      .click()
-
-    await page.waitForURL((url) => url.pathname.startsWith("/assessments/"), {
-      timeout: 120000,
+    const enterInstructions = page.getByRole("button", {
+      name: "Start",
+      exact: true,
     })
+    await enterInstructions.waitFor()
+    const paperAuthor = await prisma.block.findUniqueOrThrow({
+      where: { id: assessmentId },
+      select: { createdBy: { select: { displayName: true } } },
+    })
+    if (paperAuthor.createdBy?.displayName) {
+      await page
+        .getByRole("heading", {
+          name: paperAuthor.createdBy.displayName,
+          exact: true,
+        })
+        .waitFor()
+    }
+    assert.equal(await page.getByRole("timer").count(), 0)
+    assert.equal(await prisma.attempt.count({ where: { assessmentId } }), 0)
+    await capture(page, "08a-assessment-start")
+    await enterInstructions.click()
+    const instructions = page.getByRole("main", {
+      name: "Assessment instructions",
+    })
+    const acknowledgement = instructions.getByRole("checkbox")
+    const startTestRun = instructions.getByRole("button", {
+      name: "Start test run",
+      exact: true,
+    })
+    await acknowledgement.waitFor()
+    assert.equal(await acknowledgement.isChecked(), false)
+    assert.equal(await page.getByRole("timer").count(), 0)
+    assert(await startTestRun.isDisabled())
+    await capture(page, "08b-assessment-instructions")
+    await acknowledgement.check()
+    assert.equal(await prisma.attempt.count({ where: { assessmentId } }), 0)
+    await startTestRun.click()
+
+    await page.waitForURL(
+      (url) => /^\/assessments\/[0-9a-f-]{36}$/.test(url.pathname),
+      {
+        timeout: 120000,
+      }
+    )
     const examUrl = page.url()
     console.log(`[Step 6] Entered CBT Exam Room! URL: ${examUrl}`)
     const attemptId = examUrl
@@ -568,8 +637,87 @@ async function main() {
       "Only the explicit test run creates an attempt"
     )
     await prisma.$disconnect()
-    await page.waitForTimeout(2000)
+    await page.locator('button[aria-current="step"]').waitFor()
+    assert.equal(await page.getByRole("timer").count(), 1)
+    assert.equal(
+      await page.getByText("Mock Test Assessment", { exact: true }).count(),
+      0
+    )
+    const examToolbar = page.getByRole("banner")
+    const instructionsButton = examToolbar.getByRole("button", {
+      name: "Instructions",
+      exact: true,
+    })
+    const paperButton = examToolbar.getByRole("button", {
+      name: "Question Paper",
+      exact: true,
+    })
+    const examTitle = examToolbar.getByRole("heading", { level: 1 })
+    assert.equal(
+      await examToolbar.evaluate(
+        (bar) => getComputedStyle(bar).backgroundColor
+      ),
+      "rgb(51, 54, 56)"
+    )
+    assert.equal(
+      await examTitle.evaluate((title) => getComputedStyle(title).color),
+      "rgb(244, 221, 100)"
+    )
+    const questionPanel = page.getByRole("complementary", {
+      name: "Question panel",
+    })
+    const submitAssessment = questionPanel.getByRole("button", {
+      name: "Submit Assessment",
+      exact: true,
+    })
+    const saveAndNext = page.getByRole("button", {
+      name: "Save & Next",
+      exact: true,
+    })
+    assert.equal(
+      await questionPanel
+        .getByRole("button", { name: "Save & Next", exact: true })
+        .count(),
+      0
+    )
+    for (const width of [1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      const [
+        submitBox,
+        saveBox,
+        panelBox,
+        titleBox,
+        instructionsBox,
+        paperBox,
+      ] = await Promise.all([
+        submitAssessment.boundingBox(),
+        saveAndNext.boundingBox(),
+        questionPanel.boundingBox(),
+        examTitle.boundingBox(),
+        instructionsButton.boundingBox(),
+        paperButton.boundingBox(),
+      ])
+      assert(submitBox && saveBox && panelBox)
+      assert(titleBox && instructionsBox && paperBox)
+      assert(titleBox.x + titleBox.width <= instructionsBox.x)
+      assert(instructionsBox.x + instructionsBox.width <= paperBox.x)
+      assert(Math.abs(instructionsBox.y - paperBox.y) < 1)
+      assert(submitBox.x > saveBox.x + saveBox.width)
+      assert(
+        panelBox.y + panelBox.height - (submitBox.y + submitBox.height) < 20
+      )
+    }
     await capture(page, "09-cbt-room-initial")
+
+    const otherTab = await context.newPage()
+    try {
+      await otherTab.goto(examUrl, { waitUntil: "domcontentloaded" })
+      await otherTab
+        .getByRole("heading", { name: "This attempt is open in another tab" })
+        .waitFor()
+    } finally {
+      await otherTab.close()
+    }
 
     // Test Virtual Scientific Calculator
     console.log("[Step 6] Testing Virtual Scientific Calculator...")
@@ -627,6 +775,36 @@ async function main() {
         })
       )
     const selectedBeforeResize = await readAnswers()
+
+    await instructionsButton.click()
+    const liveInstructions = page.getByRole("region", {
+      name: "Assessment instructions",
+    })
+    await liveInstructions.waitFor()
+    assert.equal(await saveAndNext.isVisible(), false)
+    assert.equal(await page.getByRole("dialog").count(), 0)
+    await page.keyboard.press("Alt+s")
+    assert(
+      await questionPanel
+        .locator('button[title^="Question 1"][aria-current="step"]')
+        .isVisible()
+    )
+    const timerBefore = await page.getByRole("timer").textContent()
+    await page.waitForFunction(
+      (before) =>
+        document.querySelector('[role="timer"]')?.textContent !== before,
+      timerBefore
+    )
+    await capture(page, "10a-cbt-live-instructions")
+    await page.keyboard.press("Escape")
+    await liveInstructions.waitFor({ state: "hidden" })
+    assert(
+      await instructionsButton.evaluate(
+        (button) => button === document.activeElement
+      )
+    )
+    assert.deepEqual(await readAnswers(), selectedBeforeResize)
+
     await page.setViewportSize({ width: 390, height: 844 })
     await page
       .getByRole("heading", {
@@ -680,6 +858,9 @@ async function main() {
     )
     await page.reload()
     await activeQuestion.waitFor()
+    await questionPanel
+      .getByRole("button", { name: "All (2)", exact: true })
+      .click()
     await page
       .locator('button[title^="Question 1"][data-status="answeredAndMarked"]')
       .waitFor()
@@ -690,10 +871,81 @@ async function main() {
     console.log("[Step 6] Answering question 2...")
     await answerCurrentQuestion(page)
 
+    const sectionTabs = page.getByRole("navigation", {
+      name: "Assessment sections",
+    })
+    const tab = (index: number) =>
+      sectionTabs.getByRole("button", {
+        name: `${sectionTitles[index]} (1)`,
+        exact: true,
+      })
+    await page.setViewportSize({ width: 1024, height: 900 })
+    await tab(0).click()
+    const questionOne = page.locator(
+      'button[title^="Question 1"][aria-current="step"]'
+    )
+    await questionOne.waitFor()
+    await sectionTabs
+      .getByRole("button", { name: "Scroll sections right" })
+      .click()
+    await sectionTabs
+      .locator('[aria-label="Scroll sections left"]:enabled')
+      .waitFor()
+    assert.equal(await tab(0).getAttribute("aria-pressed"), "true")
+    assert(
+      await questionOne.isVisible(),
+      "Scrolling the tabs preserves the active question"
+    )
+    await tab(1).click()
+    await activeQuestion.waitFor()
+    assert.equal(await tab(1).getAttribute("aria-pressed"), "true")
+    await sectionTabs
+      .getByRole("button", { name: "Scroll sections left" })
+      .click()
+    assert(await activeQuestion.isVisible())
+    await page.setViewportSize({ width: 1680, height: 900 })
+    await sectionTabs
+      .getByRole("button", { name: "Scroll sections right" })
+      .waitFor({ state: "hidden" })
+    await page.setViewportSize({ width: 1024, height: 600 })
+
+    await page
+      .getByRole("button", { name: "Question Paper", exact: true })
+      .click()
+    const paper = page.getByRole("dialog", { name: "Question Paper Preview" })
+    const secondQuestion = paper.locator("#cbt-qp-question-1")
+    await secondQuestion.locator(".rich-text").first().waitFor()
+    const paperBounds = await paper.boundingBox()
+    assert(
+      paperBounds &&
+        paperBounds.y >= 0 &&
+        paperBounds.y + paperBounds.height <= 600
+    )
+    assert.deepEqual(
+      await paper
+        .locator(".rich-text")
+        .first()
+        .evaluate((stem) => ({
+          text: getComputedStyle(stem).color,
+          paper: getComputedStyle(stem.closest('[id^="cbt-qp-question-"]')!)
+            .backgroundColor,
+          scheme: getComputedStyle(stem).colorScheme,
+        })),
+      { text: "rgb(2, 6, 23)", paper: "rgb(255, 255, 255)", scheme: "light" }
+    )
+    await capture(page, "10a-cbt-question-paper")
+    await paper.getByRole("button", { name: `${sectionTitles[1]} (1)` }).click()
+    assert.equal(await paper.locator('[id^="cbt-qp-question-"]').count(), 1)
+    await secondQuestion
+      .getByRole("button", { name: "Jump to Question" })
+      .click()
+    await paper.waitFor({ state: "hidden" })
+    await activeQuestion.waitFor()
+    await page.setViewportSize({ width: 1440, height: 900 })
+
     // Submit Attempt
     console.log("[Step 6] Submitting test attempt...")
-    const submitBtn = page.locator('button:has-text("Submit")').first()
-    await submitBtn.click()
+    await submitAssessment.click()
     await page.waitForTimeout(1000)
     await capture(page, "11-cbt-submit-confirmation-modal")
 

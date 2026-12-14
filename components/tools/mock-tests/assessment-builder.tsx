@@ -64,7 +64,6 @@ import {
   updateAssessmentAction,
   publishAssessmentAction,
 } from "@/lib/tools/mock-tests/actions/assessment-actions"
-import { createAttemptAction } from "@/lib/tools/mock-tests/actions/attempt-actions"
 import { formatNumber } from "@/lib/tools/mock-tests/kind-labels"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { AssessmentInstructionContent } from "@/components/tools/mock-tests/editor/assessment-instruction-content"
@@ -800,7 +799,7 @@ export function AssessmentBuilder({
   }
 
   const [operation, setOperation] = useState<
-    "save" | "publish" | "test" | null
+    "save" | "publish" | null
   >(null)
   const busy = operation !== null
   const operationLock = useRef(false)
@@ -812,7 +811,7 @@ export function AssessmentBuilder({
     assessment.revealSolutions ?? true
   )
   const [showErrors, setShowErrors] = useState(false)
-  const [reviewMode, setReviewMode] = useState<"publish" | "test" | null>(null)
+  const [reviewOpen, setReviewOpen] = useState(false)
   const [saveError, setSaveError] = useState("")
   const [focusRequest, setFocusRequest] = useState<BuilderIssue | null>(null)
   useEffect(() => {
@@ -922,32 +921,29 @@ export function AssessmentBuilder({
   function openReview(
     mode: "publish" | "test" = published ? "test" : "publish"
   ) {
-    if (mode === "test" && !canUseAssessmentDisplayNow()) {
-      setDisplayNotice(true)
+    if (mode === "test") {
+      if (!canUseAssessmentDisplayNow()) {
+        setDisplayNotice(true)
+        return
+      }
+      const start = workspaceRoutes.mockTests.start(workspaceSlug, assessment.id)
+      navigation.request(withSubjectReturn(`${start}?testRun=1`, subjectReturnHref))
       return
     }
     setShowErrors(true)
-    setReviewMode(mode)
+    setSaveError("")
+    setReviewOpen(true)
   }
 
   const [, startSaveTransition] = useTransition()
-  function persist(
-    mode: "save" | "publish" | "test" = "save"
-  ): Promise<boolean> {
+  function persist(mode: "save" | "publish" = "save"): Promise<boolean> {
     return new Promise((resolve) => {
       startSaveTransition(async () => {
         resolve(await persistNow(mode))
       })
     })
   }
-  async function persistNow(
-    mode: "save" | "publish" | "test" = "save"
-  ): Promise<boolean> {
-    if (mode === "test" && !canUseAssessmentDisplayNow()) {
-      setReviewMode(null)
-      setDisplayNotice(true)
-      return false
-    }
+  async function persistNow(mode: "save" | "publish"): Promise<boolean> {
     if (operationLock.current) return false
     const blocking = mode === "save" ? issues : publishIssues
     if (blocking.length) {
@@ -1046,21 +1042,10 @@ export function AssessmentBuilder({
         revisionRef.current = result.revision
         setRevision(result.revision)
         setPublished(true)
-        setReviewMode(null)
+        setReviewOpen(false)
         toast.success("Assessment published", {
           description: "New attempts will use this published version.",
         })
-      } else if (mode === "test") {
-        if (!published)
-          throw new Error("Publish this assessment before starting a test run.")
-        const result = await createAttemptAction({
-          workspaceSlug,
-          assessmentId: assessment.id,
-          idempotencyKey: createIdempotencyKey(),
-        })
-        navigation.leave(
-          workspaceRoutes.mockTests.attempt(workspaceSlug, result.attemptId)
-        )
       } else toast.success("Assessment saved")
       return true
     } catch (error) {
@@ -1068,7 +1053,7 @@ export function AssessmentBuilder({
       setSaveError(
         stage === "questions"
           ? `Assessment details were saved, but the question list could not be saved. Your edits are retained. Retry saving. ${detail}`
-          : `Could not ${mode === "save" ? "save" : mode === "publish" ? "publish" : "start test run"}. Your edits are retained. ${detail}`
+          : `Could not ${mode}. Your edits are retained. ${detail}`
       )
       return false
     } finally {
@@ -1742,22 +1727,16 @@ export function AssessmentBuilder({
       />
 
       <AlertDialog
-        open={reviewMode !== null}
+        open={reviewOpen}
         onOpenChange={(open) => {
-          if (!open && !busy) setReviewMode(null)
+          if (!open && !busy) setReviewOpen(false)
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {reviewMode === "test"
-                ? "Start a test run?"
-                : "Review assessment"}
-            </AlertDialogTitle>
+            <AlertDialogTitle>Review assessment</AlertDialogTitle>
             <AlertDialogDescription>
-              {reviewMode === "test"
-                ? "This adds an attempt to your history. If you have published a version, the test uses that paper. Publish a revision to test new edits."
-                : "Save your changes and publish this assessment. Publishing does not start a test or change its sharing settings."}
+              Save your changes and publish this assessment. Publishing does not start a test or change its sharing settings.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <p className="text-sm">
@@ -1773,7 +1752,7 @@ export function AssessmentBuilder({
                     <button
                       className="min-h-11 text-left text-sm text-destructive underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
                       onClick={() => {
-                        setReviewMode(null)
+                        setReviewOpen(false)
                         focusIssue(issue)
                       }}
                     >
@@ -1784,7 +1763,7 @@ export function AssessmentBuilder({
               </ul>
             </div>
           ) : null}
-          {reviewMode === "publish" ? (
+          {reviewOpen ? (
             <div className="space-y-3 border-t border-border pt-3">
               <label className="block space-y-1 text-sm font-medium">
                 <span>Result release time (UTC)</span>
@@ -1828,20 +1807,16 @@ export function AssessmentBuilder({
               variant="outline"
               className="h-11"
               disabled={busy}
-              onClick={() => setReviewMode(null)}
+              onClick={() => setReviewOpen(false)}
             >
               Cancel
             </Button>
             <Button
               className="h-11"
               disabled={busy || publishIssues.length > 0}
-              onClick={() => void persist(reviewMode ?? "publish")}
+              onClick={() => void persist("publish")}
             >
-              {busy
-                ? "Working…"
-                : reviewMode === "test"
-                  ? "Start test run"
-                  : "Publish assessment"}
+              {busy ? "Working…" : "Publish assessment"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -827,18 +827,18 @@
     --muted: #f1f5f9 !important;
     --muted-foreground: #475569 !important;
     --border: #cbd5e1 !important;
+    --cbt-toolbar: #333638;
+    --cbt-toolbar-title: #f4dd64;
+    --cbt-toolbar-hover: #494d50;
+    --cbt-accent: #086a9a;
+    --cbt-palette: #edf7fc;
     color: #020617 !important;
+    color-scheme: light;
   }
 
-  .cbt-exam-root .rich-text,
-  .cbt-exam-root .rich-text *,
-  .cbt-exam-root .tiptap,
-  .cbt-exam-root .tiptap *,
-  .cbt-exam-root .katex,
-  .cbt-exam-root .katex *,
-  .cbt-exam-root .katex-html,
-  .cbt-exam-root .katex-html * {
-    color: #020617 !important;
+  :is(.cbt-exam-root, [data-cbt-theme="light"])
+    :is(.rich-text, .rich-text *, .tiptap, .tiptap *, .katex, .katex *) {
+    color: var(--foreground) !important;
   }
 
   @media (prefers-reduced-motion: no-preference) {
