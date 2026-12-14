@@ -1,9 +1,8 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { Loader2Icon, PlayIcon, MonitorIcon } from "lucide-react"
-import { toast } from "sonner"
+import { PlayIcon, MonitorIcon } from "lucide-react"
 
 import {
   AttemptDisplayNotice,
@@ -11,8 +10,6 @@ import {
 } from "./attempt-display-notice"
 import { canUseAssessmentDisplayNow } from "@/lib/tools/mock-tests/attempt-display"
 import { Button } from "@/components/ui/button"
-import { createIdempotencyKey } from "@/lib/forms/idempotency-key"
-import { createAttemptAction } from "@/lib/tools/mock-tests/actions/attempt-actions"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import {
   parseSubjectTestsReturn,
@@ -43,51 +40,31 @@ export function StartAttemptButton({
   const router = useRouter()
   const supported = useAssessmentDisplay()
   const [displayNotice, setDisplayNotice] = useState(false)
-  const [pending, startTransition] = useTransition()
-  const [idempotencyKey] = useState(createIdempotencyKey)
-
   function handleStart() {
     if (!canUseAssessmentDisplayNow()) {
       setDisplayNotice(true)
       return
     }
-    startTransition(async () => {
-      try {
-        const result = await createAttemptAction({
-          workspaceSlug,
-          assessmentId,
-          community,
-          idempotencyKey,
-        })
-        router.push(
-          withSubjectReturn(
-            workspaceRoutes.mockTests.attempt(workspaceSlug, result.attemptId),
-            (() => {
-              const scope = parseSubjectTestsReturn(workspaceSlug, returnTo)
-              return scope ? subjectTestsHref(workspaceSlug, scope) : null
-            })()
-          )
-        )
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Failed to start the test."
-        toast.error("Error", { description: message })
-      }
-    })
+    const scope = parseSubjectTestsReturn(workspaceSlug, returnTo)
+    const path = workspaceRoutes.mockTests.start(workspaceSlug, assessmentId)
+    router.push(
+      withSubjectReturn(
+        community ? `${path}?community=1` : path,
+        scope ? subjectTestsHref(workspaceSlug, scope) : null
+      )
+    )
   }
 
   return (
     <>
       <Button
         onClick={handleStart}
-        disabled={pending || supported === null}
+        disabled={supported === null}
         variant={variant}
         size={size}
         className={className}
       >
-        {pending ? (
-          <Loader2Icon className="animate-spin" aria-hidden="true" />
-        ) : supported === false ? (
+        {supported === false ? (
           <MonitorIcon data-icon="inline-start" aria-hidden="true" />
         ) : (
           <PlayIcon data-icon="inline-start" aria-hidden="true" />

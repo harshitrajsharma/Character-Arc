@@ -1342,3 +1342,30 @@ builder's detail form, and reused ordered section projections. Added the
 [design handbook](./design-system.md) and reproducible browser regressions.
 The [engineering validation](../engineering/VALIDATION.md) records fixture
 scope and measured behavior.
+
+### 2026-12-14 — Self-contained Codex Cloud development
+
+Added a pinned native Supabase development path with loopback PostgreSQL, Auth, and private Storage. The Cloud wrapper scopes local secrets, runs the authoritative Prisma migrations and RLS checks, and seeds the GATE CSE workspace, assessment states, and grading queue. The private HTTP Preview uses a development-only same-origin Auth route. The exam room now waits for its own aborted Web Lock during a remount and still blocks a second tab. See `scripts/cloud-fixture/README.md` for lifecycle and verification commands.
+
+### 2026-12-14 — Assessment entry and exam-room controls
+
+Added a pre-start instructions screen for candidate starts and builder test runs, with acknowledgement required before the web action creates an attempt. The exam-room header puts the paper title and timer first and groups the tools with section navigation. Final submission sits below the question palette and opens the existing review and confirmation. The Playwright suite passed acknowledgement, cancellation, action placement at 1024 and 1440 CSS px, and the submission-to-scorecard flow.
+
+### 2026-12-14 — Segmented exam room and untimed entry
+
+Added a dedicated exam entry route with a candidate start screen and full-paper instructions. Checking the acknowledgement enables final start. The attempt and timer begin after confirmation. Builder test runs use the existing save-or-discard navigation flow for unsaved edits. The timed room uses a dark paper ribbon, square section tabs, an inline countdown and a pale-blue question palette with its own Submit footer. The browser regression verifies the candidate identity, absence of a countdown during entry, separate footer actions at 1024 and 1440 px, and submission through to the scorecard.
+
+### 2026-12-14 — Exam section navigation and Question Paper legibility
+
+Removed the generic masthead and repeated section metadata. The square section tabs scroll with arrows when their titles exceed the available width. Arrows leave the current question in place. The light Question Paper dialog sets CBT colors at its portal, keeps long text and formulas readable, and groups questions under section headings. The Cloud fixture Playwright journey passed, including arrow visibility at 1024 and 1680 px, section switching, paper filtering and jump navigation, and the scorecard. A final focused Chromium check verified formula contrast and the removal of repeated section text in the dialog.
+
+### 2026-12-14 — Compact exam toolbar and live instructions
+
+The charcoal toolbar places the yellow paper title on the left and Instructions
+and Question Paper on the right. Live Instructions reuses the entry instructions
+in the question column. The active countdown continues, answer shortcuts pause,
+and Escape returns focus to Instructions with the current answer intact. The
+Cloud fixture browser regression verified the control layout at 1024 and 1440 px,
+the live reference, access to Question Paper, and submission. A focused Chromium
+capture verified the preview server's compiled toolbar colors after a
+development server restart.

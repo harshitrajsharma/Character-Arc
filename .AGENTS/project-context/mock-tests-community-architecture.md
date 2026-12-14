@@ -349,12 +349,35 @@ Future agents working on the Mock Tests frontend MUST adhere to the following:
 
 ### Candidate instructions
 
+The web start controls and the builder’s Test run navigate to the dedicated
+exam-room entry route. Start opens a full instructions screen with candidate-safe
+paper facts and section notes from the published version, with a fallback for
+legacy publications. Both entry screens precede attempt creation and the timer.
+The web Server Action creates and starts the attempt after acknowledgement and
+confirmation. Returning to an existing attempt opens its exam room directly.
+
 Assessment instructions support rich-editor HTML and authored Markdown. Use
 `AssessmentInstructionContent` in the detail view, paper preview, shared paper
 fallback and exam-room instructions so the same stored content formats
 consistently. Markdown pasted into plain editor paragraphs is read as Markdown
 when it contains block syntax. Instructions are rendered at read time, without
 rewriting assessment data.
+
+The exam room uses a single charcoal ribbon with the paper title in yellow,
+answer-save status, and Instructions and Question Paper controls. Instructions
+reopens the pinned paper and section instructions inside the question column
+during a live attempt. The countdown continues, and answer shortcuts are paused
+until the candidate returns to the question. The question column’s segmented
+section strip holds the countdown and optional calculator. Section tabs stay
+in one row. Overflow arrows scroll the tabs independently of the selected
+section and question. The question metadata row shows the question type and
+marks. The question footer contains Save & Next. Submit Assessment sits beneath
+the scrollable question palette and opens the confirmation summary.
+
+The assessment uses light colors throughout. The Question Paper dialog renders
+through a portal and declares its own light CBT theme so question text and math
+use the same foreground as the live room. Its section tabs and numbered links
+let candidates browse the paper, and Jump to Question returns to the live room.
 
 ### Exam-room integrity and answer persistence
 

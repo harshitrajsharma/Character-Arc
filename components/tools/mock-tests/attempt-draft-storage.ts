@@ -2,6 +2,7 @@ import type { AttemptAnswerDraft } from "./attempt-answer-queue"
 
 const databaseName = "character-arc-exam-room"
 const storeName = "attempt-answer-drafts"
+const releasingAttemptLocks = new Map<string, Promise<unknown>>()
 
 export type AttemptLocalPosition = {
   questionId: string
@@ -91,12 +92,17 @@ export async function openAttemptDraft(
   if (signal.aborted || !globalThis.indexedDB || !navigator.locks)
     return { kind: "unavailable" }
 
+  // A remount in this document can start before the browser has released its
+  // aborted predecessor's lock. Locks held by other tabs still return busy.
+  const previousRelease = releasingAttemptLocks.get(attemptId)
+  if (previousRelease) await previousRelease
+  if (signal.aborted) return { kind: "unavailable" }
+
   // A single local writer prevents two tabs from replacing each other's draft.
   // The database revision still protects concurrent browsers and devices.
   const acquired = Promise.withResolvers<boolean>()
   const released = Promise.withResolvers<void>()
-  signal.addEventListener("abort", () => released.resolve(), { once: true })
-  void navigator.locks
+  const lockRequest = navigator.locks
     .request(
       `character-arc-exam:${attemptId}`,
       { ifAvailable: true },
@@ -108,6 +114,18 @@ export async function openAttemptDraft(
     .catch(() =>
       acquired.reject(new Error("The local exam lock is unavailable."))
     )
+  signal.addEventListener(
+    "abort",
+    () => {
+      releasingAttemptLocks.set(attemptId, lockRequest)
+      released.resolve()
+      void lockRequest.then(() => {
+        if (releasingAttemptLocks.get(attemptId) === lockRequest)
+          releasingAttemptLocks.delete(attemptId)
+      })
+    },
+    { once: true }
+  )
 
   let db: IDBDatabase | undefined
   try {

@@ -59,6 +59,8 @@ export const workspaceRoutes = {
       `/workspace/${encodeURIComponent(slug)}/assessments/${encodeURIComponent(assessmentId)}/edit`,
     attemptNew: (slug: string, assessmentId: string) =>
       `/workspace/${encodeURIComponent(slug)}/assessments/${encodeURIComponent(assessmentId)}/attempts/new`,
+    start: (slug: string, assessmentId: string) =>
+      `/assessments/start/${encodeURIComponent(slug)}/${encodeURIComponent(assessmentId)}`,
     attempt: (_slug: string, attemptId: string) =>
       `/assessments/${encodeURIComponent(attemptId)}`,
     share: (assessmentId: string) =>
