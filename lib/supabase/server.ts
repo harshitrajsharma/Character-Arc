@@ -1,5 +1,6 @@
 import { createServerClient as createSupabaseServerClient } from "@supabase/ssr"
 import { cookies } from "next/headers"
+import { localAuthCookieOptions } from "./local-cookie"
 
 export async function createServerSupabaseClient() {
   const cookieStore = await cookies()
@@ -8,6 +9,7 @@ export async function createServerSupabaseClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
+      cookieOptions: localAuthCookieOptions(),
       cookies: {
         getAll() {
           return cookieStore.getAll()

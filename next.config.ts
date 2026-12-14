@@ -2,10 +2,20 @@ import type { NextConfig } from "next"
 import { dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 
+const localPreviewHost =
+  process.env.NODE_ENV === "development" &&
+  process.env.NEXT_PUBLIC_CHARACTER_ARC_LOCAL_AUTH === "1" &&
+  process.env.NEXT_PUBLIC_SITE_URL?.startsWith("https://")
+    ? new URL(process.env.NEXT_PUBLIC_SITE_URL).hostname
+    : undefined
+
 const nextConfig: NextConfig = {
   experimental: {
     turbopackFileSystemCacheForDev: false,
-    serverActions: { bodySizeLimit: "6mb" },
+    serverActions: {
+      bodySizeLimit: "6mb",
+      ...(localPreviewHost && { allowedOrigins: [localPreviewHost] }),
+    },
     optimizePackageImports: [
       "lucide-react",
       "date-fns",
@@ -24,6 +34,7 @@ const nextConfig: NextConfig = {
     "192.168.0.172",
     "127.0.0.1",
     "localhost",
+    ...(localPreviewHost ? [localPreviewHost] : []),
   ],
   async headers() {
     return [

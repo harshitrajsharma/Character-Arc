@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
+import { localAuthCookieOptions } from "./local-cookie"
 import {
   isAuthServiceUnavailable,
   reportAuthVerificationFailure,
@@ -119,6 +120,7 @@ export async function refreshSupabaseSession(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
     {
+      cookieOptions: localAuthCookieOptions(),
       cookies: {
         getAll() {
           return request.cookies.getAll()

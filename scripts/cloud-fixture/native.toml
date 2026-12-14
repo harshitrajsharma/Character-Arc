@@ -1,0 +1,52 @@
+project_id = "character-arc-cloud"
+
+[experimental.stack]
+enabled = true
+
+[api]
+enabled = true
+port = 55421
+
+[db]
+major_version = 17
+port = 55432
+health_timeout = "2m"
+
+[db.migrations]
+enabled = false
+
+[db.seed]
+enabled = false
+
+[auth]
+enabled = true
+site_url = "env(FIXTURE_SITE_URL)"
+additional_redirect_urls = ["http://127.0.0.1:3000/auth/callback"]
+
+[auth.email]
+enable_confirmations = false
+
+[storage]
+enabled = true
+file_size_limit = "5MiB"
+
+[storage.s3_protocol]
+enabled = false
+
+[storage.vector]
+enabled = false
+
+[realtime]
+enabled = false
+
+[studio]
+enabled = false
+
+[local_smtp]
+enabled = false
+
+[edge_runtime]
+enabled = false
+
+[analytics]
+enabled = false

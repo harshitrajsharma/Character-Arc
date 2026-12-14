@@ -20,10 +20,13 @@ bun --version
 
 stage='installing dependencies from package-lock.json; check npm registry access if this fails'
 npm ci --no-audit --no-fund
+# The installed dependencies are sufficient for development. Disposable download
+# caches compete with native PostgreSQL and Turbopack for workspace disk.
+rm -rf -- "$npm_config_cache/_cacache"
 
 stage='generating Prisma Client; check access to binaries.prisma.sh if engine installation fails'
 # Generation only reads the schema. This fallback never reaches the application or a database.
-DATABASE_URL="${DATABASE_URL:-postgresql://generate:generate@127.0.0.1:5432/generate}" \
+DATABASE_URL='postgresql://generate:generate@127.0.0.1:5432/generate' DIRECT_URL='' \
   npm run db:generate
 
 printf 'Character Arc locked dependencies installed and Prisma Client generated.\n'
