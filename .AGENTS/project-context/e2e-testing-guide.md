@@ -1,5 +1,14 @@
 # End-to-End (E2E) Headless Browser Testing Guide
 
+Run the unified Settings regression against the isolated Cloud fixture. It
+opens the shared host from global, exam and subject contexts, exercises draft
+protection and persistence, checks the responsive footer, and verifies developer
+key revocation. The fixture script requires mutation opt-in and loopback services.
+
+```bash
+bash scripts/cloud-fixture/run.sh env E2E_ALLOW_MUTATIONS=1 npx tsx scripts/e2e-unified-settings.ts
+```
+
 This document establishes the mandatory principles, execution commands, and troubleshooting standards for automated headless browser testing across Character Arc.
 
 ---

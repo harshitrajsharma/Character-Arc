@@ -2,7 +2,9 @@
 
 import { Badge } from "@/components/ui/badge"
 import type { SubjectWithRelations } from "@/types/progressapp/domain"
-import { SubjectSettingsDialog } from "./settings/subject-settings-dialog"
+import { SlidersHorizontalIcon } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { useSettings } from "@/components/settings/settings-provider"
 
 export function SubjectHeader({
   workspaceSlug,
@@ -15,6 +17,7 @@ export function SubjectHeader({
   subject: SubjectWithRelations
   settingsPresentation?: "dialog" | "none"
 }) {
+  const { openSettings } = useSettings()
   const chaptersCount = subject.chapterCount ?? subject.chapters?.length ?? 0
   const topicsCount =
     subject.topicCount ??
@@ -32,11 +35,22 @@ export function SubjectHeader({
         </h1>
 
         {settingsPresentation !== "none" ? (
-          <SubjectSettingsDialog
-            workspaceSlug={workspaceSlug}
-            examId={examId}
-            subject={subject}
-          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-label="Subject targets and rules settings"
+            onClick={(event) =>
+              openSettings(
+                { kind: "subject", examId, subjectId: subject.id },
+                workspaceSlug,
+                event.currentTarget
+              )
+            }
+          >
+            <SlidersHorizontalIcon aria-hidden="true" />
+            <span className="hidden sm:inline">Targets &amp; Rules</span>
+          </Button>
         ) : null}
       </div>
 
@@ -48,7 +62,9 @@ export function SubjectHeader({
           /
         </span>
         <span>
-          {chaptersCount} chapters <span className="text-muted-foreground/40">/</span> {topicsCount} topics
+          {chaptersCount} chapters{" "}
+          <span className="text-muted-foreground/40">/</span> {topicsCount}{" "}
+          topics
         </span>
       </div>
     </div>

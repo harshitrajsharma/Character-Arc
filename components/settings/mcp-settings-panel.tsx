@@ -1,9 +1,6 @@
 "use client"
 
-import {
-  McpOAuthConnections,
-  useMcpOAuthConnections,
-} from "./mcp-oauth-connections"
+import { useMcpOAuthConnections } from "./mcp-oauth-connections"
 import { CopyIcon, KeyRoundIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -30,7 +27,6 @@ export type McpTokenMetadata = {
 export function McpSettingsPanel({
   endpoint: fallbackEndpoint,
   workspaceId,
-  workspaceName,
   viewerKey,
   canManageKeys,
   tokens,
@@ -46,7 +42,6 @@ export function McpSettingsPanel({
 }: {
   endpoint: string
   workspaceId: string
-  workspaceName: string
   viewerKey: string
   canManageKeys: boolean
   tokens: McpTokenMetadata[]
@@ -78,9 +73,11 @@ export function McpSettingsPanel({
     <div className="flex max-w-2xl min-w-0 flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h2 className="font-heading text-lg font-semibold">AI agents</h2>
+          <h2 className="font-heading text-lg font-semibold">
+            Developer connections
+          </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Connect an assistant to the enabled tools in this workspace.
+            Configure compatible clients with workspace API keys.
           </p>
         </div>
       </div>
@@ -151,43 +148,8 @@ export function McpSettingsPanel({
             </Button>
           </div>
         </Field>
-        <p className="text-sm text-muted-foreground">
-          {oauth.data?.enabled
-            ? "Paste this URL into your assistant’s remote MCP settings. Sign in to Character Arc and approve the workspace and permissions you want to share."
-            : "This deployment uses developer API keys for remote MCP. Add the key in your client’s authorization settings."}
-        </p>
-        {oauth.data?.enabled ? (
-          <details className="rounded-lg border border-border p-4 text-sm">
-            <summary className="cursor-pointer font-medium">
-              Connect from your AI assistant
-            </summary>
-            <ul className="mt-3 list-disc space-y-2 pl-5 text-muted-foreground">
-              <li>
-                ChatGPT and Claude have custom integration settings for remote
-                MCP URLs.
-              </li>
-              <li>
-                In Codex, add the server by URL and run{" "}
-                <code>codex mcp login character-arc</code>.
-              </li>
-              <li>
-                For a Gemini or other client that asks for registered OAuth
-                credentials, use the client credentials issued for that
-                integration.
-              </li>
-            </ul>
-          </details>
-        ) : null}
       </section>
-      <McpOAuthConnections
-        workspaceId={workspaceId}
-        workspaceName={workspaceName}
-        query={oauth}
-      />
-      <details
-        className="space-y-4 rounded-lg border border-border p-4"
-        open={!oauth.data?.enabled}
-      >
+      <details className="space-y-4 rounded-lg border border-border p-4" open>
         <summary className="cursor-pointer text-sm font-semibold">
           Developer API keys
         </summary>

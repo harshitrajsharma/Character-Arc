@@ -3,19 +3,27 @@ import {
   SettingsDialogContent,
   SettingsHeader,
   SettingsNavigation,
-  SettingsBody,
+  SettingsFooter,
   SettingsPanel,
 } from "@/components/settings/settings-layout"
 import { McpSettingsPanel } from "@/components/settings/mcp-settings-panel"
+import { SettingsLearning, SettingsRow } from "./settings-learning"
+import { AiConnections } from "./ai-connections"
+import {
+  settingsParent,
+  settingsScope,
+  type SettingsDestination,
+  type SettingsDraft,
+  type SettingsSectionKey,
+} from "./settings-destination"
 
 import * as React from "react"
-import Link from "next/link"
 import { useTheme } from "next-themes"
 import {
   BotIcon,
   CheckIcon,
-  ChevronRightIcon,
   CopyIcon,
+  GraduationCapIcon,
   LaptopIcon,
   MoonIcon,
   Settings2Icon,
@@ -51,13 +59,17 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { createMcpToken, revokeMcpToken } from "@/lib/mcp/token-actions"
-import type { ToolCatalogItem } from "@/lib/tools/catalog"
-import type { ToolManifest } from "@/lib/tools/contracts"
+import {
+  createMcpToken,
+  listMcpTokens,
+  revokeMcpToken,
+} from "@/lib/mcp/token-actions"
+import { useQuery } from "@tanstack/react-query"
+import {
+  getSettingsMembers,
+  getSettingsToolInventory,
+} from "@/lib/workspaces/settings-actions"
 import { cn } from "@/lib/utils"
-
-export type SettingsSectionKey =
-  "profile" | "appearance" | "workspace" | "members" | "mcp" | "tools"
 
 type TokenItem = {
   id: string
@@ -67,18 +79,14 @@ type TokenItem = {
   lastUsedAt: string | null
 }
 
-type WorkspaceMemberItem = {
-  userId: string
-  role: string
-  joinedAt: string
-  displayName: string | null
-  avatarUrl: string | null
-}
+const noTokens: TokenItem[] = []
 
 export type SettingsDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  defaultSection?: SettingsSectionKey
+  defaultDestination: SettingsDestination
+  requestCloseRef: React.RefObject<(() => void) | null>
+  finalFocus: React.RefObject<HTMLElement | null>
   user?: { name: string; email: string; avatarUrl?: string; initials: string }
   workspace: {
     id: string
@@ -89,12 +97,7 @@ export type SettingsDialogProps = {
     createdAt: string
     canManageMcpKeys?: boolean
   }
-  members: WorkspaceMemberItem[]
-  initialTokens: TokenItem[]
-  mcpTokensUnavailable?: boolean
   onReload?: () => void
-  manifests: ToolManifest[]
-  catalogItems: ToolCatalogItem[]
   origin: string
   isLoading?: boolean
   settingsUnavailable?: boolean
@@ -103,7 +106,7 @@ export type SettingsDialogProps = {
 type NavCategory = {
   group: string
   items: {
-    key: SettingsSectionKey
+    key: SettingsSectionKey | "exams"
     label: string
     icon: React.ComponentType<{ className?: string }>
     badge?: string | number
@@ -113,20 +116,129 @@ type NavCategory = {
 export function SettingsDialog({
   open,
   onOpenChange,
-  defaultSection = "profile",
+  defaultDestination,
+  requestCloseRef,
+  finalFocus,
   user,
   workspace,
-  members,
-  initialTokens,
-  mcpTokensUnavailable = false,
   onReload,
-  catalogItems,
   origin,
   isLoading = false,
   settingsUnavailable = false,
 }: SettingsDialogProps) {
-  const [activeSection, setActiveSection] =
-    React.useState<SettingsSectionKey>(defaultSection)
+  const [destination, setDestination] = React.useState(defaultDestination)
+  const [learningTitle, setLearningTitle] = React.useState("")
+  const destinationRef = React.useRef(destination)
+  const [draft, setDraft] = React.useState<SettingsDraft>()
+  const draftRef = React.useRef<SettingsDraft | undefined>(undefined)
+  const leaveAfterSave = React.useRef<{
+    next: SettingsDestination | null
+  } | null>(null)
+  const [leave, setLeave] = React.useState<{
+    next: SettingsDestination | null
+  } | null>(null)
+  const closeRef = React.useRef(onOpenChange)
+  const panelRef = React.useRef<HTMLDivElement>(null)
+  const contentRef = React.useRef<HTMLDivElement>(null)
+  const key = JSON.stringify(destination)
+  const previousDestinationKey = React.useRef(key)
+  const activeSection =
+    destination.kind === "section" ? destination.section : undefined
+  const activeDraft =
+    draft?.scope === settingsScope(destination) ? draft : undefined
+
+  React.useEffect(() => {
+    closeRef.current = onOpenChange
+  }, [onOpenChange])
+
+  const go = React.useCallback((next: SettingsDestination | null) => {
+    if (next) {
+      destinationRef.current = next
+      setLearningTitle("")
+      setDestination(next)
+    } else closeRef.current(false)
+    setLeave(null)
+  }, [])
+
+  const navigate = React.useCallback(
+    (next: SettingsDestination | null) => {
+      const current = destinationRef.current
+      const existing = draftRef.current
+      if (existing?.scope === settingsScope(current) && existing.pending) return
+      if (
+        existing?.dirty &&
+        existing.scope === settingsScope(current) &&
+        (!next || settingsScope(next) !== existing.scope)
+      ) {
+        setLeave({ next })
+      } else go(next)
+    },
+    [go]
+  )
+
+  const reportDraft = React.useCallback((next: SettingsDraft) => {
+    draftRef.current = next
+    setDraft(next)
+  }, [])
+  const handleSaved = React.useCallback(() => {
+    const pendingLeave = leaveAfterSave.current
+    leaveAfterSave.current = null
+    if (pendingLeave) go(pendingLeave.next)
+  }, [go])
+  const handleSaveFailure = React.useCallback(() => {
+    leaveAfterSave.current = null
+  }, [])
+  const closeSettings = React.useCallback(() => navigate(null), [navigate])
+
+  React.useEffect(() => {
+    requestCloseRef.current = closeSettings
+    return () => {
+      requestCloseRef.current = null
+    }
+  }, [requestCloseRef, closeSettings])
+
+  React.useEffect(() => {
+    if (previousDestinationKey.current === key) return
+    previousDestinationKey.current = key
+    if (panelRef.current) panelRef.current.scrollTop = 0
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
+    const animation =
+      !motion.matches &&
+      contentRef.current?.animate(
+        [
+          { opacity: 0.85, transform: "translateY(3px)" },
+          { opacity: 1, transform: "translateY(0)" },
+        ],
+        { duration: 150, easing: "ease-out" }
+      )
+    document
+      .querySelector<HTMLElement>("[data-settings-title]")
+      ?.focus({ preventScroll: true })
+    return () => {
+      if (animation) animation.cancel()
+    }
+  }, [key])
+
+  const sectionReady =
+    Boolean(user?.email) && !isLoading && !settingsUnavailable
+  const peopleQuery = useQuery({
+    queryKey: ["settings-members", user?.email, workspace.slug],
+    enabled: sectionReady && activeSection === "members",
+    queryFn: () => getSettingsMembers(workspace.slug),
+  })
+  const keyQuery = useQuery({
+    queryKey: ["settings-developer-keys", user?.email, workspace.id],
+    enabled: sectionReady && activeSection === "developer",
+    queryFn: () => listMcpTokens(workspace.id),
+  })
+  const inventory = useQuery({
+    queryKey: ["settings-tool-inventory", user?.email, workspace.slug],
+    enabled: sectionReady && activeSection === "developer",
+    queryFn: () => getSettingsToolInventory(workspace.slug),
+  })
+  const members = peopleQuery.data ?? []
+  const initialTokens = keyQuery.data ?? noTokens
+  const catalogItems = inventory.data ?? []
   const [tokens, setTokens] = React.useState<TokenItem[]>(initialTokens)
 
   const [prevInitialTokens, setPrevInitialTokens] =
@@ -136,12 +248,6 @@ export function SettingsDialog({
     setTokens(initialTokens)
   }
 
-  const [prevDefaultSection, setPrevDefaultSection] =
-    React.useState(defaultSection)
-  if (prevDefaultSection !== defaultSection) {
-    setPrevDefaultSection(defaultSection)
-    setActiveSection(defaultSection)
-  }
   const [isCreateKeyOpen, setIsCreateKeyOpen] = React.useState(false)
   const confirmationTrigger = React.useRef<HTMLButtonElement>(null)
   const keyLabelInput = React.useRef<HTMLInputElement>(null)
@@ -156,10 +262,6 @@ export function SettingsDialog({
 
   const mcpEndpointUrl = `${origin}/api/mcp`
   const canManageKeys = workspace.canManageMcpKeys === true
-  const installedTools = catalogItems.filter(
-    (item) => item.installationStatus === "active"
-  )
-
   const navCategories: NavCategory[] = [
     {
       group: "General",
@@ -171,33 +273,44 @@ export function SettingsDialog({
     {
       group: "Workspace",
       items: [
-        { key: "workspace", label: "Details", icon: Settings2Icon },
-        {
-          key: "members",
-          label: "People",
-          icon: UsersIcon,
-          badge: members.length,
-        },
+        { key: "workspace", label: "Workspace Details", icon: Settings2Icon },
+        { key: "members", label: "People & Access", icon: UsersIcon },
       ],
     },
     {
+      group: "Learning",
+      items: [{ key: "exams", label: "Exam Prep", icon: GraduationCapIcon }],
+    },
+    {
       group: "Integrations",
-      items: [
-        {
-          key: "mcp",
-          label: "AI & Agents",
-          icon: BotIcon,
-          badge: tokens.length ? `${tokens.length}` : undefined,
-        },
-        {
-          key: "tools",
-          label: "Learning features",
-          icon: WrenchIcon,
-          badge: installedTools.length,
-        },
-      ],
+      items: [{ key: "mcp", label: "AI Connections", icon: BotIcon }],
+    },
+    {
+      group: "Advanced",
+      items: [{ key: "developer", label: "Developer", icon: WrenchIcon }],
     },
   ]
+  const openCategory = (section: SettingsSectionKey | "exams") =>
+    navigate(
+      section === "exams" ? { kind: "exams" } : { kind: "section", section }
+    )
+  const isLearning =
+    destination.kind !== "root" && destination.kind !== "section"
+  const title =
+    destination.kind === "root"
+      ? "Settings"
+      : isLearning
+        ? destination.kind === "exams"
+          ? "Exam Prep"
+          : learningTitle ||
+            (destination.kind === "subjects"
+              ? "Subjects"
+              : destination.kind === "exam"
+                ? "Examination"
+                : "Subject")
+        : (navCategories
+            .flatMap((group) => group.items)
+            .find((item) => item.key === activeSection)?.label ?? "Settings")
 
   async function copyToClipboard(value: string, label: string) {
     try {
@@ -267,418 +380,544 @@ export function SettingsDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <SettingsDialogContent showCloseButton>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) closeSettings()
+      }}
+    >
+      <SettingsDialogContent finalFocus={finalFocus}>
         <SettingsHeader
-          title="Settings"
-          context={workspace.name}
-          icon={Settings2Icon}
+          title={title}
+          isRoot={destination.kind === "root"}
+          onBack={() => navigate(settingsParent(destination))}
+          onClose={closeSettings}
         />
-        {/* Body Layout: Sidebar + Main Content */}
-        <SettingsBody>
-          {/* Sidebar Navigation */}
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <SettingsNavigation
             groups={navCategories}
-            active={activeSection}
-            onChange={setActiveSection}
+            active={isLearning ? "exams" : activeSection}
+            onChange={openCategory}
           />
-
-          {/* Content Area */}
-          <SettingsPanel>
-            {settingsUnavailable && activeSection !== "mcp" ? (
-              <Alert className="mb-5">
-                <AlertTitle>Could not load settings</AlertTitle>
-                <AlertDescription>
-                  Your saved settings are unavailable right now. Try loading
-                  them again.
-                  <Button
-                    variant="outline"
-                    className="mt-3 min-h-11 self-start"
-                    disabled={isLoading}
-                    onClick={onReload}
-                  >
-                    Retry
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            ) : null}
-            {activeSection === "profile" && (
-              <div className="max-w-2xl space-y-6">
-                <div>
-                  <h2 className="font-heading text-lg font-semibold text-foreground">
-                    Account & Identity
-                  </h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Your identity across Character Arc workspaces.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-4 rounded-2xl border border-border/60 bg-muted/20 p-5">
-                  <Avatar size="lg" className="size-14 border border-border/60">
-                    {user?.avatarUrl && (
-                      <AvatarImage src={user.avatarUrl} alt="" />
-                    )}
-                    <AvatarFallback className="bg-primary/10 text-base font-semibold text-primary">
-                      {user?.initials || "CA"}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-foreground">
-                      {user?.name || "Character Arc User"}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                      {user?.email || "No email"}
-                    </p>
-                    <span className="mt-2 inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-medium text-primary">
-                      Verified Profile
-                    </span>
-                  </div>
-                </div>
-
-                <div className="divide-y divide-border/40 overflow-hidden rounded-2xl border border-border/60 bg-muted/20 text-sm">
-                  <div className="flex items-center justify-between p-4">
-                    <span className="font-medium text-foreground">
-                      Display Name
-                    </span>
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {user?.name || "Not set"}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between p-4">
-                    <span className="font-medium text-foreground">
-                      Email Address
-                    </span>
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {user?.email || "Not set"}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between p-4">
-                    <span className="font-medium text-foreground">
-                      Workspace Role
-                    </span>
-                    <span className="rounded-full border border-border/50 bg-muted px-2.5 py-1 text-xs font-medium capitalize">
-                      {workspace.kind.toLowerCase()} member
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeSection === "appearance" && (
-              <div className="max-w-2xl space-y-6">
-                <div>
-                  <h2 className="font-heading text-lg font-semibold text-foreground">
-                    Appearance
-                  </h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Choose how Character Arc looks on this device.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-3 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setTheme("light")}
-                    className={cn(
-                      "flex flex-col items-center gap-2.5 rounded-2xl border p-4 text-center transition-all",
-                      theme === "light"
-                        ? "border-primary bg-primary/5 shadow-xs ring-2 ring-primary/20"
-                        : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
-                    )}
-                  >
-                    <div className="flex size-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-500">
-                      <SunIcon className="size-5" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-foreground">
-                        Light
-                      </p>
-                      <p className="text-[10px] text-muted-foreground">
-                        Clean & crisp
-                      </p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setTheme("dark")}
-                    className={cn(
-                      "flex flex-col items-center gap-2.5 rounded-2xl border p-4 text-center transition-all",
-                      theme === "dark"
-                        ? "border-primary bg-primary/5 shadow-xs ring-2 ring-primary/20"
-                        : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
-                    )}
-                  >
-                    <div className="flex size-10 items-center justify-center rounded-xl bg-purple-500/10 text-purple-400">
-                      <MoonIcon className="size-5" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-foreground">
-                        Dark
-                      </p>
-                      <p className="text-[10px] text-muted-foreground">
-                        Easy on eyes
-                      </p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setTheme("system")}
-                    className={cn(
-                      "flex flex-col items-center gap-2.5 rounded-2xl border p-4 text-center transition-all",
-                      theme === "system"
-                        ? "border-primary bg-primary/5 shadow-xs ring-2 ring-primary/20"
-                        : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
-                    )}
-                  >
-                    <div className="flex size-10 items-center justify-center rounded-xl bg-blue-500/10 text-blue-400">
-                      <LaptopIcon className="size-5" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-foreground">
-                        System
-                      </p>
-                      <p className="text-[10px] text-muted-foreground">
-                        Match OS theme
-                      </p>
-                    </div>
-                  </button>
-                </div>
-
-                <div className="rounded-2xl border border-border/60 bg-muted/20 p-4 text-xs text-muted-foreground">
-                  Character Arc saves your appearance setting locally on this
-                  browser.
-                </div>
-              </div>
-            )}
-
-            {activeSection === "workspace" && (
-              <div className="max-w-2xl space-y-6">
-                <div>
-                  <h2 className="font-heading text-lg font-semibold text-foreground">
-                    Workspace Details
-                  </h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Information identifying this shared workspace.
-                  </p>
-                </div>
-
-                <div className="divide-y divide-border/40 overflow-hidden rounded-2xl border border-border/60 bg-muted/20 text-sm">
-                  <div className="flex items-center justify-between p-4">
-                    <span className="font-medium text-foreground">Name</span>
-                    <span className="font-semibold text-foreground">
-                      {workspace.name}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between p-4">
-                    <span className="font-medium text-foreground">Slug</span>
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {workspace.slug}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between p-4">
-                    <span className="font-medium text-foreground">
-                      Plan Type
-                    </span>
-                    <span className="rounded-full border border-border/50 bg-muted px-2.5 py-1 text-xs font-medium capitalize">
-                      {workspace.kind.toLowerCase()}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between p-4">
-                    <span className="font-medium text-foreground">
-                      Created On
-                    </span>
-                    <span
-                      className="text-xs text-muted-foreground"
-                      suppressHydrationWarning
-                    >
-                      {new Date(workspace.createdAt).toLocaleDateString(
-                        "en-US",
-                        { month: "short", day: "numeric", year: "numeric" }
+          <SettingsPanel ref={panelRef}>
+            <div ref={contentRef}>
+              {activeDraft?.dirty && activeDraft.problem && (
+                <p
+                  role="status"
+                  className="mb-4 rounded-xl border border-border bg-muted/50 px-3 py-2 text-sm"
+                >
+                  {activeDraft.problem}
+                </p>
+              )}
+              {destination.kind === "root" && (
+                <div className="mx-auto max-w-2xl space-y-5">
+                  <div className="unified-settings-index flex min-w-0 items-center gap-3">
+                    <Avatar className="size-12">
+                      {user?.avatarUrl && (
+                        <AvatarImage src={user.avatarUrl} alt="" />
                       )}
-                    </span>
+                      <AvatarFallback>{user?.initials ?? "CA"}</AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0">
+                      <p className="font-heading text-lg leading-tight font-semibold wrap-anywhere">
+                        {user?.name ?? "Account"}
+                      </p>
+                      <p className="text-sm wrap-anywhere text-muted-foreground">
+                        {user?.email}
+                      </p>
+                      <p className="text-xs wrap-anywhere text-muted-foreground">
+                        {workspace.name}
+                      </p>
+                    </div>
                   </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-muted/20 p-4">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-foreground">
-                      Workspace ID
-                    </p>
-                    <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                      {workspace.id}
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="shrink-0 gap-1.5 rounded-full"
-                    onClick={() =>
-                      copyToClipboard(workspace.id, "Workspace ID")
-                    }
-                  >
-                    {copiedField === "Workspace ID" ? (
-                      <CheckIcon className="size-3.5 text-emerald-500" />
-                    ) : (
-                      <CopyIcon className="size-3.5" />
-                    )}
-                    <span>Copy</span>
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {activeSection === "members" && (
-              <div className="max-w-2xl space-y-6">
-                <div>
-                  <h2 className="font-heading text-lg font-semibold text-foreground">
-                    People & Access
-                  </h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Everyone who can collaborate in this workspace.
-                  </p>
-                </div>
-
-                <div className="divide-y divide-border/40 overflow-hidden rounded-2xl border border-border/60 bg-muted/20 text-sm">
-                  {members.map((member) => (
-                    <div
-                      key={member.userId}
-                      className="flex items-center justify-between gap-3 p-4"
+                  {navCategories.map((group) => (
+                    <section
+                      className="unified-settings-index space-y-1.5"
+                      key={group.group}
                     >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <Avatar className="size-9">
-                          {member.avatarUrl && (
-                            <AvatarImage src={member.avatarUrl} alt="" />
-                          )}
-                          <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
-                            {(member.displayName || "U")
-                              .charAt(0)
-                              .toUpperCase()}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-foreground">
-                            {member.displayName || "Workspace Member"}
-                          </p>
-                          <p
-                            className="text-[11px] text-muted-foreground"
-                            suppressHydrationWarning
-                          >
-                            Joined{" "}
-                            {new Date(member.joinedAt).toLocaleDateString(
+                      <h2 className="px-1 text-xs font-semibold text-muted-foreground">
+                        {group.group}
+                      </h2>
+                      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-muted/20">
+                        {group.items.map((item) => (
+                          <SettingsRow
+                            key={item.key}
+                            label={item.label}
+                            icon={item.icon}
+                            onClick={() => openCategory(item.key)}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )}
+              {isLearning && !isLoading && !settingsUnavailable && (
+                <SettingsLearning
+                  destination={destination}
+                  workspaceSlug={workspace.slug}
+                  navigate={navigate}
+                  onTitle={setLearningTitle}
+                  onDraft={reportDraft}
+                  onSaved={handleSaved}
+                  onSaveFailure={handleSaveFailure}
+                  viewerKey={user?.email ?? ""}
+                />
+              )}
+              {isLearning && isLoading && (
+                <p role="status">Loading workspace settings…</p>
+              )}
+              {settingsUnavailable && activeSection !== "developer" ? (
+                <Alert className="mb-5">
+                  <AlertTitle>Could not load settings</AlertTitle>
+                  <AlertDescription>
+                    Your saved settings are unavailable right now. Try loading
+                    them again.
+                    <Button
+                      variant="outline"
+                      className="mt-3 min-h-11 self-start"
+                      disabled={isLoading}
+                      onClick={onReload}
+                    >
+                      Retry
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+              {(activeSection === "profile" || destination.kind === "root") && (
+                <div
+                  className={cn(
+                    "max-w-2xl space-y-6",
+                    destination.kind === "root" && "unified-settings-desktop"
+                  )}
+                >
+                  <div>
+                    <h2 className="font-heading text-lg font-semibold text-foreground">
+                      Account & Identity
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Your identity across Character Arc workspaces.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-4 rounded-2xl border border-border/60 bg-muted/20 p-5">
+                    <Avatar
+                      size="lg"
+                      className="size-14 border border-border/60"
+                    >
+                      {user?.avatarUrl && (
+                        <AvatarImage src={user.avatarUrl} alt="" />
+                      )}
+                      <AvatarFallback className="bg-primary/10 text-base font-semibold text-primary">
+                        {user?.initials || "CA"}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-foreground">
+                        {user?.name || "Character Arc User"}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                        {user?.email || "No email"}
+                      </p>
+                      <span className="mt-2 inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-medium text-primary">
+                        Verified Profile
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-border/40 overflow-hidden rounded-2xl border border-border/60 bg-muted/20 text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4">
+                      <span className="font-medium text-foreground">
+                        Display Name
+                      </span>
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {user?.name || "Not set"}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4">
+                      <span className="font-medium text-foreground">
+                        Email Address
+                      </span>
+                      <span className="font-mono text-xs text-muted-foreground">
+                        {user?.email || "Not set"}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4">
+                      <span className="font-medium text-foreground">
+                        Workspace Role
+                      </span>
+                      <span className="rounded-full border border-border/50 bg-muted px-2.5 py-1 text-xs font-medium capitalize">
+                        {workspace.kind.toLowerCase()} member
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeSection === "appearance" && (
+                <div className="max-w-2xl space-y-6">
+                  <div>
+                    <h2 className="font-heading text-lg font-semibold text-foreground">
+                      Appearance
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Choose how Character Arc looks on this device.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setTheme("light")}
+                      className={cn(
+                        "flex flex-col items-center gap-2.5 rounded-2xl border p-4 text-center transition-all",
+                        theme === "light"
+                          ? "border-primary bg-primary/5 shadow-xs ring-2 ring-primary/20"
+                          : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
+                      )}
+                    >
+                      <div className="flex size-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-500">
+                        <SunIcon className="size-5" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">
+                          Light
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          Clean & crisp
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTheme("dark")}
+                      className={cn(
+                        "flex flex-col items-center gap-2.5 rounded-2xl border p-4 text-center transition-all",
+                        theme === "dark"
+                          ? "border-primary bg-primary/5 shadow-xs ring-2 ring-primary/20"
+                          : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
+                      )}
+                    >
+                      <div className="flex size-10 items-center justify-center rounded-xl bg-purple-500/10 text-purple-400">
+                        <MoonIcon className="size-5" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">
+                          Dark
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          Easy on eyes
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTheme("system")}
+                      className={cn(
+                        "flex flex-col items-center gap-2.5 rounded-2xl border p-4 text-center transition-all",
+                        theme === "system"
+                          ? "border-primary bg-primary/5 shadow-xs ring-2 ring-primary/20"
+                          : "border-border/60 bg-muted/20 text-muted-foreground hover:bg-muted/40"
+                      )}
+                    >
+                      <div className="flex size-10 items-center justify-center rounded-xl bg-blue-500/10 text-blue-400">
+                        <LaptopIcon className="size-5" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">
+                          System
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          Match OS theme
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+
+                  <div className="rounded-2xl border border-border/60 bg-muted/20 p-4 text-xs text-muted-foreground">
+                    Character Arc saves your appearance setting locally on this
+                    browser.
+                  </div>
+                </div>
+              )}
+
+              {activeSection === "workspace" && (
+                <div className="max-w-2xl space-y-6">
+                  <div>
+                    <h2 className="font-heading text-lg font-semibold text-foreground">
+                      Workspace Details
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Information identifying this shared workspace.
+                    </p>
+                  </div>
+
+                  <div className="divide-y divide-border/40 overflow-hidden rounded-2xl border border-border/60 bg-muted/20 text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4">
+                      <span className="font-medium text-foreground">Name</span>
+                      <span className="min-w-0 font-semibold wrap-anywhere text-foreground">
+                        {workspace.name}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4">
+                      <span className="font-medium text-foreground">Slug</span>
+                      <span className="min-w-0 font-mono text-xs wrap-anywhere text-muted-foreground">
+                        {workspace.slug}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4">
+                      <span className="font-medium text-foreground">
+                        Plan Type
+                      </span>
+                      <span className="rounded-full border border-border/50 bg-muted px-2.5 py-1 text-xs font-medium capitalize">
+                        {workspace.kind.toLowerCase()}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4">
+                      <span className="font-medium text-foreground">
+                        Created On
+                      </span>
+                      <span
+                        className="text-xs text-muted-foreground"
+                        suppressHydrationWarning
+                      >
+                        {workspace.createdAt
+                          ? new Date(workspace.createdAt).toLocaleDateString(
                               "en-US",
                               {
                                 month: "short",
                                 day: "numeric",
                                 year: "numeric",
                               }
-                            )}
-                          </p>
-                        </div>
-                      </div>
-                      <Badge
-                        variant="outline"
-                        className="rounded-full font-mono text-xs capitalize"
-                      >
-                        {member.role.toLowerCase()}
-                      </Badge>
+                            )
+                          : "—"}
+                      </span>
                     </div>
-                  ))}
-                </div>
-              </div>
-            )}
+                  </div>
 
-            {activeSection === "mcp" && (
-              <McpSettingsPanel
-                endpoint={mcpEndpointUrl}
-                workspaceId={workspace.id}
-                workspaceName={workspace.name}
-                viewerKey={user?.email ?? ""}
-                canManageKeys={canManageKeys}
-                tokens={tokens}
-                latestKey={latestKey}
-                pending={isPending}
-                loading={isLoading}
-                unavailable={mcpTokensUnavailable}
-                onReload={onReload}
-                onCreate={(trigger) => {
-                  confirmationTrigger.current = trigger
-                  setIsCreateKeyOpen(true)
-                }}
-                onRevoke={(token, trigger) => {
-                  confirmationTrigger.current = trigger
-                  setTokenToRevoke(token)
-                }}
-                onCopy={copyToClipboard}
-                onDismissKey={() => setLatestKey(null)}
-              />
-            )}
-            {activeSection === "tools" && (
-              <div className="max-w-2xl space-y-6">
-                <div>
-                  <h2 className="font-heading text-lg font-semibold text-foreground">
-                    Learning features
-                  </h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Features available in this workspace.
-                  </p>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {catalogItems.map((item) => (
-                    <div
-                      key={item.key}
-                      className="flex flex-col justify-between rounded-2xl border border-border/60 bg-muted/20 p-4"
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-muted/20 p-4">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-foreground">
+                        Workspace ID
+                      </p>
+                      <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+                        {workspace.id}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="shrink-0 gap-1.5 rounded-full"
+                      onClick={() =>
+                        copyToClipboard(workspace.id, "Workspace ID")
+                      }
                     >
-                      <div>
-                        <div className="mb-2 flex items-center justify-between">
-                          <Badge
-                            variant={
-                              item.installationStatus === "active"
-                                ? "default"
-                                : "secondary"
-                            }
-                            className="rounded-full text-[10px] capitalize"
-                          >
-                            {item.installationStatus === "active"
-                              ? "Active"
-                              : "Available"}
-                          </Badge>
-                          <span className="font-mono text-[10px] text-muted-foreground capitalize">
-                            {item.category}
-                          </span>
-                        </div>
-                        <h3 className="text-sm font-semibold text-foreground">
-                          {item.name}
-                        </h3>
-                        <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                          {item.description}
-                        </p>
-                      </div>
-
-                      <div className="mt-4 flex items-center justify-between border-t border-border/40 pt-3 text-xs">
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          {item.actionNames.length} actions
-                        </span>
-                        {item.installationStatus === "active" ? (
-                          <Link
-                            href={`/workspace/${encodeURIComponent(workspace.slug)}/${item.key.replace("core.", "")}`}
-                            onClick={() => onOpenChange(false)}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-                          >
-                            Open Tool <ChevronRightIcon className="size-3" />
-                          </Link>
-                        ) : null}
-                      </div>
-                    </div>
-                  ))}
+                      {copiedField === "Workspace ID" ? (
+                        <CheckIcon className="size-3.5 text-emerald-500" />
+                      ) : (
+                        <CopyIcon className="size-3.5" />
+                      )}
+                      <span>Copy</span>
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+
+              {activeSection === "members" && (
+                <div className="max-w-2xl space-y-6">
+                  <div>
+                    <h2 className="font-heading text-lg font-semibold text-foreground">
+                      People & Access
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Everyone who can collaborate in this workspace.
+                    </p>
+                  </div>
+
+                  <div className="divide-y divide-border/40 overflow-hidden rounded-2xl border border-border/60 bg-muted/20 text-sm">
+                    {peopleQuery.isError ? (
+                      <div role="alert" className="space-y-2 p-4">
+                        <p>Could not load workspace members.</p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => void peopleQuery.refetch()}
+                        >
+                          Retry members
+                        </Button>
+                      </div>
+                    ) : peopleQuery.isPending ? (
+                      <p role="status" className="p-4 text-muted-foreground">
+                        Loading workspace members…
+                      </p>
+                    ) : !members.length ? (
+                      <p className="p-4 text-muted-foreground">
+                        There are no workspace members to show.
+                      </p>
+                    ) : null}
+                    {members.map((member) => (
+                      <div
+                        key={member.userId}
+                        className="flex items-center justify-between gap-3 p-4"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <Avatar className="size-9">
+                            {member.avatarUrl && (
+                              <AvatarImage src={member.avatarUrl} alt="" />
+                            )}
+                            <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
+                              {(member.displayName || "U")
+                                .charAt(0)
+                                .toUpperCase()}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-foreground">
+                              {member.displayName || "Workspace Member"}
+                            </p>
+                            <p
+                              className="text-[11px] text-muted-foreground"
+                              suppressHydrationWarning
+                            >
+                              Joined{" "}
+                              {new Date(member.joinedAt).toLocaleDateString(
+                                "en-US",
+                                {
+                                  month: "short",
+                                  day: "numeric",
+                                  year: "numeric",
+                                }
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className="rounded-full font-mono text-xs capitalize"
+                        >
+                          {member.role.toLowerCase()}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeSection === "mcp" && (
+                <AiConnections
+                  workspaceId={workspace.id}
+                  workspaceName={workspace.name}
+                  viewerKey={user?.email ?? ""}
+                  endpoint={mcpEndpointUrl}
+                  onCopy={copyToClipboard}
+                  copied={copiedField === "Connection URL"}
+                  onDeveloper={() => openCategory("developer")}
+                  active={!isLoading && !settingsUnavailable}
+                />
+              )}
+              {activeSection === "developer" && (
+                <McpSettingsPanel
+                  endpoint={mcpEndpointUrl}
+                  workspaceId={workspace.id}
+                  viewerKey={user?.email ?? ""}
+                  canManageKeys={canManageKeys}
+                  tokens={tokens}
+                  latestKey={latestKey}
+                  pending={isPending}
+                  loading={isLoading || (sectionReady && keyQuery.isPending)}
+                  unavailable={keyQuery.isError || settingsUnavailable}
+                  onReload={
+                    settingsUnavailable
+                      ? onReload
+                      : () => void keyQuery.refetch()
+                  }
+                  onCreate={(trigger) => {
+                    confirmationTrigger.current = trigger
+                    setIsCreateKeyOpen(true)
+                  }}
+                  onRevoke={(token, trigger) => {
+                    confirmationTrigger.current = trigger
+                    setTokenToRevoke(token)
+                  }}
+                  onCopy={copyToClipboard}
+                  onDismissKey={() => setLatestKey(null)}
+                />
+              )}
+              {activeSection === "developer" && catalogItems.length > 0 && (
+                <details className="mt-6 rounded-2xl border border-border p-4">
+                  <summary className="cursor-pointer font-medium">
+                    Workspace tool inventory
+                  </summary>
+                  <ul className="mt-2 divide-y divide-border">
+                    {catalogItems.map((item) => (
+                      <li
+                        key={item.key}
+                        className="flex flex-wrap justify-between gap-1 py-2"
+                      >
+                        <span>{item.name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {item.actionCount} actions · {item.status}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
           </SettingsPanel>
-        </SettingsBody>
+        </div>
+        <SettingsFooter draft={activeDraft} onClose={closeSettings} />
       </SettingsDialogContent>
+
+      <AlertDialog
+        open={Boolean(leave)}
+        onOpenChange={(next) => {
+          if (!next) setLeave(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Unsaved changes</AlertDialogTitle>
+            <AlertDialogDescription>
+              Save your changes or discard this draft before leaving these
+              settings.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Continue editing</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (!leave) return
+                activeDraft?.reset()
+                go(leave.next)
+              }}
+            >
+              Discard changes
+            </AlertDialogAction>
+            <Button
+              type="button"
+              disabled={!activeDraft?.valid}
+              onClick={() => {
+                if (!leave || !activeDraft) return
+                const form = document.getElementById(activeDraft.formId)
+                if (
+                  !(form instanceof HTMLFormElement) ||
+                  !form.reportValidity()
+                )
+                  return
+                leaveAfterSave.current = leave
+                setLeave(null)
+                form.requestSubmit()
+              }}
+            >
+              Save and continue
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Generate API Key Modal */}
       <Dialog open={isCreateKeyOpen} onOpenChange={setIsCreateKeyOpen}>

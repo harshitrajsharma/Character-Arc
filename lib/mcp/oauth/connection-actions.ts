@@ -42,6 +42,7 @@ async function getConsentContext(authorizationId: string) {
     notFound()
   return {
     userId: claims.sub,
+    accountEmail: typeof claims.email === "string" ? claims.email : null,
     supabase,
     details: data,
     origin: providerRedirect(data.redirect_uri).origin,
@@ -49,7 +50,8 @@ async function getConsentContext(authorizationId: string) {
 }
 
 export async function getMcpOAuthConsent(authorizationId: string) {
-  const { userId, details, origin } = await getConsentContext(authorizationId)
+  const { userId, accountEmail, details, origin } =
+    await getConsentContext(authorizationId)
   const memberships = await prisma.workspaceMember.findMany({
     where: { userId, workspace: { archivedAt: null } },
     select: { workspace: { select: { id: true, name: true } }, role: true },
@@ -58,6 +60,7 @@ export async function getMcpOAuthConsent(authorizationId: string) {
   })
   return {
     clientName: details.client.name?.slice(0, 120) || "AI application",
+    accountEmail,
     origin,
     requestedScopes: details.scope.split(/\s+/).filter(Boolean),
     memberships,
@@ -178,22 +181,28 @@ export async function getMcpOAuthConnections(workspaceId: string) {
       clientName: true,
       redirectOrigin: true,
       canWrite: true,
-      createdAt: true,
+      approvedAt: true,
       lastUsedAt: true,
       revokedAt: true,
     },
     take: 50,
-    orderBy: { createdAt: "desc" },
+    orderBy: { approvedAt: "desc" },
   })
   return {
     enabled: true,
     endpoint: oauth.resource,
-    connections: rows.map((row) => ({
-      ...row,
-      createdAt: row.createdAt.toISOString(),
-      lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
-      revokedAt: row.revokedAt?.toISOString() ?? null,
-    })),
+    connections: rows.flatMap((row) =>
+      row.approvedAt
+        ? [
+            {
+              ...row,
+              approvedAt: row.approvedAt.toISOString(),
+              lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+              revokedAt: row.revokedAt?.toISOString() ?? null,
+            },
+          ]
+        : []
+    ),
   }
 }
 

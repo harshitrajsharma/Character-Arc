@@ -187,14 +187,13 @@ try {
   await button("Open more menu").click()
   const more = page.getByRole("dialog").last()
   await more.getByRole("button", { name: "Settings", exact: true }).click()
-  const settings = await examine("Settings", "settings-landscape")
-  await settings
-    .getByRole("button", { name: "AI & Agents", exact: true })
-    .click()
+  await examine("Settings", "settings-landscape")
+  const settings = page.locator("[data-unified-settings]")
+  await settings.getByRole("button", { name: "Developer", exact: true }).click()
   await settings
     .getByRole("button", { name: "Create key", exact: true })
     .waitFor()
-  await capture("settings-ai-landscape")
+  await capture("settings-developer-landscape")
   await settings
     .getByRole("button", { name: "Create key", exact: true })
     .click()

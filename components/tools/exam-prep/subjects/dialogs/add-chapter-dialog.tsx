@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -48,7 +49,7 @@ export function AddChapterDialog({
         <Plus data-icon="inline-start" />
         Add Chapter
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="bounded-form-dialog flex flex-col gap-0">
         {open && (
           <AddChapterDialogForm
             workspaceSlug={workspaceSlug}
@@ -88,7 +89,11 @@ function AddChapterDialogForm({
   }, [router, state, onClose])
 
   return (
-    <form action={action} ref={formRef}>
+    <form
+      action={action}
+      ref={formRef}
+      className="bounded-dialog-form flex min-h-0 flex-1 flex-col"
+    >
       <input type="hidden" name="workspaceSlug" value={workspaceSlug} />
       <input type="hidden" name="examId" value={examId} />
       <input type="hidden" name="subjectId" value={subjectId} />
@@ -98,32 +103,34 @@ function AddChapterDialogForm({
           Add a new chapter to organize your topics.
         </DialogDescription>
       </DialogHeader>
-      <FieldGroup className="py-4 sm:py-6">
-        <Field data-invalid={Boolean(state.fieldErrors?.title)}>
-          <FieldLabel htmlFor="title">
-            Chapter name <span className="text-destructive">*</span>
-          </FieldLabel>
-          <Input
-            id="title"
-            name="title"
-            placeholder="e.g. Kinematics"
-            required
-            aria-invalid={Boolean(state.fieldErrors?.title)}
-          />
-          <FieldError>{state.fieldErrors?.title?.[0]}</FieldError>
-        </Field>
+      <DialogBody className="py-4 sm:py-6">
+        <FieldGroup>
+          <Field data-invalid={Boolean(state.fieldErrors?.title)}>
+            <FieldLabel htmlFor="title">
+              Chapter name <span className="text-destructive">*</span>
+            </FieldLabel>
+            <Input
+              id="title"
+              name="title"
+              placeholder="e.g. Kinematics"
+              required
+              aria-invalid={Boolean(state.fieldErrors?.title)}
+            />
+            <FieldError>{state.fieldErrors?.title?.[0]}</FieldError>
+          </Field>
 
-        <Field orientation="horizontal">
-          <Checkbox id="important" name="important" />
-          <div>
-            <FieldLabel htmlFor="important">Mark as high yield</FieldLabel>
-            <FieldDescription>
-              Important chapters will be highlighted in your dashboard.
-            </FieldDescription>
-          </div>
-        </Field>
-      </FieldGroup>
-      <DialogFooter className="mt-4 gap-2 sm:mt-6 sm:justify-end sm:gap-0">
+          <Field orientation="horizontal">
+            <Checkbox id="important" name="important" />
+            <div>
+              <FieldLabel htmlFor="important">Mark as high yield</FieldLabel>
+              <FieldDescription>
+                Important chapters will be highlighted in your dashboard.
+              </FieldDescription>
+            </div>
+          </Field>
+        </FieldGroup>
+      </DialogBody>
+      <DialogFooter className="gap-2 sm:justify-end">
         <Button
           type="button"
           variant="outline"
@@ -133,11 +140,7 @@ function AddChapterDialogForm({
         >
           Cancel
         </Button>
-        <Button
-          type="submit"
-          disabled={isPending}
-          className="w-full sm:w-auto"
-        >
+        <Button type="submit" disabled={isPending} className="w-full sm:w-auto">
           {isPending && <Spinner className="mr-2" />}
           Create Chapter
         </Button>

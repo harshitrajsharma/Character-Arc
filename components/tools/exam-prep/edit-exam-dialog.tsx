@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -55,7 +56,7 @@ export function EditExamDialog({
 }: EditExamDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="bounded-form-dialog flex flex-col gap-0 sm:max-w-lg">
         {open && (
           <EditExamDialogForm
             workspaceSlug={workspaceSlug}
@@ -96,7 +97,10 @@ function EditExamDialogForm({
   }, [state.message, state.status, onOpenChange, router])
 
   return (
-    <>
+    <form
+      action={formAction}
+      className="bounded-dialog-form flex min-h-0 flex-1 flex-col"
+    >
       <DialogHeader>
         <DialogTitle>Edit Exam</DialogTitle>
         <DialogDescription>
@@ -104,12 +108,12 @@ function EditExamDialogForm({
         </DialogDescription>
       </DialogHeader>
 
-      <form action={formAction}>
-        <input type="hidden" name="workspaceSlug" value={workspaceSlug} />
-        <input type="hidden" name="examId" value={examId} />
-        <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
+      <input type="hidden" name="workspaceSlug" value={workspaceSlug} />
+      <input type="hidden" name="examId" value={examId} />
+      <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
 
-        <FieldGroup className="py-6">
+      <DialogBody className="py-4 sm:py-6">
+        <FieldGroup>
           <Field data-invalid={Boolean(state.fieldErrors?.title)}>
             <FieldLabel htmlFor="edit-title">
               Exam name <span className="text-destructive">*</span>
@@ -144,9 +148,7 @@ function EditExamDialogForm({
           </Field>
 
           <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-            <Field
-              data-invalid={Boolean(state.fieldErrors?.expectedStartDate)}
-            >
+            <Field data-invalid={Boolean(state.fieldErrors?.expectedStartDate)}>
               <FieldLabel htmlFor="edit-expectedStartDate">
                 Expected exam date{" "}
                 <span className="text-muted-foreground">(optional)</span>
@@ -181,28 +183,28 @@ function EditExamDialogForm({
             </Field>
           </div>
         </FieldGroup>
+      </DialogBody>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={isPending}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={isPending}>
-            {isPending ? (
-              <>
-                <Loader2Icon className="mr-2 h-4 w-4 animate-spin" />
-                Saving...
-              </>
-            ) : (
-              "Save Changes"
-            )}
-          </Button>
-        </DialogFooter>
-      </form>
-    </>
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => onOpenChange(false)}
+          disabled={isPending}
+        >
+          Cancel
+        </Button>
+        <Button type="submit" disabled={isPending}>
+          {isPending ? (
+            <>
+              <Loader2Icon className="mr-2 h-4 w-4 animate-spin" />
+              Saving...
+            </>
+          ) : (
+            "Save Changes"
+          )}
+        </Button>
+      </DialogFooter>
+    </form>
   )
 }

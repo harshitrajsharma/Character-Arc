@@ -1375,3 +1375,25 @@ Cloud fixture browser regression verified the control layout at 1024 and 1440 px
 the live reference, access to Question Paper, and submission. A focused Chromium
 capture verified the preview server's compiled toolbar colors after a
 development server restart.
+
+### 2026-12-14 — Unified Settings and AI Connections
+
+Moved workspace, exam, and subject Settings into one host with contextual entry,
+focus restoration, and a responsive index or split view. The shared footer tracks
+one entity draft, supports cancellation and save-and-continue, and preserves
+drafts across section and viewport changes. Existing exam and subject server
+actions receive complete entity drafts. People, developer keys, and the tool
+inventory load independently from account and workspace identity.
+
+AI Connections uses the deployment capability and existing authorization grant
+actions. Developer keys and tool inventory have a separate destination. Consent
+shows the signed-in account and the requested access. The public OAuth discovery
+URL returned 404, so hosted provider round trips remain a staging check. The
+fixture browser verified developer key creation, authentication, and denial
+after revocation with the generated secret kept out of the evidence.
+
+Chromium and WebKit passed the responsive overlay suite on the local fixture.
+The Settings journey covered nine viewports, failed-save recovery, contextual
+focus, and persistence. The assessment and mobile Exam Prep browser journeys
+passed. Before-and-after captures and the footer recording are in ignored
+`scratch/` output.

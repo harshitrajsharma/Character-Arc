@@ -26,6 +26,13 @@ Run a separate protocol harness through `initialize`, notification acknowledgeme
 
 The configured hosted project's Auth login returned HTTP 200, while both OAuth authorization-server discovery paths returned 404. Its ordinary OpenID metadata endpoint returned 200 without a registration endpoint. No hosted OAuth configuration was changed. The application-level signature, claims, consent scope and dispatch boundaries have automated coverage. Provider round trips, external client interoperability, refresh behavior, DCR and real workspace consent remain staging acceptance criteria. A production rollout must leave OAuth disabled until the staging matrix passes. Public directory submission is a separate product release decision.
 
+On 14 December 2026, the public Character Arc resource metadata URL returned
+404 and the unauthenticated MCP endpoint returned 401. AI Connections reads
+the server capability and displays the deployment's supported path. Developer
+API keys remain available separately. The public responses establish that the
+production deployment did not advertise OAuth at the time of the check. They
+do not identify which server environment setting or provider option was absent.
+
 - [MCP authorization](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) and [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)
 - [OAuth resource indicators](https://www.rfc-editor.org/rfc/rfc8707.html), [PKCE](https://www.rfc-editor.org/rfc/rfc7636.html), and [Client ID Metadata Documents](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/)
 - [Supabase OAuth server](https://supabase.com/docs/guides/auth/oauth-server), [OAuth flows](https://supabase.com/docs/guides/auth/oauth-server/oauth-flows), and [Custom Access Token Hook](https://supabase.com/docs/guides/auth/auth-hooks/custom-access-token-hook)

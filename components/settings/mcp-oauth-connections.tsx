@@ -8,10 +8,14 @@ import {
   revokeMcpOAuthConnection,
 } from "@/lib/mcp/oauth/connection-actions"
 
-export function useMcpOAuthConnections(workspaceId: string, viewerKey: string) {
+export function useMcpOAuthConnections(
+  workspaceId: string,
+  viewerKey: string,
+  active = true
+) {
   return useQuery({
     queryKey: ["mcp-oauth-connections", viewerKey, workspaceId],
-    enabled: Boolean(workspaceId && viewerKey),
+    enabled: active && Boolean(workspaceId && viewerKey),
     queryFn: () => getMcpOAuthConnections(workspaceId),
   })
 }
@@ -58,7 +62,7 @@ export function McpOAuthConnections({
   return (
     <section className="space-y-3" aria-labelledby="connected-ai-apps">
       <h3 id="connected-ai-apps" className="text-sm font-semibold">
-        Connected applications
+        Authorized applications
       </h3>
       {query.data.connections.length ? (
         <ul className="divide-y divide-border rounded-lg border border-border">
@@ -79,7 +83,7 @@ export function McpOAuthConnections({
                     : "Read only"}
                 </p>
                 <p className="text-muted-foreground">
-                  Connected {date(connection.createdAt)}
+                  Authorized {date(connection.approvedAt)}
                   {connection.lastUsedAt
                     ? ` · Last used ${date(connection.lastUsedAt)}`
                     : ""}
@@ -104,7 +108,7 @@ export function McpOAuthConnections({
         </ul>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No AI applications are connected to this workspace.
+          No AI applications have been authorized for this workspace.
         </p>
       )}
     </section>

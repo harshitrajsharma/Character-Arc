@@ -1,10 +1,21 @@
 "use client"
 import { createIdempotencyKey } from "@/lib/forms/idempotency-key"
 
-import { startTransition, useActionState, useEffect, useState } from "react"
-import { MoreVerticalIcon, Trash2Icon, PencilIcon, SettingsIcon } from "lucide-react"
+import {
+  startTransition,
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
+import {
+  MoreVerticalIcon,
+  Trash2Icon,
+  PencilIcon,
+  SettingsIcon,
+} from "lucide-react"
 import { useRouter } from "next/navigation"
-import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+import { useSettings } from "@/components/settings/settings-provider"
 
 import {
   deleteExamAction,
@@ -50,6 +61,8 @@ export function ExamListActions({
   targetMarks,
 }: ExamListActionsProps) {
   const router = useRouter()
+  const { openSettings } = useSettings()
+  const menuTrigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [idempotencyKey] = useState(() => createIdempotencyKey())
@@ -73,6 +86,7 @@ export function ExamListActions({
         <DropdownMenuTrigger
           render={
             <Button
+              ref={menuTrigger}
               type="button"
               variant="ghost"
               size="icon"
@@ -96,7 +110,11 @@ export function ExamListActions({
           <DropdownMenuItem
             onClick={(event) => {
               event.stopPropagation()
-              router.push(workspaceRoutes.examPrep.settings(workspaceSlug, examId))
+              openSettings(
+                { kind: "exam", examId },
+                workspaceSlug,
+                menuTrigger.current
+              )
             }}
           >
             <SettingsIcon /> Exam settings
@@ -139,7 +157,9 @@ export function ExamListActions({
             <input type="hidden" name="examId" value={examId} />
             <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={pending}>Keep exam</AlertDialogCancel>
+              <AlertDialogCancel disabled={pending}>
+                Keep exam
+              </AlertDialogCancel>
               <Button type="submit" variant="destructive" disabled={pending}>
                 {pending ? <Spinner data-icon="inline-start" /> : null}
                 {pending ? "Deleting" : "Delete permanently"}
