@@ -1,5 +1,8 @@
 import Link from "next/link"
-import { CharacterArcLogo } from "@/components/brand/character-arc-logo"
+import {
+  CharacterArcLogo,
+  CharacterArcMark,
+} from "@/components/brand/character-arc-logo"
 import { LandingContainer } from "@/components/landing/primitives"
 
 export function LandingFooter() {
@@ -7,7 +10,10 @@ export function LandingFooter() {
     <footer className="border-t border-border">
       <LandingContainer className="flex flex-col items-start justify-between gap-5 py-8 sm:flex-row sm:items-center">
         <div>
-          <CharacterArcLogo className="font-heading text-base font-semibold text-foreground" />
+          <div className="flex items-center gap-2">
+            <CharacterArcMark />
+            <CharacterArcLogo className="font-heading text-base font-semibold text-foreground" />
+          </div>
           <p className="mt-2 text-xs text-muted-foreground">
             Exam preparation and assessments, connected.
           </p>

@@ -1,6 +1,9 @@
 import Link from "next/link"
 
-import { CharacterArcLogo } from "@/components/brand/character-arc-logo"
+import {
+  CharacterArcLogo,
+  CharacterArcMark,
+} from "@/components/brand/character-arc-logo"
 import { buttonVariants } from "@/components/ui/button"
 import { LandingContainer } from "@/components/landing/primitives"
 
@@ -10,10 +13,11 @@ export function LandingNav() {
       <LandingContainer className="flex h-18 items-center justify-between gap-4">
         <Link
           href="/"
-          className="inline-flex min-h-11 items-center rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
+          className="inline-flex min-h-11 items-center gap-2 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
           aria-label="Character Arc home"
         >
-          <CharacterArcLogo className="font-heading text-base font-semibold text-foreground" />
+          <CharacterArcMark />
+          <CharacterArcLogo className="font-heading text-base font-semibold whitespace-nowrap text-foreground" />
         </Link>
         <nav
           aria-label="Product"

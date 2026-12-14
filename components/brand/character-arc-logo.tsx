@@ -1,3 +1,4 @@
+import Image from "next/image"
 import { cn } from "@/lib/utils"
 
 type CharacterArcLogoProps = {
@@ -15,5 +16,17 @@ export function CharacterArcLogo({ className }: CharacterArcLogoProps) {
     >
       <span aria-hidden="true">Ch. Arc</span>
     </span>
+  )
+}
+
+export function CharacterArcMark() {
+  return (
+    <Image
+      src="/icon.svg"
+      alt=""
+      width={32}
+      height={32}
+      className="size-8 shrink-0"
+    />
   )
 }
