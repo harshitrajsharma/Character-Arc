@@ -37,7 +37,7 @@ function slugifyKey(title: string): string {
 export function SectionDialog(props: SectionDialogProps) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <SectionForm key={props.section?.key ?? "new"} {...props} />
       </DialogContent>
     </Dialog>

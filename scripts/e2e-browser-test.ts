@@ -907,7 +907,7 @@ async function main() {
     await sectionTabs
       .getByRole("button", { name: "Scroll sections right" })
       .waitFor({ state: "hidden" })
-    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.setViewportSize({ width: 1024, height: 600 })
 
     await page
       .getByRole("button", { name: "Question Paper", exact: true })
@@ -915,6 +915,12 @@ async function main() {
     const paper = page.getByRole("dialog", { name: "Question Paper Preview" })
     const secondQuestion = paper.locator("#cbt-qp-question-1")
     await secondQuestion.locator(".rich-text").first().waitFor()
+    const paperBounds = await paper.boundingBox()
+    assert(
+      paperBounds &&
+        paperBounds.y >= 0 &&
+        paperBounds.y + paperBounds.height <= 600
+    )
     assert.deepEqual(
       await paper
         .locator(".rich-text")
@@ -935,6 +941,7 @@ async function main() {
       .click()
     await paper.waitFor({ state: "hidden" })
     await activeQuestion.waitFor()
+    await page.setViewportSize({ width: 1440, height: 900 })
 
     // Submit Attempt
     console.log("[Step 6] Submitting test attempt...")

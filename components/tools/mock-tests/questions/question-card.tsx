@@ -10,6 +10,7 @@ type Props = {
   question: QuestionContent
   allocation?: QuestionAllocation
   summary?: ReactNode
+  deferSummaryMath?: boolean
   actions?: ReactNode
   footer?: ReactNode
   footerPlacement?: "header" | "bottom"
@@ -56,6 +57,7 @@ export function QuestionCard(props: Props) {
               <QuestionSummary
                 question={props.question}
                 allocation={props.allocation}
+                deferOffscreenMath={props.deferSummaryMath}
               />
             )}
           </div>

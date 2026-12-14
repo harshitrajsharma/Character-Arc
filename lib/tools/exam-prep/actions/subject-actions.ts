@@ -64,7 +64,7 @@ export async function createSubjectAction(
       input: {
         examId: parsed.data.examId,
         title: parsed.data.title,
-        summary: parsed.data.summary,
+        ...(parsed.data.summary ? { summary: parsed.data.summary } : {}),
         weightage: parsed.data.weightage,
       },
     })

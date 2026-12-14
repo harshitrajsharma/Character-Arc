@@ -25,7 +25,7 @@ Sidebar, home, search, settings, question bank and builder are open to evidence-
 - Canvas and content surfaces stay clear for reading. Header and breadcrumb sample the underlying document, with the header adding an independent ambient gradient. Popover and dropdown pseudo-elements supply deep blur and saturation below translucent fills. Modal surfaces and backdrop scrims each keep their own recipe. The `glass-material` and `glass-scrim` classes set a solid readable fallback under system reduced transparency or unavailable backdrop filtering. The dock keeps its existing separate edge and fallback recipe. Leave Base UI portal and positioning boundaries intact.
 - Motion communicates actual state. The breadcrumb preserves common ancestors and reconciles authorized route metadata. Use `MotionConfig` for Motion and preference-gated CSS for transitions. `floating-overlay-motion` removes overlay transitions under reduced motion. Keep transforms, clipping and compositing changes scoped so backdrop and scroll behavior remain valid.
 - The protected breadcrumb controller lives at the authenticated shell lifetime. Registered server metadata is authoritative. Reuse navigation intents for known destinations.
-- At tablet widths (48–64 rem), the sidebar reserves an icon rail. A temporary expansion opens over the page without resizing it or rewriting the desktop cookie. The dock owns narrow viewport navigation. Desktop expansion uses the existing width transition and persists by cookie.
+- At tablet widths (48–64 rem), the sidebar reserves an icon rail. A temporary expansion opens over the page without resizing it or rewriting the desktop cookie. The dock owns narrow viewport navigation. The document reserves dock clearance for focus and scroll targets. Desktop expansion uses the existing width transition and persists by cookie.
 - Exam detail places the header and subject roster in centered 72 rem frames. Recommendations occupy the inset width in normal layout. The resolved and loading tracks use the same CSS gutter calculation for first/last alignment. Keep scrolling local to the track and preserve keyboard endpoints.
 
 ## Product interaction and loading
@@ -34,6 +34,12 @@ Sidebar, home, search, settings, question bank and builder are open to evidence-
 - Stream independent secondary data in its own boundary. On a subject, the verified syllabus and progress render while the Tests panels read assessment links. The Tests retry and confirmed states stay within those panels.
 - Load optional, rich settings only when used. The assessment builder retains draft values in the parent and the optional detail form reads them when opened. Keep question indices and section associations stable across filtering and reordering.
 - Workspace separates resumable attempts, submitted receipts and released results. Display the pinned title and the canonical processing state. Scheduled release and worker failure have distinct messages.
+
+## Responsive overlays
+
+- Use a centered `Dialog` for short tasks and `AlertDialog` for a consequential confirmation. Opt into `presentation="full-screen"` for longer forms and workspace settings when a narrow or short viewport needs the full surface. Keep side and bottom `Sheet` placement for tools whose relationship to the underlying page is meaningful.
+- `OverlayViewport` follows the usable visual viewport and safe-area insets. Base UI owns the portal, focus trap and page scroll lock. Use an in-flow title, `DialogBody` or `SheetBody` for long content, and a wrapping action footer. A compact dialog can scroll as a whole when its contents exceed the panel. Keep meaningful dismiss controls reachable by touch and keyboard.
+- Place nested dialogs inside their parent root. For programmatically opened children, return focus to the actual invoking control. Keep drafts in the form across orientation changes. A soft keyboard can resize or offset the visual viewport. Pinch zoom remains under browser control.
 
 ## Regression checks
 

@@ -17,6 +17,12 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-14 — Responsive overlays and mathematical authoring
+
+- Shared Dialog, AlertDialog, Sheet and Drawer now use a bounded viewport frame. Long forms use internal scrolling and selected workspace dialogs fit the full usable screen on small or short viewports. Search has a touch dismissal control. The nested agent-key dialog returns focus to its trigger.
+- Fixed exam creation with a blank target score and subject creation with a blank summary. Save errors stay visible in the form and the subject draft survives an error. The existing domain action schemas and developer contracts are preserved.
+- Large builder rosters enhance offscreen question formulas as they approach the viewport. The renderer preserves eager math for other surfaces. The isolated interaction profile and overlay matrix are in the [validation record](../engineering/VALIDATION.md#ambient-spatial-ui-phase-ii).
+
 ### 2026-12-13 — Global breadcrumb navigation lifecycle
 
 - Moved breadcrumb presentation into the persistent app shell. Added same-workspace intent, related-route metadata reuse, exact-path reconciliation and neutral states for unresolved or unavailable destinations.

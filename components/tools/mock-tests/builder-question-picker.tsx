@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/input-group"
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetHeader,
   SheetTitle,
@@ -300,12 +301,7 @@ export function BuilderQuestionPicker({
             assessment.
           </SheetDescription>
         </SheetHeader>
-        <div
-          ref={scrollerRef}
-          onScroll={onScroll}
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain"
-          data-picker-scroller
-        >
+        <SheetBody ref={scrollerRef} onScroll={onScroll} data-picker-scroller>
           <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:px-6">
             <Button
               type="button"
@@ -597,8 +593,8 @@ export function BuilderQuestionPicker({
               </nav>
             ) : null}
           </div>
-        </div>
-        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-6">
+        </SheetBody>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-6">
           <p className="text-xs text-muted-foreground">
             {selected.length} selected
           </p>

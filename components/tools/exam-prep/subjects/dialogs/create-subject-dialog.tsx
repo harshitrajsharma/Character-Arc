@@ -52,6 +52,9 @@ export function CreateSubjectDialog({
 }: CreateSubjectDialogProps) {
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<"create" | "attach">("create")
+  const [title, setTitle] = useState("")
+  const [summary, setSummary] = useState("")
+  const [weightage, setWeightage] = useState("")
   const [attachableSubjects, setAttachableSubjects] = useState<
     AttachableSubject[]
   >([])
@@ -120,15 +123,17 @@ export function CreateSubjectDialog({
   }
 
   useEffect(() => {
-    if (createState.status === "error" && createState.message) {
-      toast.error(createState.message)
-    }
     if (createState.status === "success") {
       toast.success("Subject created and added to this exam.")
-      const timer = window.setTimeout(() => setOpen(false), 0)
+      const timer = window.setTimeout(() => {
+        setOpen(false)
+        setTitle("")
+        setSummary("")
+        setWeightage("")
+      }, 0)
       return () => window.clearTimeout(timer)
     }
-  }, [createState.message, createState.status])
+  }, [createState])
 
   useEffect(() => {
     if (attachState.status === "error" && attachState.message) {
@@ -139,10 +144,9 @@ export function CreateSubjectDialog({
       const timer = window.setTimeout(() => setOpen(false), 0)
       return () => window.clearTimeout(timer)
     }
-  }, [attachState.message, attachState.status])
+  }, [attachState])
 
   const isPending = isCreating || isAttaching
-  const activeState = mode === "create" ? createState : attachState
   const createTitleError = createState.fieldErrors?.title?.[0]
   const createSummaryError = createState.fieldErrors?.summary?.[0]
   const createWeightageError = createState.fieldErrors?.weightage?.[0]
@@ -184,6 +188,8 @@ export function CreateSubjectDialog({
                   <Input
                     id="subject-title"
                     name="title"
+                    value={title}
+                    onChange={(event) => setTitle(event.target.value)}
                     placeholder="e.g., Mathematics, Physics, History"
                     required
                     maxLength={120}
@@ -204,6 +210,8 @@ export function CreateSubjectDialog({
                   <Textarea
                     id="subject-summary"
                     name="summary"
+                    value={summary}
+                    onChange={(event) => setSummary(event.target.value)}
                     placeholder="Brief description of the subject"
                     maxLength={4000}
                     className="min-h-25 resize-y"
@@ -222,6 +230,8 @@ export function CreateSubjectDialog({
                   <Input
                     id="create-weightage"
                     name="weightage"
+                    value={weightage}
+                    onChange={(event) => setWeightage(event.target.value)}
                     placeholder="e.g., 10"
                     type="number"
                     min="0"
@@ -243,6 +253,12 @@ export function CreateSubjectDialog({
                   </FieldError>
                 </Field>
               </FieldGroup>
+
+              {createState.status === "error" && createState.message ? (
+                <p className="text-sm text-destructive" role="alert">
+                  {createState.message}
+                </p>
+              ) : null}
 
               <DialogFooter className="pt-2">
                 <Button
@@ -410,9 +426,9 @@ export function CreateSubjectDialog({
           </TabsContent>
         </Tabs>
 
-        {activeState.status === "error" && activeState.message ? (
+        {mode === "attach" && attachState.status === "error" && attachState.message ? (
           <p className="sr-only" role="alert">
-            {activeState.message}
+            {attachState.message}
           </p>
         ) : null}
       </DialogContent>

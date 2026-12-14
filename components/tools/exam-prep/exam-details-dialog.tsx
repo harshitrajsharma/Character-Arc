@@ -17,6 +17,7 @@ import {
 
 import { Button } from "@/components/ui/button"
 import {
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -199,7 +200,7 @@ export function ExamDetailsDialogContent({
   ].filter((detail): detail is NonNullable<typeof detail> => Boolean(detail))
 
   return (
-    <DialogContent className="flex max-h-[min(90dvh,46rem)] w-full max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-4xl bg-popover/60 p-0 ring-1 ring-foreground/5 backdrop-blur-2xl sm:max-w-2xl dark:ring-foreground/10">
+    <DialogContent className="flex w-full max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-4xl bg-popover/60 p-0 ring-1 ring-foreground/5 backdrop-blur-2xl [--overlay-panel-max-height:min(90dvh,46rem)] sm:max-w-2xl dark:ring-foreground/10">
       <DialogHeader className="m-0 shrink-0 border-b border-border px-5 py-4 pr-14 sm:px-6">
         <div className="flex items-center gap-2 text-xs font-medium text-brand-violet-ink">
           <GraduationCapIcon className="size-3.5" aria-hidden="true" />
@@ -213,7 +214,7 @@ export function ExamDetailsDialogContent({
         </DialogDescription>
       </DialogHeader>
 
-      <div className="min-h-0 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
+      <DialogBody className="space-y-6 px-5 py-5 sm:px-6">
         {exam.summary ? (
           <section>
             <h3 className="text-sm font-semibold text-foreground">
@@ -254,7 +255,7 @@ export function ExamDetailsDialogContent({
             </Button>
           </section>
         ) : null}
-      </div>
+      </DialogBody>
 
       <DialogFooter className="m-0 shrink-0 border-t border-border bg-popover/60 px-5 py-3 sm:px-6">
         {onOpenSettings ? (

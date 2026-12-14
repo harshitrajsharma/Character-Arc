@@ -51,3 +51,12 @@
 | Assessment presentation | The heatmap exposes section state, keeps canonical numbering and uses accessible verdict pairs. Workspace shows the canonical submission processing state and keeps released scores distinct. Preserve comprehensive grading and publication coverage. |
 | Product refinement | Continue full learner journeys with real authorized data, including active study plans, Question bank, search, Settings and AI connections. Keep functional shortcomings tied to observed workflows. |
 | Hosted verification | Native TCP from this runtime is refused on Supabase ports 5432 and 6543 even though IPv4 DNS resolves. Verify the same focused read-only browser checks and performance measurements from an authorized host with native access. |
+
+### Phase II continuation
+
+| Area | State and next verification |
+| --- | --- |
+| Bounded overlays | Shared viewport, safe-area gutters, nested focus restoration, and scrolling are in PR #7. Investigate WebKit route fetch errors. Expand physical iOS and Android coverage for soft keyboards, screen readers, zoom and orientation. |
+| Product journeys | Continue with mobile question authoring, dense result analysis, return-to-study evidence and first-time onboarding. Reuse the isolated end-to-end suites and real browser interactions. |
+| Mathematical authoring | Builder defers offscreen formula rendering. Attribute server queries, browser hydration and editor initialization independently in a larger controlled comparison. Retain the interactive measurements in the profile. |
+| Hosted integration | IPv4 DNS resolves. Phase II observed connection refusal on 5432 and a timeout on 6543. Hosted app and browser verification still require a runtime with native database reachability. |

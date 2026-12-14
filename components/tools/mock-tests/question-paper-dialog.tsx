@@ -102,7 +102,7 @@ export function QuestionPaperDialog({
         showCloseButton={false}
         data-cbt-theme="light"
         data-theme="light"
-        className="flex h-[90dvh] max-h-[90dvh] w-[96vw] max-w-[96vw] flex-col gap-0 overflow-hidden rounded-none border border-border bg-popover p-0 font-sans text-foreground shadow-xl ring-0 focus:outline-none sm:max-w-5xl lg:max-w-6xl xl:max-w-7xl"
+        className="flex h-[90dvh] w-[96vw] max-w-[96vw] flex-col gap-0 overflow-hidden rounded-none border border-border bg-popover p-0 font-sans text-foreground shadow-xl ring-0 [--overlay-panel-max-height:90dvh] focus:outline-none sm:max-w-5xl lg:max-w-6xl xl:max-w-7xl"
       >
         {/* Pinned Header */}
         <div className="flex shrink-0 flex-row items-center justify-between gap-4 border-b border-slate-300 bg-[#f1f5f9] px-5 py-3 pr-5">

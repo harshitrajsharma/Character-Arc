@@ -1104,6 +1104,7 @@ export function AssessmentBuilder({
         <QuestionCard
           mode="disclosure"
           question={entry}
+          deferSummaryMath={entries.length >= 20 && entry.position > 3}
           allocation={{
             number: entry.position + 1,
             marks: entry.marks,

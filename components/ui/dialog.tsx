@@ -6,6 +6,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
+import { OverlayBody, OverlayViewport } from "@/components/ui/overlay-viewport"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -43,38 +44,46 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  presentation = "centered",
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  presentation?: "centered" | "full-screen"
 }) {
   return (
     <DialogPortal>
       <DialogOverlay />
-      <DialogPrimitive.Popup
-        data-slot="dialog-content"
-        className={cn(
-          "glass-material floating-overlay-motion fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-6 overflow-hidden rounded-4xl bg-popover/60 p-6 text-sm text-popover-foreground shadow-xl ring-1 ring-foreground/5 backdrop-blur-2xl duration-100 outline-none sm:max-w-md dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
-          className
-        )}
-        {...props}
+      <OverlayViewport
+        className="overlay-center"
+        data-presentation={presentation}
       >
-        {children}
-        {showCloseButton && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            render={
-              <Button
-                variant="ghost"
-                className="absolute top-4 right-4 bg-secondary"
-                size="icon-sm"
-              />
-            }
-          >
-            <XIcon />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
-        )}
-      </DialogPrimitive.Popup>
+        <DialogPrimitive.Popup
+          data-overlay-panel=""
+          data-slot="dialog-content"
+          className={cn(
+            "glass-material floating-overlay-motion relative grid w-full min-w-0 gap-6 overflow-y-auto rounded-4xl bg-popover/60 p-(--dialog-padding) text-sm text-popover-foreground shadow-xl ring-1 ring-foreground/5 backdrop-blur-2xl duration-100 outline-none sm:max-w-md dark:ring-foreground/10 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+            className
+          )}
+          {...props}
+        >
+          {children}
+          {showCloseButton && (
+            <DialogPrimitive.Close
+              data-slot="dialog-close"
+              render={
+                <Button
+                  variant="ghost"
+                  className="absolute top-3 right-3 z-10 size-11 bg-secondary sm:top-4 sm:right-4 sm:size-7"
+                  size="icon-sm"
+                />
+              }
+            >
+              <XIcon />
+              <span className="sr-only">Close</span>
+            </DialogPrimitive.Close>
+          )}
+        </DialogPrimitive.Popup>
+      </OverlayViewport>
     </DialogPortal>
   )
 }
@@ -84,7 +93,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="dialog-header"
       className={cn(
-        "-mx-6 -mt-6 flex flex-col gap-1.5 border-b border-border px-6 py-4 pr-14",
+        "-mx-(--dialog-padding) -mt-(--dialog-padding) flex min-w-0 shrink-0 flex-col gap-1.5 border-b border-border px-(--dialog-padding) py-4 pr-14",
         className
       )}
       {...props}
@@ -104,7 +113,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-6 -mb-6 flex flex-col-reverse gap-2 border-t border-border bg-popover/60 px-6 py-3 sm:flex-row sm:justify-end",
+        "-mx-(--dialog-padding) -mb-(--dialog-padding) flex min-w-0 shrink-0 flex-col-reverse gap-2 border-t border-border bg-popover/60 px-(--dialog-padding) py-3 sm:flex-row sm:flex-wrap sm:justify-end",
         className
       )}
       {...props}
@@ -119,12 +128,14 @@ function DialogFooter({
   )
 }
 
+const DialogBody = OverlayBody
+
 function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "font-heading text-base leading-none font-medium",
+        "font-heading text-base leading-tight font-medium wrap-anywhere",
         className
       )}
       {...props}
@@ -140,7 +151,7 @@ function DialogDescription({
     <DialogPrimitive.Description
       data-slot="dialog-description"
       className={cn(
-        "text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
+        "text-sm wrap-anywhere text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
         className
       )}
       {...props}
@@ -151,6 +162,7 @@ function DialogDescription({
 export {
   Dialog,
   DialogClose,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
