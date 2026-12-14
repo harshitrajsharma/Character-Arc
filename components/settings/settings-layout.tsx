@@ -1,7 +1,7 @@
 "use client"
 
 import type { ComponentProps, ComponentType, ReactNode } from "react"
-import { DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { DialogBody, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 
@@ -11,9 +11,10 @@ export function SettingsDialogContent({
 }: ComponentProps<typeof DialogContent>) {
   return (
     <DialogContent
+      presentation="full-screen"
       {...props}
       className={cn(
-        "flex h-[min(700px,calc(100dvh-2rem))] w-[calc(100vw-1.5rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-4xl bg-popover/60 p-0 shadow-2xl ring-1 ring-foreground/5 backdrop-blur-2xl sm:max-w-4xl dark:ring-foreground/10",
+        "flex h-[min(700px,calc(100dvh-2rem))] w-[calc(100vw-1.5rem)] max-w-4xl flex-col gap-0 rounded-4xl bg-popover/60 p-0 shadow-2xl ring-1 ring-foreground/5 backdrop-blur-2xl sm:max-w-4xl dark:ring-foreground/10",
         className
       )}
     />
@@ -30,7 +31,7 @@ export function SettingsHeader({
   icon: ComponentType<{ className?: string }>
 }) {
   return (
-    <div className="flex h-14 shrink-0 items-center border-b border-border/60 bg-muted/20 px-5 sm:px-6">
+    <div className="flex min-h-14 shrink-0 items-center border-b border-border/60 bg-muted/20 px-5 sm:px-6">
       <div className="flex min-w-0 items-center gap-3 pr-8">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary shadow-xs">
           <Icon className="size-4" />
@@ -131,11 +132,7 @@ export function SettingsBody({ children }: { children: ReactNode }) {
 }
 
 export function SettingsPanel({ children }: { children: ReactNode }) {
-  return (
-    <div className="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 md:p-8">
-      {children}
-    </div>
-  )
+  return <DialogBody className="p-4 sm:p-6 md:p-8">{children}</DialogBody>
 }
 
 export function SettingsFooter({

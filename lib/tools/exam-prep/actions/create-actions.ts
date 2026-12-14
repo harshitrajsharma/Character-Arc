@@ -194,9 +194,6 @@ export async function createExamAction(
     }
   }
 
-  const parsedTargetMarks =
-    parsed.data.targetMarks === "" ? null : Number(parsed.data.targetMarks)
-
   try {
     const context = await getExamPrepActionContext(parsed.data.workspaceSlug)
     const result = await executeToolAction({
@@ -208,7 +205,9 @@ export async function createExamAction(
         title: parsed.data.title,
         summary: parsed.data.summary,
         expectedStartDate: parsed.data.expectedStartDate || null,
-        targetMarks: parsedTargetMarks,
+        ...(parsed.data.targetMarks === ""
+          ? {}
+          : { targetMarks: Number(parsed.data.targetMarks) }),
       },
       idempotencyKey: parsed.data.idempotencyKey,
     })
@@ -530,7 +529,8 @@ export async function updateExamSettingsAction(
         officialUrl: parsed.data.officialUrl || null,
         scoringRules,
         allowAgentAccess: parsed.data.allowAgentAccess,
-        visibility: parsed.data.visibility as "PRIVATE" | "WORKSPACE" | "PUBLIC",
+        visibility: parsed.data.visibility as
+          "PRIVATE" | "WORKSPACE" | "PUBLIC",
       },
       idempotencyKey: parsed.data.idempotencyKey,
     })

@@ -45,7 +45,7 @@ export function CreateExamForm({
       if (mode === "dialog") {
         onCreated?.(state.rootBlockId)
       }
-    } else if (state.status === "error" && state.message) {
+    } else if (mode === "page" && state.status === "error" && state.message) {
       if (state.fieldErrors && Object.keys(state.fieldErrors).length > 0) {
         toast.warning("Incomplete Form", { description: state.message })
       } else {
@@ -163,7 +163,10 @@ export function CreateExamForm({
         </div>
 
         <div className="grid gap-2">
-          <Label htmlFor="summary">Description <span className="text-muted-foreground">(optional)</span></Label>
+          <Label htmlFor="summary">
+            Description{" "}
+            <span className="text-muted-foreground">(optional)</span>
+          </Label>
           <Textarea
             id="summary"
             name="summary"
@@ -190,7 +193,10 @@ export function CreateExamForm({
 
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
           <div className="grid gap-2">
-            <Label htmlFor="expectedStartDate">Expected exam date <span className="text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="expectedStartDate">
+              Expected exam date{" "}
+              <span className="text-muted-foreground">(optional)</span>
+            </Label>
             <ExamDatePicker
               id="expectedStartDate"
               name="expectedStartDate"
@@ -203,14 +209,20 @@ export function CreateExamForm({
               }
             />
             {state.fieldErrors?.expectedStartDate ? (
-              <p id="expectedStartDate-error" className="text-sm text-destructive">
+              <p
+                id="expectedStartDate-error"
+                className="text-sm text-destructive"
+              >
                 {state.fieldErrors.expectedStartDate[0]}
               </p>
             ) : null}
           </div>
 
           <div className="grid gap-2">
-            <Label htmlFor="targetMarks">Target score <span className="text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor="targetMarks">
+              Target score{" "}
+              <span className="text-muted-foreground">(optional)</span>
+            </Label>
             <Input
               id="targetMarks"
               name="targetMarks"
@@ -236,6 +248,12 @@ export function CreateExamForm({
             ) : null}
           </div>
         </div>
+
+        {mode === "dialog" && state.status === "error" ? (
+          <p role="alert" className="text-sm text-destructive">
+            {state.message}
+          </p>
+        ) : null}
 
         {mode === "dialog" ? (
           <DialogFooter className="-mx-6 mt-4 -mb-6 px-6 py-3 sm:-mx-8 sm:-mb-8 sm:px-8">

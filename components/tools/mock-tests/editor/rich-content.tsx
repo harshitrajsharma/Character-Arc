@@ -8,6 +8,36 @@ import {
   renderTex,
 } from "@/components/tools/mock-tests/editor/legacy-math"
 
+const pendingMath = new WeakMap<Element, () => void>()
+let mathObserver: IntersectionObserver | undefined
+
+function observeMath(element: HTMLElement, render: () => void) {
+  if (typeof IntersectionObserver === "undefined") {
+    render()
+    return
+  }
+
+  mathObserver ??= new IntersectionObserver(
+    (entries, observer) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue
+        const renderTarget = pendingMath.get(target)
+        observer.unobserve(target)
+        pendingMath.delete(target)
+        renderTarget?.()
+      }
+    },
+    { rootMargin: "320px 0px" }
+  )
+
+  pendingMath.set(element, render)
+  mathObserver.observe(element)
+  return () => {
+    pendingMath.delete(element)
+    mathObserver?.unobserve(element)
+  }
+}
+
 /**
  * Shared read-only renderer for rich question content (stems, options,
  * explanations) everywhere outside the editor: question bank, assessment
@@ -15,8 +45,8 @@ import {
  *
  * Renders the stored HTML inside `.rich-text` (shared typography with the
  * editor) and enhances math atoms (`[data-math-inline]` / `[data-math-block]`
- * with `data-tex`) with rendered KaTeX before paint. Text written before the
- * rich editor existed (raw `$...$` / `$$...$$`) is also upgraded to KaTeX.
+ * with `data-tex`) with rendered KaTeX. Builder previews may defer math until
+ * they approach the viewport. Legacy `$...$` / `$$...$$` is also upgraded.
  */
 
 /**
@@ -51,7 +81,10 @@ function enhanceLegacyMath(root: HTMLElement) {
   }
 }
 
-function areStylesEqual(a?: React.CSSProperties, b?: React.CSSProperties): boolean {
+function areStylesEqual(
+  a?: React.CSSProperties,
+  b?: React.CSSProperties
+): boolean {
   if (a === b) return true
   if (!a || !b) return false
   const keysA = Object.keys(a) as (keyof React.CSSProperties)[]
@@ -68,25 +101,36 @@ export const RichContent = React.memo(
     html,
     className,
     style,
+    deferOffscreenMath = false,
   }: {
     html: string
     className?: string
     style?: React.CSSProperties
+    deferOffscreenMath?: boolean
   }) {
     const rootRef = useRef<HTMLDivElement | null>(null)
 
     useLayoutEffect(() => {
       const root = rootRef.current
       if (!root) return
-      const mathNodes = root.querySelectorAll<HTMLElement>(
-        "[data-math-inline], [data-math-block]"
-      )
-      for (const element of mathNodes) {
-        const tex = element.getAttribute("data-tex") ?? ""
-        element.innerHTML = renderTex(tex, element.hasAttribute("data-math-block"))
+
+      const renderMath = () => {
+        const mathNodes = root.querySelectorAll<HTMLElement>(
+          "[data-math-inline], [data-math-block]"
+        )
+        for (const element of mathNodes) {
+          const tex = element.getAttribute("data-tex") ?? ""
+          element.innerHTML = renderTex(
+            tex,
+            element.hasAttribute("data-math-block")
+          )
+        }
+        enhanceLegacyMath(root)
       }
-      enhanceLegacyMath(root)
-    }, [html])
+
+      if (deferOffscreenMath) return observeMath(root, renderMath)
+      renderMath()
+    }, [html, deferOffscreenMath])
 
     return (
       <div
@@ -102,5 +146,6 @@ export const RichContent = React.memo(
   (prev, next) =>
     prev.html === next.html &&
     prev.className === next.className &&
+    prev.deferOffscreenMath === next.deferOffscreenMath &&
     areStylesEqual(prev.style, next.style)
 )

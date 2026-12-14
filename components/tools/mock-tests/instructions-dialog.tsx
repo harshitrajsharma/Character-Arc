@@ -42,7 +42,7 @@ export function InstructionsDialog({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="w-[94vw] max-w-[94vw] sm:max-w-3xl lg:max-w-4xl h-[85vh] max-h-[85vh] overflow-hidden flex flex-col rounded-none border border-slate-300 bg-white text-slate-900 p-0 shadow-xl font-sans gap-0 ring-0 focus:outline-none"
+        className="w-[94vw] max-w-[94vw] sm:max-w-3xl lg:max-w-4xl h-[85vh] [--overlay-panel-max-height:85vh] overflow-hidden flex flex-col rounded-none border border-slate-300 bg-white text-slate-900 p-0 shadow-xl font-sans gap-0 ring-0 focus:outline-none"
       >
         {/* Pinned Header (Never shrinks, never overflows) */}
         <div className="border-b border-slate-300 bg-[#f1f5f9] px-5 py-3 pr-5 shrink-0 flex flex-row items-center justify-between gap-4">

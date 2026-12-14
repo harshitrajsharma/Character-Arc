@@ -55,8 +55,8 @@ export function McpSettingsPanel({
   loading: boolean
   unavailable: boolean
   onReload?: () => void
-  onCreate: () => void
-  onRevoke: (token: McpTokenMetadata) => void
+  onCreate: (trigger: HTMLButtonElement) => void
+  onRevoke: (token: McpTokenMetadata, trigger: HTMLButtonElement) => void
   onCopy: (value: string, label: string) => void
   onDismissKey: () => void
 }) {
@@ -198,7 +198,7 @@ export function McpSettingsPanel({
           <Button
             className="min-h-11"
             disabled={!canManageKeys || pending || loading || unavailable}
-            onClick={onCreate}
+            onClick={(event) => onCreate(event.currentTarget)}
           >
             <PlusIcon data-icon="inline-start" />
             Create key
@@ -286,7 +286,7 @@ export function McpSettingsPanel({
                     className="size-11"
                     disabled={!canManageKeys || pending}
                     aria-label={`Revoke ${token.name}`}
-                    onClick={() => onRevoke(token)}
+                    onClick={(event) => onRevoke(token, event.currentTarget)}
                   >
                     <Trash2Icon />
                   </Button>

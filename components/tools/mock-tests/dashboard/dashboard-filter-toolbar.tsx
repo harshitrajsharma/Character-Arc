@@ -238,7 +238,7 @@ export function DashboardFilterToolbar({
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
           side="bottom"
-          className="max-h-[90dvh] overflow-y-auto rounded-t-2xl bg-popover [&_[data-slot=sheet-close]]:size-11"
+          className="overflow-y-auto rounded-t-2xl bg-popover [--overlay-panel-max-height:90dvh] [&_[data-slot=sheet-close]]:size-11"
         >
           <SheetHeader>
             <SheetTitle>Filter papers</SheetTitle>

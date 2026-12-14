@@ -103,7 +103,7 @@ export function QuestionPaperDialog({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="w-[96vw] max-w-[96vw] sm:max-w-5xl lg:max-w-6xl xl:max-w-7xl h-[90vh] max-h-[90vh] overflow-hidden flex flex-col rounded-none border border-slate-300 bg-white text-slate-900 p-0 shadow-xl font-sans gap-0 ring-0 focus:outline-none"
+        className="w-[96vw] max-w-[96vw] sm:max-w-5xl lg:max-w-6xl xl:max-w-7xl h-[90vh] [--overlay-panel-max-height:90vh] overflow-hidden flex flex-col rounded-none border border-slate-300 bg-white text-slate-900 p-0 shadow-xl font-sans gap-0 ring-0 focus:outline-none"
       >
         {/* Pinned Header */}
         <div className="border-b border-slate-300 bg-[#f1f5f9] px-5 py-3 pr-5 shrink-0 flex flex-row items-center justify-between gap-4">

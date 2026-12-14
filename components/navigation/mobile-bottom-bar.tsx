@@ -182,7 +182,7 @@ export function MobileBottomBar({ user, memberships }: MobileBottomBarProps) {
 
         <SheetContent
           side="bottom"
-          className="mobile-nav-glass mx-auto max-h-[min(80dvh,42rem)] max-w-md overflow-y-auto overscroll-contain rounded-3xl p-4 data-[side=bottom]:inset-x-3 data-[side=bottom]:bottom-[calc(0.625rem+env(safe-area-inset-bottom))] motion-safe:data-ending-style:translate-y-2 motion-safe:data-starting-style:translate-y-2 motion-reduce:transition-none [&_[data-slot=sheet-close]]:size-11"
+          className="mobile-nav-glass mx-auto max-w-md overflow-y-auto overscroll-contain rounded-3xl p-4 [--overlay-panel-max-height:min(80dvh,42rem)] [--sheet-bottom-gap:calc(0.625rem+env(safe-area-inset-bottom))] [--sheet-inline-gap:0.75rem] motion-safe:data-ending-style:translate-y-2 motion-safe:data-starting-style:translate-y-2 motion-reduce:transition-none [&_[data-slot=sheet-close]]:size-11"
         >
           <SheetHeader className="p-0 pr-12 pb-4 text-left">
             <div className="flex items-center gap-3">

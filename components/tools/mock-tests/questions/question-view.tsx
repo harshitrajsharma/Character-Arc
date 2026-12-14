@@ -83,14 +83,17 @@ export function QuestionStem({
   stem,
   compact = false,
   className,
+  deferOffscreenMath,
 }: {
   stem: string
   compact?: boolean
   className?: string
+  deferOffscreenMath?: boolean
 }) {
   return hasRichContent(stem) ? (
     <RichContent
       html={compact ? stem.replace(/<\/?a\b[^>]*>/gi, "") : stem}
+      deferOffscreenMath={deferOffscreenMath}
       className={cn(
         contentClass,
         compact && "line-clamp-2 overflow-hidden",
@@ -108,15 +111,21 @@ export function QuestionSummary({
   question,
   allocation,
   children,
+  deferOffscreenMath,
 }: {
   question: QuestionContent
   allocation?: QuestionAllocation
   children?: React.ReactNode
+  deferOffscreenMath?: boolean
 }) {
   return (
     <div className="grid min-w-0 gap-2" data-question-summary="">
       <QuestionMetadata question={question} allocation={allocation} />
-      <QuestionStem stem={question.stem} compact />
+      <QuestionStem
+        stem={question.stem}
+        compact
+        deferOffscreenMath={deferOffscreenMath}
+      />
       {children}
     </div>
   )

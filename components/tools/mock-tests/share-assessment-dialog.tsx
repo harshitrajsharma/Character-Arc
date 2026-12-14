@@ -18,6 +18,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -165,7 +166,7 @@ function SharingForm({
     })
   }
   return (
-    <DialogContent className="flex max-h-[min(42rem,calc(100dvh-2rem))] flex-col gap-0 sm:max-w-xl [&_[data-slot=dialog-close]]:size-11">
+    <DialogContent className="flex flex-col gap-0 [--overlay-panel-max-height:42rem] sm:max-w-xl [&_[data-slot=dialog-close]]:size-11">
       <DialogHeader className="shrink-0">
         <DialogTitle>Share assessment</DialogTitle>
         <DialogDescription className="break-words">
@@ -179,7 +180,7 @@ function SharingForm({
           if (changed && !pending) save()
         }}
       >
-        <div className="min-h-0 overflow-y-auto py-5">
+        <DialogBody className="py-5">
           <FieldGroup>
             <FieldSet disabled={pending}>
               <FieldLegend variant="label">Visibility</FieldLegend>
@@ -269,7 +270,7 @@ function SharingForm({
               </p>
             ) : null}
           </FieldGroup>
-        </div>
+        </DialogBody>
         <DialogFooter className="shrink-0">
           <Button
             type="button"

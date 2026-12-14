@@ -104,7 +104,10 @@ export function MarkdownFieldEditor({
           />
         </DialogTrigger>
 
-        <DialogContent className="h-dvh max-h-dvh w-screen max-w-none min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-none p-0 sm:h-[min(52rem,calc(100dvh-2rem))] sm:max-h-[calc(100dvh-2rem)] sm:w-full sm:max-w-5xl sm:rounded-lg">
+        <DialogContent
+          presentation="full-screen"
+          className="w-full max-w-none min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-none p-0 sm:h-[min(52rem,calc(100dvh-2rem))] sm:w-full sm:max-w-5xl sm:rounded-lg"
+        >
           <DialogHeader className="m-0 min-w-0 border-b border-border px-4 py-3.5 pr-14 sm:px-5">
             <div className="flex items-center gap-3">
               <span

@@ -125,7 +125,7 @@ export function SubjectAssessmentLinkDialog({
     >
       <DialogContent
         initialFocus={titleRef}
-        className="flex max-h-[min(42rem,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl [&_[data-slot=dialog-close]]:size-11"
+        className="flex flex-col gap-0 overflow-hidden p-0 [--overlay-panel-max-height:42rem] sm:max-w-2xl [&_[data-slot=dialog-close]]:size-11"
       >
         <DialogHeader className="m-0 shrink-0 p-5 pr-16">
           <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
