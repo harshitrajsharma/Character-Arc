@@ -863,6 +863,12 @@
   --mobile-nav-clearance: calc(4.5rem + env(safe-area-inset-bottom));
 }
 
+@media (max-width: 47.999rem) {
+  html:has(.mobile-nav-glass) {
+    scroll-padding-block-end: var(--mobile-nav-clearance);
+  }
+}
+
 /* Keep the recommendations and their loading track aligned to the same
    centered 72rem frame while the rail fills the sidebar inset. */
 .exam-recommendations {
