@@ -102,7 +102,7 @@ try {
   await page.goto(base + "/workspace/private")
   assert.match(await page.locator("body").innerText(), /PRIVATE_PWA_PROBE/)
   const keys = (await page.evaluate(`(async () => {
-    const cache = await caches.open('character-arc-public-v2');
+    const cache = await caches.open('character-arc-public-v3');
     return (await cache.keys()).map(request => new URL(request.url).pathname);
   })()`)) as string[]
   assert.ok(
@@ -112,7 +112,7 @@ try {
     "fetch('/_next/static/chunks/probe-hashed.js').then(response => response.text())"
   )
   await page.waitForFunction(
-    `(async () => Boolean(await (await caches.open('character-arc-public-v2')).match('/_next/static/chunks/probe-hashed.js')))()`
+    `(async () => Boolean(await (await caches.open('character-arc-public-v3')).match('/_next/static/chunks/probe-hashed.js')))()`
   )
 
   await context.clearCookies()

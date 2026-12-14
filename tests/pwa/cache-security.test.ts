@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 
 const origin = "https://character-arc.test"
-const currentCache = "character-arc-public-v2"
+const currentCache = "character-arc-public-v3"
 const source = readFileSync(
   new URL("../../public/sw.js", import.meta.url),
   "utf8"
