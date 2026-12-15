@@ -57,6 +57,7 @@ function server(
       manifests.map((manifest, index) => ({
         id: `installation-${index}`,
         toolKey: manifest.tool.key,
+        definitionEnabled: true, status: "ACTIVE", releaseStatus: "PUBLISHED",
         version: manifest.release.version,
         manifest,
         grants: manifest.defaultGrants,
@@ -139,7 +140,7 @@ describe("MCP explicit authentication boundary", () => {
     const headers = { Authorization: `Bearer ${jwt}` }
     expect(await authenticateMcpRequest(request(headers), deps)).toEqual({
       success: true,
-      principal: { userId, workspaceId, role: "EDITOR", credential: { id: "connection-id", source: "oauth" }, oauthCanWrite: false },
+      principal: { userId, workspaceId, role: "EDITOR", credential: { id: "connection-id", source: "oauth" }, oauthCanWrite: false, oauthGrantVersion: "approved-version" },
     })
     expect(await authenticateMcpRequest(request(headers), { ...deps, findConnection: async () => null })).toMatchObject({ success: false, status: 401 })
     expect(await authenticateMcpRequest(request({ ...headers, "x-workspace-id": userId }), deps)).toMatchObject({ success: false, status: 403 })
@@ -283,6 +284,7 @@ describe("MCP protocol and capability boundary", () => {
             {
               id: "i",
               toolKey: "core.mock-tests",
+              definitionEnabled: true, status: "ACTIVE", releaseStatus: "PUBLISHED",
               version: "1.2.0",
               manifest: manifests.find(
                 (item) => item.tool.key === "core.mock-tests"
@@ -330,6 +332,28 @@ describe("MCP protocol and capability boundary", () => {
     expect(writes.some((tool) => tool.name === create.name)).toBe(true)
     expect(writes.some((tool) => tool.name === "core_exam_prep__exam_delete")).toBe(false)
   })
+  test("a bridge lists each tool once and invokes the installed exact release", async () => {
+    const { getTrustedToolRelease } = await import("@/lib/tools/registry")
+    const base = server()
+    const before = await listMcpToolsForWorkspace(principal, base)
+    const upgraded = getTrustedToolRelease("core.mock-tests", "1.4.1")!.manifest
+    const observed: string[] = []
+    const bridge = server({
+      installations: async (workspace, key) => (await base.installations(workspace, key)).map((row) =>
+        row.toolKey === upgraded.tool.key ? { ...row, version: upgraded.release.version, manifest: upgraded } : row
+      ),
+      execute: async (input) => {
+        observed.push(input.expectedManifestVersion!)
+        return { runId: "run", status: "succeeded", createdBlockIds: [], evidenceIds: [] }
+      },
+    })
+    const after = await listMcpToolsForWorkspace(principal, bridge)
+    expect(after).toEqual(before)
+    expect(new Set(after.map((tool) => tool.name)).size).toBe(after.length)
+    const result = await handleMcpToolCall({ name: "core_mock_tests__assessment_list", arguments: {} }, principal, bridge)
+    expect(result.isError).toBe(false)
+    expect(observed).toEqual(["1.4.1"])
+  })
   test("same-version invalid or drifted manifests are never advertised or dispatched", async () => {
     const manifest = manifests.find(
       (item) => item.tool.key === "core.mock-tests"
@@ -345,6 +369,7 @@ describe("MCP protocol and capability boundary", () => {
           {
             id: "installation",
             toolKey: manifest.tool.key,
+            definitionEnabled: true, status: "ACTIVE", releaseStatus: "PUBLISHED",
             version: manifest.release.version,
             manifest: stored,
             grants: manifest.defaultGrants,

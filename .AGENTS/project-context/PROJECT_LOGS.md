@@ -17,6 +17,11 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-15 — Phase 1 shared authorization and release safety
+
+- Bound module-owned capability metadata to reviewed release versions and connected MCP discovery, trusted execution and diagnostics to the same decision. OAuth and developer-key scope remains on the frozen compatibility profile. Installed release, credential status and current membership are rechecked before dispatch.
+- Separated immutable staging from targeted compare-and-set activation. Added serializable rollback receipts, reviewed exact 1.4.0/1.4.1 bridge bindings and CI fingerprint validation. Historical same-version changes in `b328bf8` require a controlled cutover. [Release safety contract](./tool-architecture-rules.md#3-database-publication-and-activation)
+
 ### 2026-12-15 — Phase II capability architecture review
 
 - Refined consent to use stable capability IDs and approved major versions. Compatible tools can ship under an existing grant within the same authority. Added standing private-practice publication, distinct external audience approvals, and scoped developer-key compatibility. [Revised architecture](./human-agent-capability-architecture.md)

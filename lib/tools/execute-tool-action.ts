@@ -5,18 +5,14 @@ import { z } from "zod"
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { withAssessmentAdmission } from "./mock-tests/attempt-admission"
 import { prisma } from "@/lib/prisma"
-import {
-  resolveToolActionStrict,
-  validateActionInput,
-} from "@/lib/tools/action-contract"
+import { validateActionInput } from "@/lib/tools/action-contract"
 import {
   type ToolActionResult,
   type ToolExecutionPrincipal,
 } from "@/lib/tools/contracts"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
-import { evaluateToolPermissions } from "@/lib/tools/permissions"
-import { matchesTrustedManifest } from "@/lib/tools/manifest-identity"
-import { getFirstPartyToolManifest } from "@/lib/tools/registry"
+import { evaluateToolAccess, resolveInstalledRelease, type AccessPrincipal } from "./effective-access"
+import { getFirstPartyToolManifest, getTrustedToolRelease } from "@/lib/tools/registry"
 import { createAgentReadExecutor } from "@/lib/tools/agent-read-handlers"
 import {
   assertAgentActionAccess,
@@ -92,31 +88,13 @@ const executeInputSchema = z.object({
   actionKey: z.string().min(3).max(120),
   idempotencyKey: z.string().min(1).max(128),
   input: z.unknown(),
+  expectedManifestVersion: z.string().optional(),
 })
 
-const installationSchema = z.object({
-  id: z.uuid(),
-  workspace_id: z.uuid(),
-  tool_definition_id: z.uuid(),
-  tool_release_id: z.uuid(),
-  status: z.enum(["active", "disabled", "removed"]),
-})
-
-const definitionSchema = z.object({ id: z.uuid(), key: z.string() })
-const releaseSchema = z.object({
-  id: z.uuid(),
-  version: z.string(),
-  manifest: z.unknown(),
-})
-const grantsSchema = z.array(
-  z.object({
-    permission_key: z.string(),
-    effect: z.enum(["allow", "deny"]),
-    constraints: z.unknown(),
-  })
-)
-
-export type ExecuteToolActionInput = z.input<typeof executeInputSchema>
+export type ExecuteToolActionInput = z.input<typeof executeInputSchema> & {
+  /** Set by the dispatcher after authorization. Never trusted as request input. */
+  authorizedReleaseId?: string
+}
 
 export { ToolActionExecutionError }
 
@@ -554,13 +532,31 @@ for (const actionKey of [
 /** Discovery must never advertise a manifest action without a trusted runtime binding. */
 export function hasTrustedToolActionHandler(
   toolKey: string,
-  actionKey: string
+  actionKey: string,
+  version = getFirstPartyToolManifest(toolKey)?.release.version
 ) {
-  const manifest = getFirstPartyToolManifest(toolKey)
-  return (
-    !!manifest &&
-    handlers.has(`${toolKey}@${manifest.release.version}:${actionKey}`)
-  )
+  const release = version && getTrustedToolRelease(toolKey, version)
+  return !!release && handlers.has(`${toolKey}@${release.handlerVersion}:${actionKey}`)
+}
+
+async function readCredential(principal: ToolExecutionPrincipal): Promise<AccessPrincipal["credential"]> {
+  if (!principal.credential) return "member"
+  if (principal.credential.source === "developer-key") {
+    const token = await prisma.mcpToken.findFirst({
+      where: { id: principal.credential.id, workspaceId: principal.workspaceId, createdById: principal.actorId, revokedAt: null },
+      select: { id: true },
+    })
+    return token ? "developer-key" : "invalid"
+  }
+  if (!principal.oauthGrantVersion) return "invalid"
+  const connection = await prisma.mcpConnection.findFirst({
+    where: {
+      id: principal.credential.id, workspaceId: principal.workspaceId, userId: principal.actorId,
+      grantVersion: principal.oauthGrantVersion, approvedAt: { not: null }, revokedAt: null,
+    },
+    select: { canWrite: true },
+  })
+  return connection ? connection.canWrite ? "oauth-write" : "oauth-read" : "invalid"
 }
 
 export async function executeToolAction(input: ExecuteToolActionInput) {
@@ -640,146 +636,57 @@ async function executeAuthorizedToolAction(
     )
   }
 
-  const localManifest = getFirstPartyToolManifest(input.toolKey)
-  if (!localManifest) {
-    throw new ToolActionExecutionError(
-      "This tool is not available in this application release.",
-      "NOT_AVAILABLE"
-    )
-  }
-
-  const action = resolveToolActionStrict(localManifest, input.actionKey)
-  if (
-    membership.role === "VIEWER" &&
-    action.requiredPermissions.some((permission) =>
-      permission.startsWith("blocks.write")
-    )
-  ) {
-    throw new ToolActionExecutionError(
-      "Workspace write access is required.",
-      "FORBIDDEN"
-    )
-  }
-  const inputValidation = validateActionInput(action, input.input)
-  if (!inputValidation.success) {
-    throw new ToolActionExecutionError(
-      inputValidation.issues[0]?.message ?? "The action input is invalid.",
-      "INVALID_INPUT"
-    )
-  }
-
-  const handlerKey = `${input.toolKey}@${localManifest.release.version}:${input.actionKey}`
-  const handler = handlers.get(handlerKey)
-  if (!handler) {
-    throw new ToolActionExecutionError(
-      "This action has no trusted handler in the current application release.",
-      "HANDLER_MISSING"
-    )
-  }
-
-  const installed = await prisma.toolInstallation
-    .findUnique({
-      where: {
-        id: input.installationId,
-        workspaceId: input.workspaceId,
-      },
+  const [installed, credential] = await Promise.all([
+    prisma.toolInstallation.findUnique({
+      where: { id: input.installationId, workspaceId: input.workspaceId },
       select: {
-        id: true,
-        workspaceId: true,
-        toolDefinitionId: true,
-        toolReleaseId: true,
-        status: true,
-        toolDefinition: { select: { id: true, key: true } },
-        toolRelease: { select: { id: true, version: true, manifest: true } },
+        id: true, toolDefinitionId: true, toolReleaseId: true, status: true,
+        toolDefinition: { select: { key: true, enabled: true } },
+        toolRelease: { select: { toolDefinitionId: true, version: true, status: true, manifest: true } },
         grants: {
           where: { workspaceId: input.workspaceId },
           select: { permissionKey: true, effect: true, constraints: true },
         },
       },
-    })
-    .catch(() => null)
-
-  const installation = installationSchema.safeParse(
-    installed && {
-      id: installed.id,
-      workspace_id: installed.workspaceId,
-      tool_definition_id: installed.toolDefinitionId,
-      tool_release_id: installed.toolReleaseId,
-      status: installed.status.toLowerCase(),
-    }
-  )
-  const grants = grantsSchema.safeParse(
-    installed?.grants.map((grant) => ({
-      permission_key: grant.permissionKey,
-      effect: grant.effect.toLowerCase(),
-      constraints: grant.constraints,
-    }))
-  )
-  if (
-    !installed ||
-    !installation.success ||
-    !grants.success ||
-    installation.data.status !== "active"
-  ) {
-    throw new ToolActionExecutionError(
-      "The active tool installation is unavailable.",
-      "NOT_AVAILABLE"
-    )
+    }),
+    readCredential(principal),
+  ])
+  const resolved = resolveInstalledRelease(input.toolKey, installed ? {
+    id: installed.id, toolKey: installed.toolDefinition.key, status: installed.status,
+    definitionEnabled: installed.toolDefinition.enabled,
+    releaseStatus: installed.toolDefinitionId === installed.toolRelease.toolDefinitionId ? installed.toolRelease.status : "INVALID",
+    version: installed.toolRelease.version, manifest: installed.toolRelease.manifest,
+    grants: installed.grants,
+  } : undefined)
+  const decision = evaluateToolAccess(resolved, input.actionKey, {
+    role: membership.role, surface: principal.invocationSource, credential,
+  }, hasTrustedToolActionHandler)
+  if (resolved.reason === "installed_release_version_mismatch" || resolved.reason === "stored_manifest_mismatch" ||
+      (input.expectedManifestVersion && installed?.toolRelease.version !== input.expectedManifestVersion)) {
+    throw new ToolActionExecutionError("The installed release does not match this action request.", "RELEASE_MISMATCH")
   }
-
-  const definition = definitionSchema.safeParse(installed.toolDefinition)
-  const release = releaseSchema.safeParse(installed.toolRelease)
-  if (
-    !definition.success ||
-    !release.success ||
-    definition.data.key !== input.toolKey ||
-    release.data.version !== localManifest.release.version
-  ) {
-    throw new ToolActionExecutionError(
-      "The installed release does not match this application release.",
-      "RELEASE_MISMATCH"
-    )
+  if (!installed || resolved.reason !== null) {
+    throw new ToolActionExecutionError("The active tool installation is unavailable.", "NOT_AVAILABLE")
   }
+  if (decision.reason === "trusted_handler_missing")
+    throw new ToolActionExecutionError("This action has no trusted handler in the installed release.", "HANDLER_MISSING")
+  if (decision.reason !== null)
+    throw new ToolActionExecutionError(decision.reason === "membership_role_read_only"
+      ? "Workspace write access is required."
+      : "This action is not permitted for the current workspace and credential.", "FORBIDDEN")
+  const inputValidation = validateActionInput(decision.action, input.input)
+  if (!inputValidation.success)
+    throw new ToolActionExecutionError(inputValidation.issues[0]?.message ?? "The action input is invalid.", "INVALID_INPUT")
 
-  if (!matchesTrustedManifest(release.data.manifest, localManifest)) {
-    throw new ToolActionExecutionError(
-      "The installed release manifest has drifted from the trusted handler.",
-      "RELEASE_MISMATCH"
-    )
-  }
-
-  const permissionDecision = evaluateToolPermissions(
-    grants.data.map((grant) => ({
-      permissionKey: grant.permission_key,
-      effect: grant.effect,
-      constraints: grant.constraints,
-    })),
-    action.requiredPermissions,
-    {
-      installationId: input.installationId,
-      originInstallationId: input.installationId,
-      blockTypeKeys: [
-        action.output.rootBlockTypeKey,
-        ...action.output.createsBlockTypeKeys,
-        ...action.output.writesBlockTypeKeys,
-      ],
-    }
-  )
-
-  if (!permissionDecision.allowed) {
-    throw new ToolActionExecutionError(
-      "This installation has not been granted the permissions required by the action.",
-      "FORBIDDEN"
-    )
-  }
-
+  const handler = handlers.get(`${input.toolKey}@${resolved.release.handlerVersion}:${input.actionKey}`)!
+  const authorizedInput = { ...input, authorizedReleaseId: installed.toolReleaseId }
   return executeLegacyAgentWithReplay(
     prisma,
     input,
     principal,
     handler.handlerVersion,
     {
-      releaseId: installation.data.tool_release_id,
+      releaseId: installed.toolReleaseId,
       authorize: () => assertAgentActionAccess(prisma, input, principal),
       authorizeResult: (result) =>
         assertAgentResultBlockAccess(prisma, input, [
@@ -788,7 +695,7 @@ async function executeAuthorizedToolAction(
         ]),
       execute: async () => {
         const result = await handler.execute(
-          input,
+          authorizedInput,
           principal,
           handler.handlerVersion
         )

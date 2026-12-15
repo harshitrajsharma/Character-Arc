@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client"
 import { getFirstPartyToolManifest } from "@/lib/tools/registry"
+import { matchesTrustedManifest } from "@/lib/tools/manifest-identity"
 import { ensureToolDefaultGrants } from "@/lib/tools/installation-grants"
 
 import { nativeLearningModuleKeys } from "@/lib/workspaces/native-modules"
@@ -27,7 +28,7 @@ export async function provisionDefaultCoreTools(
             in: manifests.map((manifest) => manifest.release.version),
           },
         },
-        select: { id: true, version: true },
+        select: { id: true, version: true, manifest: true },
       },
     },
   })
@@ -40,7 +41,7 @@ export async function provisionDefaultCoreTools(
       (candidate) => candidate.version === manifest?.release.version
     )
     // Registry deployment may intentionally omit/disable a tool. Never activate it here.
-    if (!manifest || !release) continue
+    if (!manifest || !release || !matchesTrustedManifest(release.manifest, manifest)) continue
     availableDefinitions++
     const [installation] = await tx.toolInstallation.createManyAndReturn({
       skipDuplicates: true,

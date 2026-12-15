@@ -248,6 +248,11 @@ export function createAgentReadExecutor(
             id: input.installationId,
             workspaceId: input.workspaceId,
             status: "ACTIVE",
+            toolDefinition: { enabled: true },
+            toolRelease: { status: "PUBLISHED" },
+            ...(input.authorizedReleaseId
+              ? { toolReleaseId: input.authorizedReleaseId }
+              : {}),
           },
           select: {
             toolReleaseId: true,

@@ -112,6 +112,8 @@ Registry synchronization, publishing or repointing releases, repairing/enabling 
 
 ## Read-only diagnostic
 
+The Phase 1 diagnostic replays the canonical runtime evaluator for each role and legacy credential profile. It reports exact supported releases, capability and role blocks, surface restrictions and safe grant reasons. A synthetic source fixture or database-backed snapshot is distinct from an authenticated protocol response. The compatible-release fixture switches to the exact Mock Tests 1.4.1 artifact without changing the legacy tool list.
+
 ```sh
 npm run mcp:audit -- --target source
 npm run mcp:audit -- --target fixture --scenario stale-release

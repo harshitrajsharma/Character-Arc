@@ -36,7 +36,7 @@ We rely on **Application-Level Security**.
 Tools are not hardcoded in SQL. They are defined in code and synchronized to the DB.
 1. **Definitions:** Each tool defines its blocks, relations, and actions in a static TypeScript file (`lib/tools/definitions/[tool-name]/manifest.ts`).
 2. **Registry:** Tools are registered in `lib/tools/registry.ts`.
-3. **Synchronization:** Run `bun run db:sync-registry` or `npx prisma db seed` explicitly to synchronize definitions to the database idempotently.
+3. **Release operations:** Stage exact immutable releases separately from installation activation. Use the [release safety contract](.AGENTS/project-context/tool-architecture-rules.md#3-database-publication-and-activation) for reviewed targets and rollback.
 
 ---
 

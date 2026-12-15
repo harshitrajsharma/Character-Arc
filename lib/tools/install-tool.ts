@@ -4,7 +4,8 @@ import { z } from "zod"
 
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { prisma } from "@/lib/prisma"
-import { getFirstPartyToolManifest } from "@/lib/tools/registry"
+import { getFirstPartyToolManifest, getTrustedToolRelease } from "@/lib/tools/registry"
+import { matchesTrustedManifest } from "./manifest-identity"
 import { ensureToolDefaultGrants } from "./installation-grants"
 
 const installToolInputSchema = z.object({
@@ -86,19 +87,17 @@ export async function installTool(input: InstallToolInput) {
         )
       }
 
-      const release = await tx.toolRelease.findFirst({
-        where: {
-          toolDefinitionId: definition.id,
-          version: manifest.release.version,
-          status: "PUBLISHED",
-        },
+      const previous = await tx.toolInstallation.findUnique({
+        where: { workspaceId_toolDefinitionId: { workspaceId: parsed.data.workspaceId, toolDefinitionId: definition.id } },
+        include: { toolRelease: true },
       })
-
-      if (!release) {
-        throw new ToolInstallationError(
-          "The requested tool or published release is unavailable.",
-          "NOT_AVAILABLE"
-        )
+      const release = previous?.toolRelease ?? await tx.toolRelease.findFirst({
+        where: { toolDefinitionId: definition.id, version: manifest.release.version, status: "PUBLISHED" },
+      })
+      const trusted = release && getTrustedToolRelease(definition.key, release.version)
+      if (!release || release.toolDefinitionId !== definition.id || release.status !== "PUBLISHED" ||
+          !trusted || !matchesTrustedManifest(release.manifest, trusted.manifest)) {
+        throw new ToolInstallationError("The requested installation needs a verified compatible release.", "NOT_AVAILABLE")
       }
 
       // 3. Create or update tool_installations row
@@ -118,7 +117,6 @@ export async function installTool(input: InstallToolInput) {
         },
         update: {
           installedById: claims.sub,
-          toolReleaseId: release.id,
           status: "ACTIVE",
           disabledAt: null,
         },
@@ -129,7 +127,7 @@ export async function installTool(input: InstallToolInput) {
         tx,
         parsed.data.workspaceId,
         installation.id,
-        manifest.defaultGrants
+        trusted.manifest.defaultGrants
       )
 
       return installation

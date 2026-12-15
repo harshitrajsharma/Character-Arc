@@ -67,6 +67,7 @@ async function readSnapshot(
         const definitions = await tx.toolDefinition.findMany({
           where: { key: { in: manifests.map(({ tool }) => tool.key) } },
           select: {
+            id: true,
             key: true,
             enabled: true,
             releases: {
@@ -83,7 +84,12 @@ async function readSnapshot(
                 id: true,
                 status: true,
                 toolRelease: {
-                  select: { version: true, status: true, manifest: true },
+                  select: {
+                    toolDefinitionId: true,
+                    version: true,
+                    status: true,
+                    manifest: true,
+                  },
                 },
                 grants: {
                   select: {
@@ -137,7 +143,14 @@ async function readSnapshot(
         }
         const snapshot: RegistrySnapshot = {
           archived: !!workspace.archivedAt,
-          definitions,
+          definitions: definitions.map((definition) => ({
+            ...definition,
+            installations: definition.installations.map((installation) => ({
+              ...installation,
+              releaseBelongsToDefinition:
+                installation.toolRelease.toolDefinitionId === definition.id,
+            })),
+          })),
         }
         return { snapshot, selectedConnection }
       },

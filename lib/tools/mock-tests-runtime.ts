@@ -93,6 +93,9 @@ async function requireRuntimeAuthorization(
   const installation = await tx.toolInstallation.findFirst({
     where: {
       id: input.installationId,
+      ...(input.authorizedReleaseId
+        ? { toolReleaseId: input.authorizedReleaseId }
+        : {}),
       workspaceId: input.workspaceId,
       status: "ACTIVE",
       toolDefinition: { key: "core.mock-tests", enabled: true },

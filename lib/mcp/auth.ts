@@ -14,6 +14,7 @@ export type AuthenticatedMcpPrincipal = {
   role: "OWNER" | "EDITOR" | "VIEWER"
   credential?: { id: string; source: "oauth" | "developer-key" }
   oauthCanWrite?: boolean
+  oauthGrantVersion?: string
 }
 
 export type McpAuthResult =
@@ -192,6 +193,7 @@ export async function authenticateMcpRequest(
           userId: verified.userId,
           credential: { id: connection.id, source: "oauth" },
           oauthCanWrite: connection.canWrite,
+          oauthGrantVersion: verified.grantVersion,
         },
       }
     }

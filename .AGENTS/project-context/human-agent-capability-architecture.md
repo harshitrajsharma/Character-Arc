@@ -2,6 +2,16 @@
 
 **Status: provisionally accepted direction. Revised design for final review.** The [product and architecture standards](./product-and-architecture.md) are normative. This design proposes how to implement them. The [discovery audit](./mcp-capability-audit.md) and the current portion of the [action matrix](./mcp-capability-matrix.md) describe existing behavior. Independent production investigation and release operations are outside this proposal.
 
+## Phase 1 implementation status
+
+The shared effective evaluator, exact bridge artifacts and staged release operations are implemented for review. The frozen compatibility profile preserves the approved legacy scope. New consent, private publication grants and expanded authoring remain later phases. The Mock Tests bridge accepts an exact compatible 1.4.0/1.4.1 pair. It cannot activate from 1.2.0, 1.3.0 or a pre-change 1.4.0 artifact. The controlled cutover and historical drift recovery are separate reviewed operations. [Release safety contract](./tool-architecture-rules.md#3-database-publication-and-activation)
+
+### Phase 1 enforcement changes for separate review
+
+The frozen scope keeps the existing 12 eligible OAuth reads, eight writer exceptions, 63 developer-key actions and installed grants. No new capability grants are issued. Invocation independently reloads workspace membership and OAuth epoch/mode or developer-key revocation, including when a request could replay a receipt. A revoked, downgraded or disconnected credential cannot dispatch using an old catalog. The legacy recommendations action retains its previous read wire behavior and stays outside OAuth.
+
+Phase 1 deliberately rejects several states that were handled differently across entry points. The trusted dispatcher now rejects disabled modules and non-published installed releases consistently with discovery. Exact JSON comparison rejects unknown stored manifest fields that the old parser could discard. Workspace owner restore and first-time provisioning require a matching published artifact. Restore preserves the existing pointer. Review those fail-closed corrections separately from semantic consent expansion. No schema change or token migration is required. Existing participant, grading, publication and result-release domain services remain authoritative.
+
 ## 1. Current architecture and limitations
 
 The web UI and MCP use the same TypeScript/Prisma domain and the same Exam Prep, question, assessment, attempt, and result records. Some web routes call repositories and Server Actions directly. The [dispatcher](../../lib/tools/execute-tool-action.ts) verifies action contracts, tool bindings, installation grants and relevant agent resource access before calling trusted handlers. Multiple actions have reusable domain helpers, including creating and attaching a question in one transaction, validating study context, freezing a submission, and publishing an immutable assessment version. Several older handlers own their transactions. Shared transaction-aware domain functions will let them participate in bounded authoring commands.
