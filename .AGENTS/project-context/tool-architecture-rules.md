@@ -1,8 +1,8 @@
 # Tool Architecture & Data Layer Rules
 
-This document outlines the strict architecture for creating, registering, and syncing Tools within the Character Arc application.
+This document defines the implementation rules for creating, registering, and syncing tools. Product scope and cross-interface domain rules are defined in the [product and architecture standards](./product-and-architecture.md#architectural-principles).
 
-**CRITICAL RULE: The Next.js application (Prisma + TypeScript) is the absolute single source of truth. Do NOT write custom PostgreSQL triggers, RPCs, or manually edit SQL migrations.**
+PostgreSQL is the persistent source of truth for domain records. Version-controlled TypeScript manifests define the tool registry. Keep business logic in shared server-side TypeScript services that use Prisma. Do not write custom PostgreSQL triggers or RPCs for business logic or manually edit SQL migrations.
 
 ## 1. Tool Manifests (The Source of Truth)
 Every tool must define its entire configuration (metadata, block types, relation types, and actions) in a static TypeScript manifest file. 
@@ -22,9 +22,7 @@ We do NOT use a traditional `seed.ts` file filled with dummy data or hardcoded i
 - **Execution:** `prisma.config.ts` maps `migrations.seed` to `bun run db:sync-registry` for Prisma 7. Run it explicitly using `npx prisma db seed` or the direct package command. Prisma 7 no longer automatically seeds during migrate dev/reset; never reset a user's database to synchronize the registry. Repeated `--tool=core.exam-prep --tool=core.mock-tests` arguments support a scoped release sync and validate unknown keys before writes. Importing the module does not execute its CLI. The default unfiltered seed still synchronizes all registered definitions, without creating demo user data.
 
 ## 4. Backend Execution Logic
-Tool actions (e.g., creating an Arc, submitting an Exam) must be written as Prisma Transactions inside Next.js Server Actions or API routes.
-- **Location:** e.g., `lib/tools/goals-paths-handlers.ts`
-- **Rule:** Never use `supabase.rpc(...)`. Build the logic natively in TypeScript using `prisma.$transaction`. Handle authorization natively in the application layer by verifying ownership via `prisma.workspaceMember` lookups (e.g., using `requireVerifiedClaims`).
+Keep tool actions in server-side domain services called by web entry points, MCP, and authorized workers. Use Prisma transactions for related mutations and enforce applicable workspace membership, role, resource and action permissions in the application layer. Web entry points establish identity through verified claims. MCP checks its verified principal, trusted installation, grants, and resource-level agent access. Do not use `supabase.rpc(...)` for domain execution.
 
 ## 5. User Provisioning
 User setup is handled lazily in the application layer, avoiding fragile SQL database triggers.

@@ -6,14 +6,14 @@ import {
 } from "@/lib/tools/execute-tool-action"
 import { listFirstPartyToolManifests } from "@/lib/tools/registry"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
-import {
-  evaluateToolPermissions,
-  type ToolGrantLike,
-} from "@/lib/tools/permissions"
 import type { ToolManifest } from "@/lib/tools/contracts"
-import { isOAuthActionAllowed } from "./oauth/scopes"
 import { matchesTrustedManifest } from "@/lib/tools/manifest-identity"
 import type { AuthenticatedMcpPrincipal } from "./auth"
+import {
+  evaluateMcpActionAccess,
+  isMcpReadOnly,
+  type McpDiscoveryInstallation,
+} from "./discovery-access"
 import type { McpJsonRpcResponse, McpToolCallResult } from "./contracts"
 import {
   MCP_ERROR_CODES,
@@ -24,12 +24,9 @@ import {
 } from "./contracts"
 import { manifestToMcpTools } from "./schema-adapter"
 
-type Installation = {
-  id: string
-  toolKey: string
+type Installation = McpDiscoveryInstallation & {
   version: string
   manifest: unknown
-  grants: ToolGrantLike[]
 }
 export type McpServerDependencies = {
   installations: (
@@ -70,11 +67,6 @@ const dependencies: McpServerDependencies = {
 
 function isRecord(input: unknown): input is Record<string, unknown> {
   return !!input && typeof input === "object" && !Array.isArray(input)
-}
-function isReadOnly(action: ToolManifest["actions"][number]) {
-  return action.requiredPermissions.every((permission) =>
-    permission.startsWith("blocks.read")
-  )
 }
 const catalog = listFirstPartyToolManifests().map((manifest) => {
   const actions = manifestToMcpTools(manifest).map((tool, index) => ({
@@ -117,22 +109,11 @@ function actionAllowed(
   action: ToolManifest["actions"][number],
   principal: AuthenticatedMcpPrincipal
 ) {
-  if (principal.role === "VIEWER" && !isReadOnly(action)) return false
-  if (principal.credential?.source === "oauth" && !isOAuthActionAllowed(installation.toolKey, action, Boolean(principal.oauthCanWrite))) return false
-  return evaluateToolPermissions(
-    installation.grants,
-    action.requiredPermissions,
-    {
-      installationId: installation.id,
-      originInstallationId: installation.id,
-      blockTypeKeys: [
-        ...new Set([
-          action.output.rootBlockTypeKey,
-          ...action.output.createsBlockTypeKeys,
-          ...action.output.writesBlockTypeKeys,
-        ]),
-      ],
-    }
+  return evaluateMcpActionAccess(
+    installation,
+    installation.toolKey,
+    action,
+    principal
   ).allowed
 }
 export async function listMcpToolsForWorkspace(
@@ -148,8 +129,7 @@ export async function listMcpToolsForWorkspace(
       return release.actions
         .filter(
           ({ action, trustedHandler }) =>
-            trustedHandler &&
-            actionAllowed(installation, action, principal)
+            trustedHandler && actionAllowed(installation, action, principal)
         )
         .map(({ tool }) => tool)
     })
@@ -199,7 +179,7 @@ export async function handleMcpToolCall(
   const operationKey = args[MCP_IDEMPOTENCY_FIELD]
   delete args[MCP_IDEMPOTENCY_FIELD]
   if (
-    !isReadOnly(target.action) &&
+    !isMcpReadOnly(target.action) &&
     (typeof operationKey !== "string" ||
       operationKey.length < 8 ||
       operationKey.length > 128 ||
@@ -210,7 +190,7 @@ export async function handleMcpToolCall(
       "Provide _idempotencyKey (8–128 visible ASCII characters) for this change. Reuse the same key and arguments when retrying it."
     )
   }
-  const idempotencyKey = isReadOnly(target.action)
+  const idempotencyKey = isMcpReadOnly(target.action)
     ? `mcp-read-${randomUUID()}`
     : `mcp-${createHash("sha256")
         .update(

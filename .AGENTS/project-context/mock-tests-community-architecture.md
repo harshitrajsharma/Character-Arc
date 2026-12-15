@@ -1,6 +1,6 @@
 # Mock Tests & Community Hub Architecture
 
-This document describes the design, data contracts, security boundaries, and UI/UX conventions of the **Mock Tests (`core.mock-tests@1.2.0`)** tool and its **Community Hub** platform.
+This document describes the implementation contracts, security boundaries, and UI conventions of the **Mock Tests (`core.mock-tests`)** tool and its **Community Hub**. The [canonical assessment lifecycle](./product-and-architecture.md#canonical-assessment-lifecycle) governs all interaction surfaces. Version and rollout notes below describe specific releases.
 
 The November 2026 release connects this canonical assessment model to Exam Prep
 subject/chapter Tests using the existing typed `Assessment.examBlockId` context.

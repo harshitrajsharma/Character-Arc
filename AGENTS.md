@@ -8,9 +8,9 @@
 
 ## 🎯 Project Vision: Character Arc
 
-**One-Line Pitch:** Install the tools you need, use them yourself or through any AI agent, and see your plans, practice, decisions, skills, and progress in one trustworthy place.
+Character Arc is a human-first, agent-native learning and assessment platform. People can complete core workflows in the native web app without an AI connection. Authorized agents collaborate on the same resources through MCP.
 
-Character Arc is **not** just a chatbot. It is the "structured memory and outcome layer" between humans and AI assistants. It provides a platform of strict, installable tools (e.g., Exam Prep, Goals & Paths). Users can bring their own AI (ChatGPT, Claude, local agents), and those agents will interact with Character Arc's strict tools to turn messy conversations into durable, measurable outcomes.
+Read the [product and architecture standards](.AGENTS/project-context/product-and-architecture.md) before proposing or changing product scope, a domain model, an assessment workflow, interface capabilities, or authorization. These standards govern both human and agent engineering work. Use the [project context index](.AGENTS/project-context/README.md) for implementation contracts, verification, capability gaps, and historical proposals.
 
 ---
 
@@ -19,26 +19,24 @@ Character Arc is **not** just a chatbot. It is the "structured memory and outcom
 - **Frontend & Backend Framework:** Next.js (App Router)
 - **Language:** TypeScript
 - **Database ORM:** Prisma
-- **Database Hosting & Auth:** Supabase (PostgreSQL)
+- **Database Hosting, Auth & Private File Storage:** Supabase (PostgreSQL, Auth, Storage)
 - **Styling:** Tailwind CSS, shadcn/ui
 
 ### 🏗️ The "Prisma-First" Database Rule
-**Supabase is treated purely as a dumb PostgreSQL database and Auth provider.**
 - **NO SQL RPCs:** We do not write business logic in custom PostgreSQL functions or triggers.
 - **NO Edge Functions:** We do not use Deno-based Supabase Edge Functions for database access.
-- **Server Actions:** ALL backend service logic, data fetching, and mutations live entirely inside Next.js Server Actions using TypeScript and `prisma.$transaction`.
+- Keep application database access in server-side TypeScript through Prisma. Share domain services across Server Actions, Route Handlers, and workers. Use `prisma.$transaction` for changes that must commit together.
 
 ### 🔒 Security & RLS Strategy
 We rely on **Application-Level Security**.
-- Every Server Action must explicitly verify the user's workspace membership and claims before interacting with Prisma (e.g., via `requireVerifiedClaims`).
-- **RLS is Globally Enabled but Empty:** To protect the database from malicious public REST API attacks via the Supabase Anon Key, Row Level Security (RLS) is enabled on all tables with **zero policies** (which defaults to "Deny All").
-- Prisma connects using a highly privileged connection string (`DATABASE_URL` / `DIRECT_URL`), safely bypassing RLS entirely. **Do not write custom SQL RLS policies.**
+- Before reading or changing protected data, verify the caller and enforce applicable workspace membership, role, resource and action permissions. Browser sessions use verified claims, MCP uses its own verified principal, and workers use authorized job state.
+- Keep deny-by-default RLS with zero policies on public application tables. Keep Prisma connection strings (`DATABASE_URL` / `DIRECT_URL`) server-side. Application authorization is required on the privileged Prisma path. Do not add custom SQL RLS policies for application tables.
 
 ### 🛠️ The Tool Registry
 Tools are not hardcoded in SQL. They are defined in code and synchronized to the DB.
 1. **Definitions:** Each tool defines its blocks, relations, and actions in a static TypeScript file (`lib/tools/definitions/[tool-name]/manifest.ts`).
 2. **Registry:** Tools are registered in `lib/tools/registry.ts`.
-3. **Synchronization:** The database is populated automatically using `bun run db:sync-registry` (which runs idempotently during the Prisma seed process).
+3. **Synchronization:** Run `bun run db:sync-registry` or `npx prisma db seed` explicitly to synchronize definitions to the database idempotently.
 
 ---
 
@@ -61,6 +59,9 @@ Before building or modifying Tools, Block Types, or database synchronizations, r
 
 ## Mock Tests & Community Hub Architecture
 Before working on or extending the Mock Tests tool, question types, community distribution, or CBT exam player, read [`mock-tests-community-architecture.md`](.AGENTS/project-context/mock-tests-community-architecture.md).
+
+## MCP capabilities and permissions
+Before adding or restricting an agent capability, read the [human and agent capability model](.AGENTS/project-context/product-and-architecture.md#human-and-agent-capability-model), the [MCP capability philosophy](.AGENTS/project-context/product-and-architecture.md#mcp-capability-philosophy), and [MCP readiness](.AGENTS/project-context/mcp-production-readiness.md) for current scope and verification.
 
 ## 🧪 E2E Headless Browser Testing
 Before concluding major full-stack, UI/UX, or routing updates, run the automated Playwright browser test suite to verify everything in a real browser environment. Read [`e2e-testing-guide.md`](.AGENTS/project-context/e2e-testing-guide.md) and execute:

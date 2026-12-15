@@ -1,8 +1,11 @@
 # Character Arc
 
-An Exam Prep and Assessment workspace that people can use directly or through
-authorized AI agents. Built with Next.js App Router, TypeScript, Prisma,
-Supabase Auth/PostgreSQL, Tailwind and shadcn/ui.
+A human-first, agent-native learning and assessment workspace. People can use
+Exam Prep and Assessments directly without an AI connection. Authorized agents
+can work on the same resources through MCP. Built with Next.js App Router,
+TypeScript, Prisma, Supabase, Tailwind and shadcn/ui.
+
+Product and engineering decisions follow the [product and architecture standards](.AGENTS/project-context/product-and-architecture.md).
 
 ## Local setup
 
@@ -18,7 +21,8 @@ npm run dev
 ```
 
 Existing databases must match `prisma/schema.prisma`. Database access stays in
-the authenticated Next.js/Prisma layer. Supabase provides PostgreSQL and Auth.
+the authenticated Next.js/Prisma layer. Supabase provides PostgreSQL, Auth, and
+private storage for question images.
 RLS must be enabled with **zero policies** on every public application table.
 Do not add Supabase RPCs, business-logic triggers or public REST policies.
 
@@ -105,7 +109,7 @@ its default dry run. Tokens are never recovered into application UI.
 
 ## AI agent connection
 
-Create a workspace agent key from **Settings → AI & Agents** as a workspace
+Create a workspace agent key from **Settings → Developer** as a workspace
 owner. Copy the secret once and configure a compatible client with:
 
 ```text
@@ -116,10 +120,11 @@ Authorization: Bearer <your-agent-key>
 MCP uses stateless Streamable HTTP and the same authorized tool pipeline as the
 web app. Mutations require a stable `_idempotencyKey`; retry with the same key
 and arguments. Current membership, active installations, grants and block
-agent-access flags constrain access. OAuth-only clients and legacy SSE are not
-supported; clients need custom authorization headers. See
-[MCP readiness](.AGENTS/project-context/mcp-production-readiness.md) for the tool
-inventory, transport limits and known interoperability scope.
+agent-access flags constrain access. Developer keys require a client that
+supports custom authorization headers. On configured deployments, use
+**Settings → AI Connections** for scoped OAuth. See [MCP readiness](.AGENTS/project-context/mcp-production-readiness.md)
+for current capability coverage and [OAuth deployment](.AGENTS/project-context/mcp-oauth-deployment.md)
+for prerequisites and verification status.
 
 `npx tsx scripts/verify-mcp-endpoint.ts` checks unauthenticated boundaries.
 An explicitly supplied `MCP_API_KEY` additionally enables read-only protocol and

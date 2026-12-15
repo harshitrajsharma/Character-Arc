@@ -28,9 +28,8 @@ const ISSUER = `${AUTH_ORIGIN}/auth/v1`
 
 const userId = randomUUID()
 const workspaceId = randomUUID()
-const examManifest = listFirstPartyToolManifests().find(
-  (m) => m.tool.key === "core.exam-prep"
-)!
+const nativeManifests = listFirstPartyToolManifests()
+let mockTestsVersionOverride: string | undefined
 
 type ConnectionRow = {
   id: string
@@ -235,28 +234,16 @@ const prismaModels = {
     update: async () => undefined,
   },
   toolInstallation: {
-    findMany: async () => [
-      {
+    findMany: async ({ where }: { where: { toolDefinition: { key?: string } } }) =>
+      nativeManifests.filter((manifest) => !where.toolDefinition.key || where.toolDefinition.key === manifest.tool.key).map((manifest) => ({
         id: randomUUID(),
-        toolDefinition: { key: examManifest.tool.key },
+        toolDefinition: { key: manifest.tool.key },
         toolRelease: {
-          version: examManifest.release.version,
-          manifest: examManifest,
+          version: (manifest.tool.key === "core.mock-tests" && mockTestsVersionOverride) || manifest.release.version,
+          manifest,
         },
-        grants: [
-          {
-            permissionKey: "blocks.read.owned",
-            effect: "ALLOW",
-            constraints: {},
-          },
-          {
-            permissionKey: "blocks.write.owned",
-            effect: "ALLOW",
-            constraints: {},
-          },
-        ],
-      },
-    ],
+        grants: manifest.defaultGrants,
+      })),
   },
 }
 
@@ -322,8 +309,7 @@ mock.module("@/lib/supabase/server", () => ({
 }))
 mock.module("@/lib/tools/execute-tool-action", () => ({
   hasTrustedToolActionHandler: (toolKey: string, actionKey: string) =>
-    toolKey === "core.exam-prep" &&
-    (actionKey === "exam.list" || actionKey === "exam.create"),
+    nativeManifests.some((manifest) => manifest.tool.key === toolKey && manifest.actions.some((action) => action.key === actionKey)),
   executeToolActionForPrincipal: async (
     request: {
       toolKey: string
@@ -637,6 +623,30 @@ async function mcpRpc(
   )
 }
 
+async function listEveryTool(token: string) {
+  const names = new Set<string>()
+  const sizes: number[] = []
+  let cursor: string | undefined
+  do {
+    expect(sizes.length).toBeLessThan(5)
+    const response = await mcpRpc(token, {
+      jsonrpc: "2.0", id: `list-${sizes.length}`, method: "tools/list",
+      params: cursor ? { cursor } : {},
+    })
+    expect(response.status).toBe(200)
+    const { result } = await response.json() as {
+      result: { tools: Array<{ name: string }>; nextCursor?: string }
+    }
+    sizes.push(result.tools.length)
+    for (const tool of result.tools) {
+      expect(names.has(tool.name)).toBe(false)
+      names.add(tool.name)
+    }
+    cursor = result.nextCursor
+  } while (cursor)
+  return { names: [...names], sizes }
+}
+
 describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
   test("exercises DCR, opaque authorization_id, auth continuity, consent read/write/deny, ES256 hook, MCP tools, refresh, revocation, and developer key compatibility", async () => {
     const overrides = {
@@ -832,18 +842,11 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
         })).status
       ).toBe(202)
 
-      const listReadResp = await mcpRpc(readTokens.access_token, {
-        jsonrpc: "2.0",
-        id: "list-1",
-        method: "tools/list",
-        params: {},
-      })
-      const listReadJson = (await listReadResp.json()) as {
-        result: { tools: Array<{ name: string }> }
-      }
-      const readToolNames = listReadJson.result.tools.map((t) => t.name)
+      const { names: readToolNames, sizes: readPages } = await listEveryTool(readTokens.access_token)
+      expect(readPages).toEqual([12])
       expect(readToolNames).toContain("core_exam_prep__exam_list")
       expect(readToolNames).not.toContain("core_exam_prep__exam_create")
+      expect(readToolNames).toContain("core_mock_tests__assessment_list")
 
       const execReadResp = await mcpRpc(readTokens.access_token, {
         jsonrpc: "2.0",
@@ -919,18 +922,19 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
         redirect_uri: "http://127.0.0.1:4000/callback",
       })
 
-      const writeListResp = await mcpRpc(writeTokens.access_token, {
-        jsonrpc: "2.0",
-        id: "list-write",
-        method: "tools/list",
-        params: {},
-      })
-      const writeListJson = (await writeListResp.json()) as {
-        result: { tools: Array<{ name: string }> }
+      const writeList = await listEveryTool(writeTokens.access_token)
+      expect(writeList.sizes).toEqual([20])
+      expect(writeList.names).toContain("core_exam_prep__exam_create")
+      expect(writeList.names).toContain("core_mock_tests__assessment_create")
+      expect(writeList.names).not.toContain("core_mock_tests__question_create")
+      try {
+        mockTestsVersionOverride = "1.3.0"
+        const stale = await listEveryTool(writeTokens.access_token)
+        expect(stale.sizes).toEqual([9])
+        expect(stale.names).toEqual(writeList.names.filter((name) => name.startsWith("core_exam_prep__")))
+      } finally {
+        mockTestsVersionOverride = undefined
       }
-      expect(writeListJson.result.tools.map((t) => t.name)).toContain(
-        "core_exam_prep__exam_create"
-      )
 
       const writeCallResp = await mcpRpc(writeTokens.access_token, {
         jsonrpc: "2.0",
@@ -983,6 +987,9 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
       )
 
       // 7. Existing developer API key continues working independently of OAuth.
+      const developerTools = await listEveryTool(apiKeyRaw)
+      expect(developerTools.sizes).toEqual([40, 23])
+      expect(developerTools.names).toContain("core_mock_tests__question_create")
       const devKeyResp = await mcpRpc(apiKeyRaw, {
         jsonrpc: "2.0",
         id: "dev-key-call",
