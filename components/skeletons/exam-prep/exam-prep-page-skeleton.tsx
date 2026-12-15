@@ -4,15 +4,25 @@ const EXAM_ROW_SKELETONS = 3
 
 function ExamRowSkeleton() {
   return (
-    <div className="grid min-h-24 grid-cols-[3rem_minmax(0,1fr)_1.5rem] items-center gap-3 border-b px-3 py-3 last:border-b-0 sm:min-h-20 sm:grid-cols-[3rem_minmax(0,1fr)_9.5rem_8rem_1.5rem] sm:px-4">
-      <Skeleton className="size-12 rounded-md" />
-      <div className="flex min-w-0 flex-col gap-2">
-        <Skeleton className="h-5 w-2/5 rounded-md" />
-        <Skeleton className="h-4 w-4/5 rounded-md" />
+    <div className="grid min-h-20 grid-cols-[2.75rem_minmax(0,1fr)_1.5rem] items-start gap-x-3 border-b px-3 py-3 pr-14 last:border-b-0 sm:grid-cols-[3rem_minmax(0,1fr)] sm:gap-x-4 sm:px-4 sm:pr-16 lg:grid-cols-[3rem_minmax(0,1fr)_13rem_11rem_1.5rem] lg:items-center">
+      <Skeleton className="mt-0.5 size-11 rounded-md sm:mt-0 sm:size-12" />
+      <div className="min-w-0 lg:contents">
+        <div className="flex min-w-0 flex-col gap-1.5 lg:col-start-2 lg:row-start-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Skeleton className="h-5 w-36 rounded-md" />
+            <Skeleton className="h-4 w-20 rounded-full" />
+          </div>
+          <Skeleton className="hidden h-4 w-4/5 rounded-md sm:block" />
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-3 lg:contents">
+          <Skeleton className="h-3.5 w-24 rounded-md lg:col-start-3 lg:row-start-1 lg:ml-auto lg:w-32" />
+          <div className="flex w-28 shrink-0 items-center gap-2 sm:w-36 md:w-40 lg:col-start-4 lg:row-start-1 lg:w-full">
+            <Skeleton className="h-1.5 flex-1 rounded-full" />
+            <Skeleton className="h-3.5 w-8 rounded-md" />
+          </div>
+        </div>
       </div>
-      <Skeleton className="hidden h-4 w-28 rounded-md sm:block" />
-      <Skeleton className="hidden h-2 w-full rounded-full sm:block" />
-      <Skeleton className="size-4 rounded-md" />
+      <Skeleton className="hidden size-4 rounded-md lg:block" />
     </div>
   )
 }

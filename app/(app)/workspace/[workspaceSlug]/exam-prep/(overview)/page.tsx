@@ -1,5 +1,7 @@
 import type { Metadata } from "next"
 import {
+  BanIcon,
+  CalendarClockIcon,
   CalendarIcon,
   CheckCircle2Icon,
   CircleAlertIcon,
@@ -23,24 +25,33 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
+import { formatDateInTimeZone } from "@/lib/dates/local-date"
 import {
   getWorkspaceIdentity,
   requireActiveToolInstallation,
 } from "@/lib/workspaces/workspace-access"
 import { getExamsOverview } from "@/lib/tools/definitions/exam-prep/repository"
+import {
+  formatExamDateDisplay,
+  groupExamsForOverview,
+  resolveAuthoritativeExamDate,
+  type OverviewExamCategoryKey,
+} from "@/lib/tools/exam-prep/overview"
 import { cn } from "@/lib/utils"
 import {
   CreateExamDialogWrapper,
   CreateExamDialogTriggerButton,
 } from "@/components/tools/exam-prep/create-exam-dialog"
+import { ExamCountdownMeta } from "@/components/tools/exam-prep/exam-countdown-meta"
 import { ExamListActions } from "@/components/tools/exam-prep/exam-list-actions"
 
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 
+export const dynamic = "force-dynamic"
 export const metadata: Metadata = { title: "Exam Prep" }
 
 const EXAM_GROUPS: Array<{
-  key: "active" | "not_started" | "paused" | "completed"
+  key: OverviewExamCategoryKey
   label: string
   icon: LucideIcon
   markerClassName: string
@@ -64,10 +75,22 @@ const EXAM_GROUPS: Array<{
     markerClassName: "bg-brand-amber",
   },
   {
+    key: "past_date",
+    label: "Exam date passed",
+    icon: CalendarClockIcon,
+    markerClassName: "bg-muted-foreground/70",
+  },
+  {
     key: "completed",
     label: "Completed",
     icon: CheckCircle2Icon,
     markerClassName: "bg-success",
+  },
+  {
+    key: "cancelled",
+    label: "Cancelled",
+    icon: BanIcon,
+    markerClassName: "bg-muted-foreground/50",
   },
 ]
 
@@ -88,10 +111,25 @@ export default async function ExamPrepPage({
     workspaceSlug,
     installation.id
   )
+  const now = new Date()
+  const groupedExams = groupExamsForOverview(
+    overview.exams.map((exam) => ({
+      ...exam,
+      examTimezone: exam.timezone,
+    })),
+    {
+      workspaceTimezone: workspace.timezone,
+      referenceDate: now,
+    }
+  )
   const examGroups = EXAM_GROUPS.map((group) => ({
     ...group,
-    exams: overview.exams.filter((exam) => exam.lifecycleStatus === group.key),
+    exams: groupedExams[group.key],
   })).filter((group) => group.exams.length > 0)
+  const visibleExamCount = examGroups.reduce(
+    (sum, group) => sum + group.exams.length,
+    0
+  )
 
   return (
     <CreateExamDialogWrapper workspaceSlug={workspaceSlug}>
@@ -119,9 +157,7 @@ export default async function ExamPrepPage({
               latest workspace setup has completed.
             </AlertDescription>
           </Alert>
-        ) : null}
-
-        {!overview.issue && overview.exams.length === 0 ? (
+        ) : overview.exams.length === 0 ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia
@@ -157,7 +193,7 @@ export default async function ExamPrepPage({
                   Current exams
                 </h2>
               </div>
-              <Badge variant="outline">{overview.exams.length} total</Badge>
+              <Badge variant="outline">{visibleExamCount} total</Badge>
             </div>
 
             <div className="mt-4 overflow-hidden rounded-lg border bg-card">
@@ -180,63 +216,108 @@ export default async function ExamPrepPage({
                       />
                       <GroupIcon className="size-4" aria-hidden="true" />
                       <h3 id={`exam-group-${group.key}`}>{group.label}</h3>
-                      <span className="ml-auto font-mono text-xs">
+                      <span className="ml-auto font-mono text-xs tabular-nums">
                         {group.exams.length}
                       </span>
                     </header>
 
                     <div>
-                      {group.exams.map((exam) => (
-                        <ToolListRow
-                          key={exam.id}
-                          href={workspaceRoutes.examPrep.exam(
-                            workspaceSlug,
-                            exam.id
-                          )}
-                          title={exam.title}
-                          summary={exam.summary}
-                          icon={GraduationCapIcon}
-                          iconClassName={
-                            exam.progressPercent === 100
-                              ? "bg-brand-violet text-brand-violet-foreground"
-                              : "bg-brand-violet-soft text-brand-violet-ink group-hover:bg-brand-violet group-hover:text-brand-violet-foreground"
-                          }
-                          progressClassName={
-                            exam.progressPercent === 100
-                              ? "bg-brand-violet"
-                              : "bg-brand-violet-soft"
-                          }
-                          progressContainerClassName="bg-muted"
-                          progressPercent={exam.progressPercent}
-                          timelineLabel={
-                            exam.expectedStartDate ? (
-                              <span className="flex items-center gap-1.5 lg:justify-end">
-                                <CalendarIcon
-                                  className="size-3.5 shrink-0"
-                                  aria-hidden="true"
-                                />
-                                <span className="truncate">
-                                  Expected: {" "}
-                                  {exam.expectedStartDate
-                                    .split("-")
-                                    .reverse()
-                                    .join("-")}
+                      {group.exams.map((exam) => {
+                        const authoritativeDate = resolveAuthoritativeExamDate({
+                          expectedStartDate: exam.expectedStartDate,
+                          officialStartAt: exam.officialStartAt,
+                          examTimezone: exam.timezone,
+                          workspaceTimezone: workspace.timezone,
+                        })
+                        const initialReferenceYmd = formatDateInTimeZone(
+                          now,
+                          authoritativeDate.timeZone
+                        )
+                        const isCompletedProgress =
+                          exam.progress.status === "ready" &&
+                          exam.progress.percent === 100
+                        const progressState =
+                          exam.progress.status === "ready"
+                            ? "ready"
+                            : exam.progress.status === "no_syllabus"
+                              ? "empty"
+                              : "unavailable"
+
+                        return (
+                          <ToolListRow
+                            key={exam.id}
+                            href={workspaceRoutes.examPrep.exam(
+                              workspaceSlug,
+                              exam.id
+                            )}
+                            title={exam.title}
+                            titleAddon={
+                              <ExamCountdownMeta
+                                expectedStartDate={exam.expectedStartDate}
+                                officialStartAt={exam.officialStartAt}
+                                scheduleStatus={exam.scheduleStatus}
+                                lifecycleStatus={exam.lifecycleStatus}
+                                examTimezone={exam.timezone}
+                                workspaceTimezone={workspace.timezone}
+                                initialReferenceYmd={initialReferenceYmd}
+                              />
+                            }
+                            summary={exam.summary}
+                            icon={GraduationCapIcon}
+                            iconClassName={
+                              isCompletedProgress
+                                ? "bg-brand-violet text-brand-violet-foreground"
+                                : "bg-brand-violet-soft text-brand-violet-ink group-hover:bg-brand-violet group-hover:text-brand-violet-foreground"
+                            }
+                            progressClassName="bg-brand-violet"
+                            progressContainerClassName="bg-muted"
+                            progressPercent={
+                              exam.progress.status === "ready"
+                                ? exam.progress.percent
+                                : null
+                            }
+                            progressState={progressState}
+                            progressStatusText={
+                              exam.progress.status === "no_syllabus"
+                                ? "No syllabus"
+                                : exam.progress.status === "unavailable"
+                                  ? "Unavailable"
+                                  : undefined
+                            }
+                            progressAriaLabel={`Preparation progress for ${exam.title}`}
+                            timelineLabel={
+                              authoritativeDate.targetYmd ? (
+                                <span className="flex items-center gap-1.5 lg:justify-end">
+                                  <CalendarIcon
+                                    className="size-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="truncate">
+                                    {authoritativeDate.source === "official" ||
+                                    exam.scheduleStatus === "confirmed"
+                                      ? "Actual"
+                                      : "Expected"}
+                                    :{" "}
+                                    {formatExamDateDisplay(
+                                      authoritativeDate.targetYmd
+                                    )}
+                                  </span>
                                 </span>
-                              </span>
                               ) : undefined
-                          }
-                          trailingAction={
-                            <ExamListActions
-                              workspaceSlug={workspaceSlug}
-                              examId={exam.id}
-                              title={exam.title}
-                              summary={exam.summary}
-                              expectedStartDate={exam.expectedStartDate}
-                              targetMarks={exam.targetMarks}
-                            />
-                          }
-                        />
-                      ))}
+                            }
+                            trailingAction={
+                              <ExamListActions
+                                workspaceSlug={workspaceSlug}
+                                examId={exam.id}
+                                title={exam.title}
+                                summary={exam.summary}
+                                expectedStartDate={exam.expectedStartDate}
+                                targetMarks={exam.targetMarks}
+                              />
+                            }
+                          />
+                        )
+                      })}
                     </div>
                   </section>
                 )

@@ -8,6 +8,8 @@ import type {
 } from "@/types/progressapp/domain"
 import { withCalculatedSubjectProgress } from "@/lib/tools/exam-prep/progress/subject-rollup"
 import { normalizeSubjectProgressPolicy } from "@/lib/tools/exam-prep/progress/policy"
+import type { ExamProgressState } from "@/lib/tools/exam-prep/overview"
+import { computeExamsOverviewProgressFromData } from "@/lib/tools/exam-prep/overview-progress"
 
 // Progress/test evidence only needs the newest attempts per chapter/subject,
 // so a bounded window of recent records keeps dashboard hydration from loading
@@ -1157,3 +1159,177 @@ export async function getSubjectForSettings(
     chapters: [], // Not needed by SubjectSettingsForm or SubjectHeader (settingsPresentation="none")
   }
 }
+
+/**
+ * Batched canonical progress calculation for Exam Prep overview rows.
+ * Reuses the active chapter/topic selectors and `calculateDashboardProgress`
+ * formula while bounding queries across up to 50 exams without N+1 fan-out.
+ */
+export const getExamsOverviewProgressByExamId = cache(
+  async ({
+    examIds,
+    workspaceId,
+    installationId,
+    userId,
+  }: {
+    examIds: string[]
+    workspaceId: string
+    installationId: string
+    userId: string
+  }): Promise<Map<string, ExamProgressState>> => {
+    const uuid = z.string().uuid()
+    if (
+      !uuid.safeParse(workspaceId).success ||
+      !uuid.safeParse(installationId).success ||
+      !uuid.safeParse(userId).success
+    ) {
+      throw new Error("Invalid workspace or user context for exam progress.")
+    }
+
+    const validExamIds = Array.from(
+      new Set(examIds.filter((examId) => uuid.safeParse(examId).success))
+    )
+    if (validExamIds.length === 0) {
+      return new Map()
+    }
+
+    const relTypeIds = await getExamPrepRelationTypeIds()
+    if (!relTypeIds) {
+      throw new Error("Exam Prep relation types are unavailable.")
+    }
+
+    const examSubjectRelations = await prisma.blockRelation.findMany({
+      where: {
+        workspaceId,
+        fromBlockId: { in: validExamIds },
+        relationTypeId: relTypeIds.examHasSubject,
+      },
+      select: {
+        fromBlockId: true,
+        toBlockId: true,
+        position: true,
+        examSubject: {
+          select: {
+            weightage: true,
+            isRequired: true,
+          },
+        },
+      },
+      orderBy: [{ fromBlockId: "asc" }, { position: "asc" }],
+    })
+
+    const uniqueSubjectIds = Array.from(
+      new Set(examSubjectRelations.map((relation) => relation.toBlockId))
+    )
+
+    if (uniqueSubjectIds.length === 0) {
+      return computeExamsOverviewProgressFromData({
+        examIds: validExamIds,
+        examSubjectRelations: [],
+        subjects: [],
+        subjectChapterRelations: [],
+        chapters: [],
+        chapterTopicRelations: [],
+        topics: [],
+        testRecords: [],
+      })
+    }
+
+    const recordTake =
+      DASHBOARD_RECORD_WINDOW * Math.max(1, Math.min(validExamIds.length, 10))
+
+    const [subjectsData, subjectChapterRelations, testRecords] =
+      await Promise.all([
+        prisma.block.findMany({
+          where: {
+            id: { in: uniqueSubjectIds },
+            workspaceId,
+            status: "ACTIVE",
+            archivedAt: null,
+            blockType: { key: "exam-prep.subject" },
+            originToolInstallationId: installationId,
+          },
+          select: {
+            id: true,
+            title: true,
+            properties: true,
+            status: true,
+            archivedAt: true,
+            originToolInstallationId: true,
+            workspaceId: true,
+            createdAt: true,
+            updatedAt: true,
+            subjectDetails: { select: { foundationLevel: true } },
+          },
+        }),
+        prisma.blockRelation.findMany({
+          where: {
+            workspaceId,
+            fromBlockId: { in: uniqueSubjectIds },
+            relationTypeId: relTypeIds.subjectHasChapter,
+          },
+          select: { fromBlockId: true, toBlockId: true, position: true },
+          orderBy: [{ fromBlockId: "asc" }, { position: "asc" }],
+        }),
+        prisma.testRecord.findMany({
+          where: {
+            workspaceId,
+            userId,
+            examId: { in: validExamIds },
+            subjectId: { in: uniqueSubjectIds },
+          },
+          take: recordTake,
+          select: {
+            id: true,
+            examId: true,
+            subjectId: true,
+            chapterId: true,
+            scheduledTestId: true,
+            scope: true,
+            marksObtained: true,
+            totalMarks: true,
+            attemptedAt: true,
+            createdAt: true,
+            updatedAt: true,
+            targetChapters: {
+              select: { chapterId: true },
+              orderBy: { position: "asc" },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+        }),
+      ])
+
+    const eligibleSubjects = subjectsData.filter((subject) =>
+      checkSubjectOnlyEligibility(workspaceId, installationId, subject)
+    )
+    const eligibleSubjectIds = new Set(
+      eligibleSubjects.map((subject) => subject.id)
+    )
+    const uniqueChapterIds = Array.from(
+      new Set(
+        subjectChapterRelations
+          .filter((relation) => eligibleSubjectIds.has(relation.fromBlockId))
+          .map((relation) => relation.toBlockId)
+      )
+    )
+
+    const { chapters, topicsRels, topics } = await getExamDashboardChapters(
+      uniqueChapterIds,
+      workspaceId,
+      installationId,
+      relTypeIds.chapterHasTopic
+    )
+
+    return computeExamsOverviewProgressFromData({
+      examIds: validExamIds,
+      examSubjectRelations,
+      subjects: eligibleSubjects,
+      subjectChapterRelations,
+      chapters,
+      chapterTopicRelations: topicsRels,
+      topics,
+      testRecords,
+    })
+  }
+)

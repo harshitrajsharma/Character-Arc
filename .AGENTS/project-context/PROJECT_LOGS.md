@@ -1428,3 +1428,10 @@ The Settings journey covered nine viewports, failed-save recovery, contextual
 focus, and persistence. The assessment and mobile Exam Prep browser journeys
 passed. Before-and-after captures and the footer recording are in ignored
 `scratch/` output.
+
+### 2026-12-15 — Exam Prep overview countdown, canonical progress, and date categorization
+
+- Replaced unused `userBlockState.progressPercent` reads in `getExamsOverview` with a batched 4-round-trip canonical loader (`getExamsOverviewProgressByExamId` + `computeExamsOverviewProgressFromData`) reusing `calculateSubjectProgress` and `calculateDashboardProgress` across shared subjects, weightages, custom policies, and user-scoped test evidence. Fixed partial progress bars to render `bg-brand-violet` inside `bg-muted` with explicit `0%`, calculated `%`, `No syllabus`, and `Unavailable` states (never reporting missing/unavailable data as `0%`, while keeping exams navigable if progress aggregation fails).
+- Added pure calendar-day schedule and categorization helpers (`lib/tools/exam-prep/overview.ts`) plus `ExamCountdownMeta` (`components/tools/exam-prep/exam-countdown-meta.tsx`) supporting official vs expected dates, exam/workspace timezone math, rollover checks without hydration mismatches, urgency styling at <= 7 days, suppression on completed preparation, postponed/cancelled/no-date states, and derived presentation categories (`In progress`, `Not started`, `Paused`, `Exam date passed`, `Completed`, `Cancelled`) without mutating persisted `UserBlockStatus`.
+- Extended `ToolListRow` backward-compatibly with optional `titleAddon`, `progressState`, `progressStatusText`, and `progressAriaLabel` props, fixed `overview.issue` vs empty-section rendering on `/workspace/[workspaceSlug]/exam-prep`, enabled `force-dynamic` rendering with overview revalidation from checklist and subject mutations, and updated `ExamPrepPageSkeleton`.
+- Verified with `npm run verify` (`db:validate`, `tools:validate`, `tsc --noEmit`, `eslint --quiet`, `bun test`), production `npm run build`, and Playwright browser captures across light/dark desktop, tablet, and mobile viewports.

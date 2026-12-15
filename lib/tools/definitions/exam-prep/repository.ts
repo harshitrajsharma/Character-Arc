@@ -6,6 +6,8 @@ import { z } from "zod"
 
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { prisma } from "@/lib/prisma"
+import type { ExamProgressState } from "@/lib/tools/exam-prep/overview"
+import { getExamsOverviewProgressByExamId } from "@/lib/tools/definitions/exam-prep/dashboard-queries"
 
 const userStateRowSchema = z.object({
   blockId: z.string().uuid(),
@@ -66,11 +68,13 @@ export type ExamListItem = {
   officialStartAt: string | null
   scheduleStatus:
     "expected" | "announced" | "confirmed" | "postponed" | "cancelled"
+  timezone: string | null
   targetMarks: number | null
   createdAt: string
   updatedAt: string
   lifecycleStatus: ExamLifecycleStatus
   progressPercent: number
+  progress: ExamProgressState
   lastActivityAt: string | null
 }
 
@@ -117,6 +121,15 @@ function normalizeExam(
   state?: z.infer<typeof stateRowsSchema>[number]
 ): ExamListItem {
   const details = (row as any).examDetails
+  const rawScheduleStatus = details?.scheduleStatus?.toLowerCase()
+  const scheduleStatus: ExamListItem["scheduleStatus"] =
+    rawScheduleStatus === "announced" ||
+    rawScheduleStatus === "confirmed" ||
+    rawScheduleStatus === "postponed" ||
+    rawScheduleStatus === "cancelled"
+      ? rawScheduleStatus
+      : "expected"
+
   return {
     id: row.id,
     title: row.title,
@@ -126,8 +139,11 @@ function normalizeExam(
       ? new Date(details.expectedStartDate).toISOString().split("T")[0]
       : null,
     officialStartAt: details?.officialStartAt?.toISOString() ?? null,
-    scheduleStatus:
-      details?.scheduleStatus?.toLowerCase() as ExamListItem["scheduleStatus"],
+    scheduleStatus,
+    timezone:
+      typeof details?.timezone === "string" && details.timezone.trim()
+        ? details.timezone.trim()
+        : null,
     targetMarks:
       details?.targetMarks !== undefined && details?.targetMarks !== null
         ? Number(details.targetMarks)
@@ -137,6 +153,7 @@ function normalizeExam(
     lifecycleStatus:
       (state?.status.toLowerCase() as ExamLifecycleStatus) ?? "active",
     progressPercent: toNumber(state?.progressPercent ?? null),
+    progress: { status: "unavailable", percent: null },
     lastActivityAt: state?.lastActivityAt?.toISOString() ?? null,
   }
 }
@@ -150,57 +167,70 @@ export async function getExamsOverview(
     `/workspace/${encodeURIComponent(workspaceSlug)}`
   )
 
-  const examsData = await prisma.block.findMany({
-    where: {
-      workspaceId: workspaceId,
-      blockType: { key: "exam-prep.exam" },
-      originToolInstallationId: installationId,
-      status: "ACTIVE",
-      archivedAt: null,
-    },
-    select: {
-      id: true,
-      title: true,
-      summary: true,
-      body: true,
-      status: true,
-      visibility: true,
-      allowAgentAccess: true,
-      schemaVersion: true,
-      revision: true,
-      createdAt: true,
-      updatedAt: true,
-      originToolInstallationId: true,
-      examDetails: {
-        select: {
-          examCode: true,
-          conductingBody: true,
-          durationMinutes: true,
-          totalMarks: true,
-          targetMarks: true,
-          expectedStartDate: true,
-          officialStartAt: true,
-          scheduleStatus: true,
-          officialUrl: true,
+  let examsData: unknown
+  try {
+    examsData = await prisma.block.findMany({
+      where: {
+        workspaceId: workspaceId,
+        blockType: { key: "exam-prep.exam" },
+        originToolInstallationId: installationId,
+        status: "ACTIVE",
+        archivedAt: null,
+      },
+      select: {
+        id: true,
+        title: true,
+        summary: true,
+        body: true,
+        status: true,
+        visibility: true,
+        allowAgentAccess: true,
+        schemaVersion: true,
+        revision: true,
+        createdAt: true,
+        updatedAt: true,
+        originToolInstallationId: true,
+        examDetails: {
+          select: {
+            examCode: true,
+            conductingBody: true,
+            durationMinutes: true,
+            totalMarks: true,
+            targetMarks: true,
+            expectedStartDate: true,
+            officialStartAt: true,
+            scheduleStatus: true,
+            timezone: true,
+            officialUrl: true,
+          },
+        },
+        userStates: {
+          where: {
+            workspaceId: workspaceId,
+            userId: claims.sub,
+          },
+          select: {
+            blockId: true,
+            status: true,
+            progressPercent: true,
+            lastActivityAt: true,
+          },
+          take: 1,
         },
       },
-      userStates: {
-        where: {
-          workspaceId: workspaceId,
-          userId: claims.sub,
-        },
-        select: {
-          blockId: true,
-          status: true,
-          progressPercent: true,
-          lastActivityAt: true,
-        },
-        take: 1,
-      },
-    },
-    orderBy: { updatedAt: "desc" },
-    take: 50,
-  })
+      orderBy: { updatedAt: "desc" },
+      take: 50,
+    })
+  } catch (error) {
+    console.error(
+      "Failed to load Exam Prep overview exams:",
+      error instanceof Error ? error.name : "UnknownError"
+    )
+    return {
+      exams: [] as ExamListItem[],
+      issue: "data_unavailable" as const,
+    }
+  }
 
   const examRows = examRowsSchema.safeParse(examsData)
   if (!examRows.success) {
@@ -211,11 +241,49 @@ export async function getExamsOverview(
     }
   }
 
-  const exams = examRows.data
+  const baseExams = examRows.data
     .map((exam) => normalizeExam(exam, exam.userStates?.[0]))
     .filter((exam) => exam.lifecycleStatus !== "archived")
 
-  return { exams, issue: null }
+  if (baseExams.length === 0) {
+    return { exams: baseExams, issue: null }
+  }
+
+  try {
+    const progressByExamId = await getExamsOverviewProgressByExamId({
+      examIds: baseExams.map((exam) => exam.id),
+      workspaceId,
+      installationId,
+      userId: claims.sub!,
+    })
+
+    const exams = baseExams.map((exam) => {
+      const progress: ExamProgressState = progressByExamId.get(exam.id) ?? {
+        status: "no_syllabus",
+        percent: null,
+        subjectCount: 0,
+        topicCount: 0,
+      }
+      return {
+        ...exam,
+        progress,
+        progressPercent: progress.status === "ready" ? progress.percent : 0,
+      }
+    })
+
+    return { exams, issue: null }
+  } catch (error) {
+    console.error(
+      "Failed to compute Exam Prep overview progress:",
+      error instanceof Error ? error.name : "UnknownError"
+    )
+    const exams = baseExams.map((exam) => ({
+      ...exam,
+      progress: { status: "unavailable" as const, percent: null },
+      progressPercent: 0,
+    }))
+    return { exams, issue: null }
+  }
 }
 
 export const getExamDetail = cache(

@@ -8,6 +8,7 @@ import { NavigationLinkFeedback } from "@/components/navigation/navigation-link-
 export interface ToolListRowProps {
   href: string
   title: string
+  titleAddon?: ReactNode
   summary: string | null
   emptySummaryText?: string
   icon: LucideIcon
@@ -15,6 +16,9 @@ export interface ToolListRowProps {
   progressClassName?: string
   progressContainerClassName?: string
   progressPercent?: number | null
+  progressState?: "ready" | "empty" | "unavailable"
+  progressStatusText?: string
+  progressAriaLabel?: string
   timelineLabel?: React.ReactNode
   trailingAction?: ReactNode
   prefetch?: boolean
@@ -23,6 +27,7 @@ export interface ToolListRowProps {
 export function ToolListRow({
   href,
   title,
+  titleAddon,
   summary,
   emptySummaryText,
   icon: Icon,
@@ -30,12 +35,24 @@ export function ToolListRow({
   progressClassName = "bg-primary",
   progressContainerClassName = "bg-primary/20",
   progressPercent,
+  progressState,
+  progressStatusText,
+  progressAriaLabel,
   timelineLabel,
   trailingAction,
   prefetch,
 }: ToolListRowProps) {
-  const hasProgress = progressPercent !== undefined && progressPercent !== null
-  const progress = hasProgress ? Math.min(100, Math.max(0, progressPercent)) : 0
+  const hasNumericProgress =
+    progressPercent !== undefined &&
+    progressPercent !== null &&
+    Number.isFinite(progressPercent)
+  const resolvedProgressState =
+    progressState ?? (hasNumericProgress ? "ready" : undefined)
+  const hasProgress = resolvedProgressState !== undefined
+  const progress =
+    resolvedProgressState === "ready" && hasNumericProgress
+      ? Math.min(100, Math.max(0, progressPercent))
+      : 0
   const hasTimeline = timelineLabel !== undefined && timelineLabel !== null
   const hasMetadata = hasTimeline || hasProgress
   const displaySummary = summary || emptySummaryText || "No details provided."
@@ -63,9 +80,18 @@ export function ToolListRow({
 
         <span className="min-w-0 lg:contents">
           <span className="min-w-0 lg:col-start-2 lg:row-start-1">
-            <span className="line-clamp-2 block font-heading text-base font-semibold sm:truncate sm:text-lg">
-              {title}
-            </span>
+            {titleAddon ? (
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span className="line-clamp-2 max-w-full min-w-0 font-heading text-base font-semibold sm:truncate sm:text-lg">
+                  {title}
+                </span>
+                {titleAddon}
+              </span>
+            ) : (
+              <span className="line-clamp-2 block font-heading text-base font-semibold sm:truncate sm:text-lg">
+                {title}
+              </span>
+            )}
             {summary || emptySummaryText ? (
               <span className="mt-0.5 hidden text-sm leading-5 text-muted-foreground sm:block lg:truncate">
                 {displaySummary}
@@ -75,7 +101,6 @@ export function ToolListRow({
 
           {hasMetadata ? (
             <span className="mt-2 flex min-w-0 items-center justify-between gap-3 lg:contents">
-
               {hasTimeline ? (
                 <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground md:text-sm lg:col-start-3 lg:row-start-1 lg:text-right">
                   {timelineLabel}
@@ -85,27 +110,57 @@ export function ToolListRow({
               {hasProgress ? (
                 <span
                   className={cn(
-                    "flex w-28 min-w-0 shrink-0 items-center gap-2 sm:w-36 md:w-40 lg:col-start-4 lg:row-start-1 lg:w-full",
+                    "flex min-w-0 shrink-0 items-center gap-2 lg:col-start-4 lg:row-start-1 lg:w-full",
+                    resolvedProgressState === "ready"
+                      ? "w-28 sm:w-36 md:w-40"
+                      : "w-32 sm:w-40 md:w-44",
                     !hasTimeline && "ml-auto lg:ml-0"
                   )}
                 >
-                  <span
-                    className={cn(
-                      "h-1.5 min-w-0 flex-1 overflow-hidden rounded-full",
-                      progressContainerClassName
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "block h-full rounded-full transition-[width] duration-200 motion-reduce:transition-none",
-                        progressClassName
-                      )}
-                      style={{ width: `${progress}%` }}
-                    />
-                  </span>
-                  <span className="w-8 text-right font-mono text-xs text-muted-foreground">
-                    {Math.round(progress)}%
-                  </span>
+                  {resolvedProgressState === "ready" ? (
+                    <>
+                      <span
+                        role="progressbar"
+                        aria-label={progressAriaLabel ?? `${title} progress`}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(progress)}
+                        className={cn(
+                          "h-1.5 min-w-0 flex-1 overflow-hidden rounded-full",
+                          progressContainerClassName
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "block h-full rounded-full transition-[width] duration-200 motion-reduce:transition-none",
+                            progressClassName
+                          )}
+                          style={{ width: `${progress}%` }}
+                        />
+                      </span>
+                      <span className="w-8 shrink-0 text-right font-mono text-xs text-muted-foreground tabular-nums">
+                        {Math.round(progress)}%
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "h-1.5 min-w-0 flex-1 overflow-hidden rounded-full",
+                          progressContainerClassName,
+                          resolvedProgressState === "unavailable" &&
+                            "opacity-50"
+                        )}
+                      />
+                      <span className="shrink-0 text-right text-xs whitespace-nowrap text-muted-foreground">
+                        {progressStatusText ??
+                          (resolvedProgressState === "empty"
+                            ? "No syllabus"
+                            : "Unavailable")}
+                      </span>
+                    </>
+                  )}
                 </span>
               ) : null}
             </span>

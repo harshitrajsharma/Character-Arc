@@ -78,6 +78,7 @@ export async function createSubjectAction(
     }
   }
 
+  revalidatePath(workspaceRoutes.examPrep.home(parsed.data.workspaceSlug))
   revalidatePath(
     workspaceRoutes.examPrep.exam(parsed.data.workspaceSlug, parsed.data.examId)
   )
@@ -155,6 +156,7 @@ export async function attachSubjectAction(
     }
   }
 
+  revalidatePath(workspaceRoutes.examPrep.home(parsed.data.workspaceSlug))
   revalidatePath(
     workspaceRoutes.examPrep.exam(parsed.data.workspaceSlug, parsed.data.examId)
   )

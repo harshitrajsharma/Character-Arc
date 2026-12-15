@@ -132,8 +132,10 @@ async function executeChecklistMutation(
   if (!result.data?.topicProgress) {
     throw new Error("Could not confirm the saved progress.")
   }
-  // This page reconciles the topic locally. Exam Prep pages read progress from
-  // the database on a fresh navigation without rebuilding the tree per save.
+  revalidatePath(workspaceRoutes.examPrep.home(workspaceSlug))
+  // This page reconciles the topic locally. Invalidate only the overview page
+  // so fresh navigations back see updated exam progress without rebuilding
+  // the active subject syllabus tree per toggle.
   return readTopicProgress(result.data.topicProgress)
 }
 
