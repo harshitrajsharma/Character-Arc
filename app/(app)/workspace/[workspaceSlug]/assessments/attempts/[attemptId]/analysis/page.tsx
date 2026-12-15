@@ -30,7 +30,7 @@ import { StartAttemptButton } from "@/components/tools/mock-tests/start-attempt-
 import { resolveSubjectTestsReturn } from "@/lib/tools/exam-prep/assessment-context"
 import { withSubjectReturn } from "@/lib/tools/exam-prep/assessment-study-context"
 import { getCandidateSubmissionReceipt } from "@/lib/tools/mock-tests/submission-receipt"
-import { SubmissionStatus } from "@/components/tools/mock-tests/submission-status"
+import { SubmissionReceiptView } from "@/components/tools/mock-tests/submission-receipt-view"
 import { UnconfirmedAnswerNotice } from "@/components/tools/mock-tests/unconfirmed-answer-notice"
 
 export const metadata: Metadata = { title: "Attempt Analysis — Assessments" }
@@ -67,6 +67,11 @@ export default async function AttemptAnalysisPage({
     attemptId,
     workspace.userId
   )
+  const study = await resolveSubjectTestsReturn(
+    workspaceSlug,
+    (await searchParams).returnTo
+  )
+
   if (!analysis) {
     const receipt = await getCandidateSubmissionReceipt(
       attemptId,
@@ -74,11 +79,11 @@ export default async function AttemptAnalysisPage({
       workspace.id
     )
     if (!receipt) notFound()
-    const href = receipt.isShared
+    const paperHref = receipt.isShared
       ? workspaceRoutes.mockTests.share(receipt.assessmentId)
       : workspaceRoutes.mockTests.detail(workspaceSlug, receipt.assessmentId)
     return (
-      <main className="mx-auto w-full max-w-3xl space-y-5 px-6 pt-24 pb-12">
+      <>
         <SetNavbarBreadcrumbs
           pathname={workspaceRoutes.mockTests.analysis(workspaceSlug, attemptId)}
           segments={[
@@ -87,38 +92,29 @@ export default async function AttemptAnalysisPage({
               label: "Assessments",
               href: workspaceRoutes.mockTests.home(workspaceSlug),
             },
-            { label: receipt.title, href },
+            {
+              label: receipt.title,
+              href: withSubjectReturn(paperHref, study?.returnHref),
+            },
             { label: "Submission" },
           ]}
+          backHref={study?.returnHref ?? paperHref}
+          backLabel={study ? "Back to Subject tests" : "Back to Test Paper"}
         />
-        <p className="text-sm text-muted-foreground">{receipt.title}</p>
-        <h1 className="font-heading text-3xl font-bold">
-          Assessment submitted
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Received{" "}
-          <time dateTime={receipt.submittedAt}>
-            {formatDateTime(receipt.submittedAt)}
-          </time>
-          . You can leave this page and return to it later.
-        </p>
-        <SubmissionStatus
-          key={receipt.processing}
+        <SubmissionReceiptView
           attemptId={receipt.id}
-          initialState={receipt.processing}
+          title={receipt.title}
+          submittedAt={receipt.submittedAt}
+          initialProcessing={receipt.processing}
           releaseAt={receipt.releaseAt}
+          isShared={receipt.isShared}
+          paperHref={paperHref}
+          allAssessmentsHref={workspaceRoutes.mockTests.home(workspaceSlug)}
+          subjectReturnHref={study?.returnHref}
         />
-        <UnconfirmedAnswerNotice attemptId={receipt.id} />
-        <Link href={href} className="inline-flex text-sm underline">
-          Back to assessment
-        </Link>
-      </main>
+      </>
     )
   }
-  const study = await resolveSubjectTestsReturn(
-    workspaceSlug,
-    (await searchParams).returnTo
-  )
 
   const paperHref = analysis.isShared
     ? workspaceRoutes.mockTests.share(analysis.assessmentId)
