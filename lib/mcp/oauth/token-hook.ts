@@ -6,7 +6,7 @@ const requestSchema = z.object({
   user_id: z.uuid(),
   claims: z.looseObject({
     sub: z.uuid(),
-    client_id: z.uuid().optional(),
+    client_id: z.union([z.uuid(), z.literal(""), z.null()]).optional(),
   }),
 })
 

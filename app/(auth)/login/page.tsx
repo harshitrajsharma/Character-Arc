@@ -1,12 +1,13 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { LogInIcon } from "lucide-react"
+import { Link2Icon, LogInIcon } from "lucide-react"
 
 import { AuthFeedback } from "@/components/auth/auth-feedback"
 import { AuthFormSurface } from "@/components/auth/auth-form-surface"
 import { AuthInput } from "@/components/auth/auth-input"
 import { PasswordInput } from "@/components/auth/password-input"
 import { SubmitButton } from "@/components/auth/submit-button"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   Field,
   FieldGroup,
@@ -30,6 +31,7 @@ type LoginPageProps = {
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams
   const next = safeNextPath(params.next)
+  const isOAuthConsentNext = next.startsWith("/integrations/consent")
 
   return (
     <AuthFormSurface
@@ -38,6 +40,18 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       description="Your lore and next moves are right where you left them."
     >
       <FieldGroup className="gap-5">
+        {isOAuthConsentNext && !params.error && !params.notice ? (
+          <Alert className="border-brand-cyan-line bg-brand-cyan-soft text-foreground">
+            <Link2Icon className="text-brand-cyan-ink" aria-hidden="true" />
+            <AlertTitle className="text-brand-cyan-ink">
+              AI assistant connection waiting
+            </AlertTitle>
+            <AlertDescription>
+              Sign in to review permissions and choose a workspace for this
+              request.
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <AuthFeedback error={params.error} notice={params.notice} />
 
         <form action={signInWithGoogle}>

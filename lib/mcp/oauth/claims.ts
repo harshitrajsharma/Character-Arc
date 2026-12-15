@@ -45,12 +45,23 @@ export function isOAuthCredential(token: string) {
     const value = JSON.parse(
       Buffer.from(parts[1], "base64url").toString("utf8")
     )
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      return false
+    }
+    const hasClientId =
+      "client_id" in value &&
+      value.client_id !== null &&
+      value.client_id !== undefined &&
+      value.client_id !== ""
+    const hasGrant =
+      "character_arc_mcp_grant" in value &&
+      value.character_arc_mcp_grant !== null &&
+      value.character_arc_mcp_grant !== undefined &&
+      value.character_arc_mcp_grant !== ""
     return (
-      value &&
-      typeof value === "object" &&
-      ("client_id" in value ||
-        "character_arc_mcp_grant" in value ||
-        ("aud" in value && value.aud !== "authenticated"))
+      hasClientId ||
+      hasGrant ||
+      ("aud" in value && value.aud !== "authenticated")
     )
   } catch {
     return false

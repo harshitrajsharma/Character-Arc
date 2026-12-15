@@ -9,6 +9,7 @@ describe("authentication return destinations", () => {
       "/workspace/demo/assessments?tab=attempts",
       "/tools?q=linear%20algebra",
       "/workspace/demo#recent",
+      "/integrations/consent?authorization_id=authz_01JQ9W7M2K8B3P4X",
     ]) {
       expect(safeNextPath(path)).toBe(path)
     }

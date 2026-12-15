@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto"
 import { prisma } from "@/lib/prisma"
 import { createServerSupabaseClient } from "@/lib/supabase/server"
+import {
+  isAuthServiceUnavailable,
+} from "@/lib/auth/verification-errors"
 import { getMcpOAuthConfig } from "./oauth/config"
 import { isOAuthCredential, readMcpOAuthClaims } from "./oauth/claims"
 import { MCP_ERROR_CODES } from "./contracts"
@@ -77,7 +80,9 @@ const dependencies: McpAuthDependencies = {
     if (!config) return null
     const supabase = await createServerSupabaseClient()
     const { data, error } = await supabase.auth.getClaims(token)
-    if (error && error.status && error.status >= 500) throw new Error("Authentication service unavailable.")
+    if (error && isAuthServiceUnavailable(error)) {
+      throw new Error("Authentication service unavailable.")
+    }
     if (!data || !["RS256", "ES256"].includes(data.header.alg) || !data.header.kid) return null
     return readMcpOAuthClaims(data.claims, config)
   },

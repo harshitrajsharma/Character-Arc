@@ -288,6 +288,11 @@ describe("PWA private-data isolation", () => {
         headers: { Authorization: "Bearer synthetic" },
       }),
       new Request(origin + "/user-uploads/private.png"),
+      new Request(origin + "/auth/callback?code=opaque"),
+      new Request(origin + "/auth/confirm?token_hash=opaque&type=email"),
+      new Request(
+        origin + "/integrations/consent?authorization_id=authz_01JQ9W7M"
+      ),
     ])
       expect(await runtime.dispatch("fetch", request)).toBeUndefined()
     expect(runtime.requests).toEqual([])

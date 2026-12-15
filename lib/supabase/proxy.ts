@@ -72,10 +72,91 @@ export function extractJwtPayloadFromCookies(
   }
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"])
+
+/**
+ * Redirects GET/HEAD requests on the www/apex sibling of NEXT_PUBLIC_SITE_URL to
+ * the single canonical HTTPS origin while preserving pathname and query string
+ * (including OAuth authorization_id and next) so host-only auth cookies stay
+ * bound to one origin.
+ */
+export function getCanonicalHostRedirect(
+  request: NextRequest,
+  siteOrigin = process.env.NEXT_PUBLIC_SITE_URL
+): NextResponse | null {
+  if (
+    !siteOrigin ||
+    (request.method !== "GET" && request.method !== "HEAD")
+  ) {
+    return null
+  }
+  let canonical: URL
+  try {
+    canonical = new URL(siteOrigin)
+  } catch {
+    return null
+  }
+  if (
+    canonical.protocol !== "https:" ||
+    canonical.username ||
+    canonical.password ||
+    canonical.pathname !== "/" ||
+    canonical.search ||
+    canonical.hash ||
+    LOOPBACK_HOSTS.has(canonical.hostname.toLowerCase())
+  ) {
+    return null
+  }
+
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim()
+  const rawHost = forwardedHost || request.headers.get("host")?.trim() || request.nextUrl.host
+  if (!rawHost || /[\s\\/@]/.test(rawHost)) return null
+
+  let incoming: URL
+  try {
+    incoming = new URL(`https://${rawHost}`)
+  } catch {
+    return null
+  }
+  if (
+    incoming.username ||
+    incoming.password ||
+    incoming.pathname !== "/" ||
+    incoming.search ||
+    incoming.hash ||
+    incoming.port !== canonical.port
+  ) {
+    return null
+  }
+
+  const canonicalHost = canonical.hostname.toLowerCase()
+  const siblingHost = canonicalHost.startsWith("www.")
+    ? canonicalHost.slice(4)
+    : `www.${canonicalHost}`
+  if (!siblingHost || incoming.hostname.toLowerCase() !== siblingHost) {
+    return null
+  }
+
+  const destination = new URL(
+    `${request.nextUrl.pathname}${request.nextUrl.search}`,
+    canonical.origin
+  )
+  const redirect = NextResponse.redirect(destination, 307)
+  redirect.headers.set("Cache-Control", "private, no-store")
+  return redirect
+}
+
 export async function refreshSupabaseSession(request: NextRequest) {
+  const canonicalRedirect = getCanonicalHostRedirect(request)
+  if (canonicalRedirect) return canonicalRedirect
+
   const isSharedPaper = /^\/assessments\/share\/[^/]+\/?$/.test(
     request.nextUrl.pathname
   )
+  const isConsentRoute = request.nextUrl.pathname === "/integrations/consent"
   const isProtectedRoute =
     !isSharedPaper &&
     ["/dashboard", "/tools", "/workspace", "/assessments"].some(
@@ -83,7 +164,7 @@ export async function refreshSupabaseSession(request: NextRequest) {
         request.nextUrl.pathname === prefix ||
         request.nextUrl.pathname.startsWith(`${prefix}/`)
     )
-  const isPrivateResponse = isProtectedRoute || isSharedPaper
+  const isPrivateResponse = isProtectedRoute || isSharedPaper || isConsentRoute
 
   const isPrefetch =
     request.headers.get("next-router-prefetch") === "1" ||

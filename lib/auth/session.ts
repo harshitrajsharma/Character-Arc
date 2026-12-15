@@ -70,14 +70,21 @@ export const getVerifiedClaims = cache(async () => {
   return session?.claims ?? null
 })
 
-export async function requireVerifiedClaims(next = "/workspace") {
+export async function resolveVerifiedClaims(): Promise<SessionClaims | null> {
   const session = await getVerifiedSession()
-
-  if (!session) {
-    redirect(`/login?next=${encodeURIComponent(next)}`)
-  }
+  if (!session) return null
 
   await ensureUserProvisioned(session.user)
 
   return session.claims
+}
+
+export async function requireVerifiedClaims(next = "/workspace") {
+  const claims = await resolveVerifiedClaims()
+
+  if (!claims) {
+    redirect(`/login?next=${encodeURIComponent(next)}`)
+  }
+
+  return claims
 }

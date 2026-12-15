@@ -52,6 +52,12 @@ test("OAuth verification binds the signed token to this resource, issuer, client
     isOAuthCredential(credential({ aud: "authenticated", client_id: clientId }))
   ).toBe(true)
   expect(isOAuthCredential(credential({ aud: "authenticated" }))).toBe(false)
+  expect(
+    isOAuthCredential(credential({ aud: "authenticated", client_id: null }))
+  ).toBe(false)
+  expect(
+    isOAuthCredential(credential({ aud: "authenticated", client_id: "" }))
+  ).toBe(false)
 })
 
 test("the provider hook verifies the signed bytes, time window and identity match", () => {
@@ -98,6 +104,34 @@ test("the provider hook verifies the signed bytes, time window and identity matc
     verifyTokenHookRequest(
       encoder.encode(mismatched.body),
       mismatched.headers,
+      secret
+    )
+  ).toBeNull()
+
+  for (const loginClaims of [
+    { sub: userId, aud: "authenticated" },
+    { sub: userId, client_id: null, aud: "authenticated" },
+    { sub: userId, client_id: "", aud: "authenticated" },
+  ]) {
+    const signedLogin = write(loginClaims)
+    expect(
+      verifyTokenHookRequest(
+        encoder.encode(signedLogin.body),
+        signedLogin.headers,
+        secret
+      )
+    ).toMatchObject({ user_id: userId })
+  }
+
+  const badClientLogin = write({
+    sub: userId,
+    client_id: "not-a-uuid",
+    aud: "authenticated",
+  })
+  expect(
+    verifyTokenHookRequest(
+      encoder.encode(badClientLogin.body),
+      badClientLogin.headers,
       secret
     )
   ).toBeNull()

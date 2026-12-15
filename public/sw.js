@@ -96,7 +96,9 @@ self.addEventListener("fetch", (event) => {
     request.headers.has("Authorization") ||
     request.headers.get("Accept")?.includes("text/x-component") ||
     url.searchParams.has("_rsc") ||
-    url.pathname.startsWith("/api/")
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/auth/") ||
+    url.pathname.startsWith("/integrations/")
   )
     return
 

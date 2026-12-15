@@ -23,7 +23,9 @@ mock.module("@supabase/ssr", () => ({
     return { auth: { getClaims } }
   },
 }))
-const { refreshSupabaseSession } = await import("../../lib/supabase/proxy")
+const { getCanonicalHostRedirect, refreshSupabaseSession } = await import(
+  "../../lib/supabase/proxy"
+)
 
 beforeEach(() => {
   getClaims.mockReset()
@@ -155,5 +157,65 @@ describe("Next browser session proxy", () => {
     const result = await refreshSupabaseSession(request)
     expect(result.status).toBe(200)
     expect(getClaims).toHaveBeenCalled()
+  })
+
+  test("marks /integrations/consent responses private, no-store", async () => {
+    const response = await refreshSupabaseSession(
+      new NextRequest(
+        "https://example.com/integrations/consent?authorization_id=authz_01JQ9W7M"
+      )
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get("cache-control")).toBe("private, no-store")
+  })
+
+  test("canonicalizes exact www/apex sibling GET/HEAD requests preserving OAuth authorization_id and next", () => {
+    const wwwRedirect = getCanonicalHostRedirect(
+      new NextRequest(
+        "https://www.study.example/integrations/consent?authorization_id=authz_01JQ9W7M2K8B"
+      ),
+      "https://study.example"
+    )
+    expect(wwwRedirect?.status).toBe(307)
+    expect(wwwRedirect?.headers.get("location")).toBe(
+      "https://study.example/integrations/consent?authorization_id=authz_01JQ9W7M2K8B"
+    )
+    expect(wwwRedirect?.headers.get("cache-control")).toBe("private, no-store")
+
+    const apexToWww = getCanonicalHostRedirect(
+      new NextRequest(
+        "https://study.example/login?next=%2Fintegrations%2Fconsent%3Fauthorization_id%3Dauthz_1"
+      ),
+      "https://www.study.example"
+    )
+    expect(apexToWww?.status).toBe(307)
+    expect(apexToWww?.headers.get("location")).toBe(
+      "https://www.study.example/login?next=%2Fintegrations%2Fconsent%3Fauthorization_id%3Dauthz_1"
+    )
+
+    // Does not redirect POSTs, preview hosts, or HTTP/loopback origins.
+    expect(
+      getCanonicalHostRedirect(
+        new NextRequest(
+          "https://www.study.example/integrations/consent?authorization_id=authz_01",
+          { method: "POST" }
+        ),
+        "https://study.example"
+      )
+    ).toBeNull()
+    expect(
+      getCanonicalHostRedirect(
+        new NextRequest(
+          "https://preview-123.vercel.app/integrations/consent?authorization_id=authz_01"
+        ),
+        "https://study.example"
+      )
+    ).toBeNull()
+    expect(
+      getCanonicalHostRedirect(
+        new NextRequest("http://localhost:3000/integrations/consent"),
+        "http://localhost:3000"
+      )
+    ).toBeNull()
   })
 })

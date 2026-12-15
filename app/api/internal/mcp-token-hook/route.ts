@@ -35,7 +35,10 @@ export async function POST(request: Request) {
     if (!event) return new Response(null, { status: 401, headers })
     const claims = { ...event.claims }
     const userId = event.user_id
-    const clientId = claims.client_id
+    const clientId =
+      typeof claims.client_id === "string" && claims.client_id.length > 0
+        ? claims.client_id
+        : null
     if (clientId) {
       const grant = await prisma.mcpConnection.findUnique({
         where: {

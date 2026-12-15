@@ -12,6 +12,8 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get("next") ?? fallback
   )
 
+  const origin = request.nextUrl.origin
+
   if (tokenHash && type) {
     const supabase = await createServerSupabaseClient()
     const { error } = await supabase.auth.verifyOtp({
@@ -20,14 +22,17 @@ export async function GET(request: NextRequest) {
     })
 
     if (!error) {
-      return NextResponse.redirect(new URL(next, request.url))
+      return NextResponse.redirect(new URL(next, origin))
     }
   }
 
-  const errorUrl = new URL("/login", request.url)
+  const errorUrl = new URL("/login", origin)
   errorUrl.searchParams.set(
     "error",
     "The confirmation link is invalid or has expired."
   )
+  if (next !== "/workspace") {
+    errorUrl.searchParams.set("next", next)
+  }
   return NextResponse.redirect(errorUrl)
 }
