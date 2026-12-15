@@ -1580,3 +1580,32 @@ Implemented the two-tier assessment worker trigger optimization on
   focus & lock checks, revision conflict recovery, deadline expiry, unconfirmed
   draft clearing, offline reconnect, scheduled zero premature wakeups, and
   live queued-to-evaluated transition).
+
+### 2026-12-16 — Assessment completion milestone closure & non-blocking UX backlog
+
+- **Empty transition analysis root cause confirmed (fixture-only):** Investigated
+  why the earlier `after-transition-to-analysis-desktop.png` capture rendered
+  `EVALUATED` with `0 Questions` and `0 / 0` marks while
+  `after-analysis-evaluated-light-desktop.png` rendered 5 questions and `6 / 10`.
+  Confirmed in [repository.ts](../../lib/tools/definitions/mock-tests/repository.ts#L1051)
+  that `getAttemptAnalysis` builds `questions` from `attempt.responses.map(...)`,
+  and the isolated PGlite harness (`capture.ts`) had seeded `AttemptResponse`
+  rows only when initial `status === "EVALUATED"` rather than for
+  `attemptQueuedId` before updating `status` mid-run. Updating `capture.ts`
+  to seed all 5 `AttemptResponse` rows (`4` answered, `1` skipped) and score
+  them during the queued-to-evaluated transition verified `5 Questions`,
+  `8 / 10` marks, `80%`, `Distinction target met`, and `Detailed Solution & Answer Key`
+  end-to-end with zero source changes.
+- **Merged production verification (`main` @ `3aa67c67ad30708c6260d17d7951e0c7faf653a2`):**
+  PR #13 merged into `main`; post-merge GitHub Actions (`Application checks` /
+  `verify`, run `49624324538`) completed `success`; Vercel `Production`
+  deployment (`8578164545`, `https://character-kh0zv7549-harshit-raj-sharmas-projects.vercel.app`)
+  completed `success`; and public production endpoints on
+  `https://www.characterarc.xyz` (`/login` and
+  `/.well-known/oauth-protected-resource/api/mcp`) returned HTTP `200` with
+  `bom1` Vercel headers.
+- **Recorded non-blocking future UX refinements (deferred; milestone closed):**
+  - Compact confirmation breakdown on short viewports.
+  - Simplified in-dialog processing presentation after confirmation.
+  - Stronger completion-focused visual hierarchy on receipt pages.
+  - Distinguish network unavailability from server errors.
