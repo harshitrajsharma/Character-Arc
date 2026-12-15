@@ -1523,4 +1523,60 @@ Implemented the two-tier assessment worker trigger optimization on
   cutover and rollback (`10 seconds`), 7-day completed-history retention, and
   watermarked idle monitoring in
   [the worker deployment guide](./assessment-worker-deployment.md). Production
-  `pg_cron` cutover remains unapplied pending explicit approval.
+  `pg_cron` cutover remained pending at the time of implementation and was
+  subsequently completed on hosted production (see closure entry below).
+
+### 2026-12-15 — Free-tier assessment worker operational closure
+
+- **Operator-reported production verification (baseline `6ec6c91`):** Following
+  PR #12 merge into `main` (`6ec6c910babef296daf7191c23aa3a5920289298`), the
+  owner confirmed that the free-tier worker optimization deployment is live, the
+  `30 seconds` conditional `pg_cron` scheduler and 7-day completed-history
+  retention job are configured in hosted production, and a real native
+  assessment completed end-to-end with evaluated results.
+- **Recorded operational limitations:** Live production `cron.job_run_details`,
+  watermarked idle `net._http_response` delta counts, and the initial 7-day
+  cleanup run were not directly queried from local session tooling (production
+  credentials stay strictly operator-only) and remain under ongoing SQL Editor
+  and Vercel Hobby Observability monitoring as documented in
+  [the worker deployment guide](./assessment-worker-deployment.md#free-tier-optimization-rollout--remaining-limitations-6ec6c91).
+  Phase 2A authorization changes remain deferred pending explicit approval.
+
+### 2026-12-15 — Assessment completion & receipt experience (`feat/assessment-completion-experience`)
+
+- **Confirmation & in-dialog submitting transition:** Extracted
+  [attempt-submission-dialog.tsx](../../components/tools/mock-tests/attempt-submission-dialog.tsx)
+  and updated [attempt-player.tsx](../../components/tools/mock-tests/attempt-player.tsx)
+  to replace the legacy square `bg-white`/`slate-*` dialog and remove the
+  redundant full-screen `"Generating diagnostic scorecard"` overlay. Uses
+  Character Arc's Ambient glass dialog (`DialogContent` flex layout with
+  pinned header/footer and scrollable `DialogBody`), displays assessment title,
+  live deadline timer / expiry banner, overall completion bar, separated
+  5-category palette counts without double counting, honest
+  `syncing_answers -> confirming_submission` state feedback, strict modal lock
+  across in-flight/unconfirmed/deadline states, top-of-body revision conflict /
+  offline warnings with `"Reload saved attempt"` / `"Use server answers"`
+  recovery, and preserved `"Submit Test"` selectors.
+- **Unified receipt & coalesced polling:** Added
+  [submission-receipt-view.tsx](../../components/tools/mock-tests/submission-receipt-view.tsx)
+  and refined
+  [submission-status.tsx](../../components/tools/mock-tests/submission-status.tsx),
+  [unconfirmed-answer-notice.tsx](../../components/tools/mock-tests/unconfirmed-answer-notice.tsx),
+  and [analysis/page.tsx](../../app/(app)/workspace/[workspaceSlug]/assessments/attempts/[attemptId]/analysis/page.tsx)
+  to resolve Exam Prep `returnTo` (`Subject tests`) and shared-assessment
+  breadcrumbs before the `!analysis` receipt branch, display all five
+  canonical states without internal worker jargon or sensitive failure strings,
+  format submitted and `releaseAt` timestamps timezone-safely via
+  `useSyncExternalStore`, surface local draft warnings in semantic amber styling,
+  cancel stale fetches via `AbortController`, halt polling on `available` and
+  `failed` states, avoid waking pre-release `scheduled` receipts early, and
+  coalesce `visibilitychange`/`online`/`offline` updates cleanly without
+  refresh storms before transitioning straight into `AnalysisScorecard`.
+- **Verification:** Covered by unit/component tests in
+  [assessment-completion-experience.test.tsx](../../tests/tools/assessment-completion-experience.test.tsx),
+  full `npm run verify`, and isolated PGlite + Playwright browser verification
+  (desktop light/dark, `1024x600` compact player viewport, tablet `768x1024`,
+  mobile `390x844`, `prefers-reduced-motion: reduce`, keyboard `Tab`/`Escape`
+  focus & lock checks, revision conflict recovery, deadline expiry, unconfirmed
+  draft clearing, offline reconnect, scheduled zero premature wakeups, and
+  live queued-to-evaluated transition).

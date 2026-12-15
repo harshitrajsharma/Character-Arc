@@ -35,12 +35,9 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+  AttemptSubmissionDialog,
+  type SubmitLifecyclePhase,
+} from "./attempt-submission-dialog"
 import { cn } from "@/lib/utils"
 import { createIdempotencyKey } from "@/lib/forms/idempotency-key"
 import {
@@ -497,10 +494,22 @@ export function AttemptPlayer({
         }),
     })
   )
+  const queueSnapshot = useSyncExternalStore(
+    queue.subscribe,
+    queue.getSnapshot,
+    queue.getSnapshot
+  )
+  const isOnline = useSyncExternalStore(
+    subscribeToConnection,
+    () => navigator.onLine,
+    () => true
+  )
   const [submitting, setSubmitting] = useState(false)
+  const [submitPhase, setSubmitPhase] = useState<SubmitLifecyclePhase>("idle")
   const [submissionIssue, setSubmissionIssue] = useState<string | null>(null)
   const [confirmingSubmission, setConfirmingSubmission] = useState(false)
   const [needsReload, setNeedsReload] = useState(false)
+  const [hasRevisionConflict, setHasRevisionConflict] = useState(false)
   const [deadlineReached, setDeadlineReached] = useState(false)
   const hasReachedDeadline = useRef(false)
   const submitOperation = useRef<{
@@ -879,10 +888,24 @@ export function AttemptPlayer({
     let submitted = false
     try {
       if (!submitOperation.current) {
+        if (!hasReachedDeadline.current && queue.getSnapshot().pendingCount > 0) {
+          setSubmitPhase("syncing_answers")
+        } else {
+          setSubmitPhase("confirming_submission")
+        }
         const allAnswersSaved =
           hasReachedDeadline.current || (await flushPending())
         if (!allAnswersSaved && !hasReachedDeadline.current) {
           const failure = queue.getSnapshot().failure
+          if (failure?.code === "REVISION_CONFLICT") {
+            setHasRevisionConflict(true)
+            setNeedsReload(true)
+          } else if (
+            failure?.code === "ATTEMPT_CLOSED" ||
+            failure?.code === "NOT_AVAILABLE"
+          ) {
+            setNeedsReload(true)
+          }
           setSubmissionIssue(
             failure?.error ??
               "Some answers could not be confirmed. Retry saving before submitting."
@@ -906,6 +929,7 @@ export function AttemptPlayer({
         }
         setConfirmingSubmission(true)
       }
+      setSubmitPhase("confirming_submission")
 
       const submit = (operation: NonNullable<typeof submitOperation.current>) =>
         submitAttemptAction({
@@ -928,8 +952,10 @@ export function AttemptPlayer({
         result = await submit(submitOperation.current)
       }
       if ("error" in result) {
-        if (
-          result.code === "REVISION_CONFLICT" ||
+        if (result.code === "REVISION_CONFLICT") {
+          setHasRevisionConflict(true)
+          setNeedsReload(true)
+        } else if (
           result.code === "ATTEMPT_CLOSED" ||
           result.code === "NOT_AVAILABLE"
         ) {
@@ -960,6 +986,7 @@ export function AttemptPlayer({
       if (!submitted) {
         submitStarted.current = false
         setSubmitting(false)
+        setSubmitPhase("idle")
       }
     }
   }, [
@@ -976,9 +1003,31 @@ export function AttemptPlayer({
     if (submitStarted.current) return
     submitStarted.current = true
     setSubmitting(true)
+    setSubmitPhase(
+      !hasReachedDeadline.current && queue.getSnapshot().pendingCount > 0
+        ? "syncing_answers"
+        : "confirming_submission"
+    )
     setShowSubmitModal(true)
     void startSubmit()
-  }, [startSubmit])
+  }, [queue, startSubmit])
+
+  async function handleDiscardDraftAndReload() {
+    if (
+      hasReachedDeadline.current ||
+      !window.confirm(
+        "Discard the unsynced answers from this tab and load the answers saved on the server?"
+      )
+    )
+      return
+    if (await queue.clearDraft()) {
+      window.location.reload()
+    } else {
+      setSubmissionIssue(
+        "The local draft could not be cleared because another exam tab holds the lock."
+      )
+    }
+  }
 
   const handleTimeUp = useCallback(() => {
     if (hasReachedDeadline.current) return
@@ -1741,155 +1790,34 @@ export function AttemptPlayer({
             onSelectQuestion={(idx) => goToQuestion(idx, Date.now())}
           />
 
-          {/* SUBMIT CONFIRMATION DIALOG */}
-          <Dialog
+          {/* SUBMIT CONFIRMATION & TRANSITION DIALOG */}
+          <AttemptSubmissionDialog
             open={showSubmitModal}
             onOpenChange={(open) => {
               if (!submitting && !confirmingSubmission && !deadlineReached)
                 setShowSubmitModal(open)
             }}
-          >
-            <DialogContent className="max-w-md space-y-4 rounded-none border border-slate-300 bg-white p-6 font-sans text-slate-900 shadow-xl">
-              <DialogHeader className="border-b border-slate-200 pb-3">
-                <DialogTitle className="flex items-center gap-2 text-sm font-bold tracking-tight text-slate-900">
-                  <SendIcon className="size-4 text-blue-600" /> Confirm Exam
-                  Submission
-                </DialogTitle>
-                <DialogDescription className="text-xs text-slate-600">
-                  {deadlineReached
-                    ? "Time is up. The server will grade answers accepted before the deadline."
-                    : "Submit your saved answers for grading? You can leave once the server confirms receipt."}
-                </DialogDescription>
-              </DialogHeader>
-
-              {/* Exam Evaluation Rule Notice */}
-              <div className="flex items-start gap-2 border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
-                <InfoIcon className="mt-0.5 size-4 shrink-0 text-blue-600" />
-                <span>
-                  <strong>Evaluation Note:</strong> Questions marked for review
-                  with a selected answer <strong>will be evaluated</strong>{" "}
-                  towards your final score.
-                </span>
-              </div>
-
-              <div className="divide-y divide-slate-200 border border-slate-200 bg-[#f8fafc] text-xs">
-                <div className="flex items-center justify-between p-2.5">
-                  <span className="text-slate-600">Total Questions:</span>
-                  <span className="font-mono font-bold text-slate-900">
-                    {attempt.questions.length}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between p-2.5">
-                  <span className="font-semibold text-emerald-700">
-                    Answered:
-                  </span>
-                  <span className="font-mono font-bold text-emerald-700">
-                    {totalStats.answered + totalStats.answeredAndMarked}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between p-2.5">
-                  <span className="font-semibold text-red-700">
-                    Not Answered:
-                  </span>
-                  <span className="font-mono font-bold text-red-700">
-                    {totalStats.notAnswered}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between p-2.5">
-                  <span className="font-semibold text-indigo-700">
-                    Marked for Review:
-                  </span>
-                  <span className="font-mono font-bold text-indigo-700">
-                    {totalStats.markedForReview}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between p-2.5">
-                  <span className="text-slate-600">Not Visited:</span>
-                  <span className="font-mono font-bold text-slate-700">
-                    {totalStats.notVisited}
-                  </span>
-                </div>
-              </div>
-
-              {submissionIssue ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {submissionIssue}
-                </p>
-              ) : null}
-
-              <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-2">
-                {submissionIssue &&
-                (needsReload || confirmingSubmission || deadlineReached) ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => window.location.reload()}
-                  >
-                    Reload saved attempt
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={
-                    submitting || confirmingSubmission || deadlineReached
-                  }
-                  onClick={() => !submitting && setShowSubmitModal(false)}
-                  className="rounded-none border border-slate-300 bg-white text-xs font-semibold text-slate-700 shadow-none hover:bg-slate-100 hover:text-slate-900"
-                >
-                  Resume Test
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={beginSubmit}
-                  disabled={submitting || needsReload}
-                  className="flex items-center gap-1.5 rounded-none border border-blue-600 bg-blue-600 text-xs font-bold text-white shadow-none hover:bg-blue-700"
-                >
-                  {submitting ? (
-                    <Loader2Icon className="size-3.5 animate-spin" />
-                  ) : null}
-                  {submitting
-                    ? "Submitting Exam..."
-                    : confirmingSubmission
-                      ? "Retry submission"
-                      : "Submit Test"}
-                </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
-
-          {/* Full-Screen Grading Overlay Modal */}
-          {submitting ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className="fixed inset-0 z-50 flex animate-in flex-col items-center justify-center bg-slate-900/85 text-white backdrop-blur-sm duration-200 fade-in"
-            >
-              <div className="flex max-w-sm flex-col items-center space-y-4 p-6 text-center">
-                <div className="flex size-16 items-center justify-center rounded-full border border-blue-500/40 bg-blue-600/20">
-                  <Loader2Icon
-                    className="size-8 animate-spin text-blue-400"
-                    aria-hidden="true"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <h3 className="text-lg font-bold tracking-tight text-white">
-                    Submitting assessment
-                  </h3>
-                  <p className="text-xs leading-relaxed text-slate-300">
-                    Confirming your saved answers with the exam server…
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 font-mono text-[11px] text-slate-400">
-                  <span className="size-2 animate-pulse rounded-full bg-emerald-400" />
-                  Generating diagnostic scorecard
-                </div>
-              </div>
-            </div>
-          ) : null}
+            assessmentTitle={attempt.assessmentTitle}
+            totalQuestions={attempt.questions.length}
+            stats={totalStats}
+            deadlineAt={attempt.deadlineAt}
+            serverNow={attempt.serverNow}
+            deadlineReached={deadlineReached}
+            submitting={submitting}
+            submitPhase={submitPhase}
+            confirmingSubmission={confirmingSubmission}
+            needsReload={needsReload}
+            hasRevisionConflict={
+              hasRevisionConflict ||
+              queueSnapshot.failure?.code === "REVISION_CONFLICT"
+            }
+            submissionIssue={submissionIssue}
+            pendingSyncCount={queueSnapshot.pendingCount}
+            isOnline={isOnline}
+            onSubmit={beginSubmit}
+            onReloadAttempt={() => window.location.reload()}
+            onDiscardDraftAndReload={handleDiscardDraftAndReload}
+          />
 
           {/* ABANDON ATTEMPT CONFIRMATION */}
           <AlertDialog
