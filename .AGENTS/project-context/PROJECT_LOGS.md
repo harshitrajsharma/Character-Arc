@@ -1516,8 +1516,11 @@ Implemented the two-tier assessment worker trigger optimization on
   already-submitted attempts, rolled-back transactions, and missing/isolated
   configs never dispatch or break submission receipts.
 - **Conditional 30-second recovery polling & history retention:** Added
-  [worker-scheduler.ts](../../lib/tools/mock-tests/worker-scheduler.ts) and
-  documented exact production SQL cutover, rollback (`10 seconds`), and 7-day
-  worker-scoped `cron.job_run_details` cleanup procedures in
+  [worker-scheduler.ts](../../lib/tools/mock-tests/worker-scheduler.ts),
+  integrated [verify-worker-optimization-fixture.ts](../../scripts/verify-worker-optimization-fixture.ts)
+  into the existing PostgreSQL 17 CI job (reusing the CI build artifact on an
+  isolated temporary database), and documented pre-cutover capture, `cron.alter_job`
+  cutover and rollback (`10 seconds`), 7-day completed-history retention, and
+  watermarked idle monitoring in
   [the worker deployment guide](./assessment-worker-deployment.md). Production
   `pg_cron` cutover remains unapplied pending explicit approval.

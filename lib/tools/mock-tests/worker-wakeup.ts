@@ -2,7 +2,7 @@ import { after } from "next/server"
 
 const WORKER_PATH = "/api/internal/assessment-worker"
 const MIN_WORKER_SECRET_LENGTH = 32
-const WAKEUP_TIMEOUT_MS = 8_000
+export const WAKEUP_TIMEOUT_MS = 8_000
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "0.0.0.0"])
 
 export type WorkerEnvironment = Record<string, string | undefined>

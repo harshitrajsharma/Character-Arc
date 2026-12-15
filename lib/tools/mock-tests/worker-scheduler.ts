@@ -55,27 +55,19 @@ BEGIN
 END
 $cron$;`
 
-export const ASSESSMENT_WORKER_CUTOVER_SQL = `SELECT cron.schedule(
-  '${ASSESSMENT_WORKER_CRON_JOB_NAME}',
-  '${ASSESSMENT_WORKER_RECOVERY_INTERVAL}',
-  $schedule$
+export const ASSESSMENT_WORKER_CUTOVER_SQL = `SELECT cron.alter_job(
+  job_id := <VERIFIED_WORKER_JOB_ID>,
+  schedule := '${ASSESSMENT_WORKER_RECOVERY_INTERVAL}',
+  command := $schedule$
 ${ASSESSMENT_WORKER_CONDITIONAL_DISPATCH_SQL}
   $schedule$
 );`
 
-export const ASSESSMENT_WORKER_ROLLBACK_SQL = `SELECT cron.schedule(
-  '${ASSESSMENT_WORKER_CRON_JOB_NAME}',
-  '${ASSESSMENT_WORKER_PREVIOUS_INTERVAL}',
-  $schedule$
-  select net.http_post(
-    url := (select decrypted_secret from vault.decrypted_secrets where name = 'character_arc_worker_url'),
-    headers := jsonb_build_object(
-      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'character_arc_worker_secret'),
-      'Content-Type', 'application/json'
-    ),
-    body := '{}'::jsonb,
-    timeout_milliseconds := 55000
-  );
+export const ASSESSMENT_WORKER_ROLLBACK_SQL = `SELECT cron.alter_job(
+  job_id := <VERIFIED_WORKER_JOB_ID>,
+  schedule := '${ASSESSMENT_WORKER_PREVIOUS_INTERVAL}',
+  command := $schedule$
+<CAPTURED_PREVIOUS_COMMAND>
   $schedule$
 );`
 
@@ -86,7 +78,8 @@ WHERE run_log.jobid = job_def.jobid
     '${ASSESSMENT_WORKER_CRON_JOB_NAME}',
     '${ASSESSMENT_WORKER_RETENTION_JOB_NAME}'
   )
-  AND COALESCE(run_log.end_time, run_log.start_time) < statement_timestamp() - interval '${ASSESSMENT_WORKER_HISTORY_RETENTION_DAYS} days';`
+  AND run_log.end_time IS NOT NULL
+  AND run_log.end_time < statement_timestamp() - interval '${ASSESSMENT_WORKER_HISTORY_RETENTION_DAYS} days';`
 
 export const ASSESSMENT_WORKER_RETENTION_SCHEDULE_SQL = `SELECT cron.schedule(
   '${ASSESSMENT_WORKER_RETENTION_JOB_NAME}',

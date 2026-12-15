@@ -596,6 +596,60 @@ async function main() {
       select: { id: true, status: true },
     })
     assert.ok(completed.every((row) => row.status === "EVALUATED"))
+    // Aborted/timed-out HTTP wake-up preserves durable submission receipt & recovery completes it
+    const abortedAttemptId = await createInProgressAttempt(
+      ctx,
+      null,
+      assessmentMissed
+    )
+    await executeToolActionForPrincipal(
+      {
+        workspaceId: ctx.workspaceId,
+        installationId: ctx.installationId,
+        toolKey: "core.mock-tests",
+        actionKey: "attempt.submit",
+        idempotencyKey: randomUUID(),
+        input: { attemptId: abortedAttemptId, expectedAnswerRevision: 0 },
+      },
+      {
+        actorId: ctx.userId,
+        workspaceId: ctx.workspaceId,
+        invocationSource: "web",
+      }
+    )
+    const abortedDispatch = await controller.dispatch({
+      env: {
+        NODE_ENV: "production",
+        NEXT_PUBLIC_SITE_URL: baseUrl.origin,
+        ASSESSMENT_WORKER_SECRET: workerSecret,
+      },
+      logWarning: () => undefined,
+      fetchImpl: (async () => {
+        throw new DOMException(
+          "The operation was aborted due to timeout",
+          "TimeoutError"
+        )
+      }) as typeof fetch,
+    })
+    assert.equal(abortedDispatch.dispatched, false)
+    assert.equal(await checkAssessmentWorkerEligibility(prisma), true)
+    const recoveredAfterAbort = await controller.dispatch({
+      env: {
+        NODE_ENV: "production",
+        NEXT_PUBLIC_SITE_URL: baseUrl.origin,
+        ASSESSMENT_WORKER_SECRET: workerSecret,
+      },
+    })
+    assert.equal(recoveredAfterAbort.dispatched, true)
+    assert.equal(
+      (
+        await prisma.attempt.findUniqueOrThrow({
+          where: { id: abortedAttemptId },
+          select: { status: true },
+        })
+      ).status,
+      "EVALUATED"
+    )
     assert.equal(await checkAssessmentWorkerEligibility(prisma), false)
     liveHttpVerified = true
   }
