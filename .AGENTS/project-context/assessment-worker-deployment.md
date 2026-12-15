@@ -12,29 +12,161 @@ The application and worker run the same monolith and use the existing PostgreSQL
 
 ## Scheduler
 
-Enable `pg_cron` and `pg_net` through the authorized Supabase dashboard. Put the application endpoint and bearer in project Vault under `character_arc_worker_url` and `character_arc_worker_secret`. Use the dashboard to enter the secret and avoid placing it in SQL history or source. Schedule the bounded worker every ten seconds on a project supporting second intervals. The cron statement queues an HTTPS call and does not execute domain logic inside PostgreSQL. The job, its credentials and the endpoint must all refer to the same environment.
+Character Arc uses a two-tier worker trigger designed for Vercel Hobby and Supabase Free without Redis or external queues:
+
+1. **Immediate post-commit wake-up:** After `executeMockTestsAttemptSubmit` commits an `IN_PROGRESS -> SUBMITTED` transition cleanly (web `submitAttemptAction` or MCP `attempt.submit`, never idempotent replays or rolled-back/already-closed calls), `scheduleAssessmentWorkerWakeUp()` registers a Next.js `after()` callback that sends an authenticated `POST` to `/api/internal/assessment-worker` using `ASSESSMENT_WORKER_SECRET` and trusted server configuration (`NEXT_PUBLIC_SITE_URL` in production, isolated `VERCEL_URL` in preview, loopback-only locally). Best-effort per-instance coalescing deduplicates concurrent burst wake-ups without distributed locks, and any wake-up failure leaves the submission receipt intact because recovery polling handles missed triggers.
+2. **Conditional recovery polling (30-second interval):** Enable `pg_cron` and `pg_net` through the authorized Supabase dashboard and store the application worker endpoint and bearer in Vault under `character_arc_worker_url` and `character_arc_worker_secret`. Avoid placing secrets in SQL history or source. The cron job runs every `30 seconds` (`86,400` idle DB checks/month instead of `259,200`) and performs three separate indexed `EXISTS` checks (`assessment_grading_jobs` `PENDING` with `available_at <= statement_timestamp()` covering `GRADE`/`EVIDENCE`/`RELEASE` and backoff retries; `RUNNING` with `lease_until <= statement_timestamp()` covering stale leases; and `attempts` `'in_progress'` with `deadline_at <= statement_timestamp()` covering expired timed exams) before calling `net.http_post`. When idle, no Vault secrets are decrypted and no HTTP requests are queued. Healthy in-flight `RUNNING` leases do not block independent eligible work lanes.
+
+**Latency trade-off for `30 seconds` recovery polling:** Interactive manual and MCP submissions register an immediate `after()` wake-up so grading starts promptly after commit rather than waiting for the scheduler tick, while unattended expired timed attempts, scheduled `RELEASE` timestamps (`resultReleaseAt`), exponential-backoff retries, and `30s` stale-lease recovery can wait up to ~30 seconds before dispatch (plus bounded worker execution time).
+
+### Pre-cutover capture and baseline (read-only)
+
+Run these read-only queries in the production Supabase SQL Editor **before** modifying the cron job, and save the returned `jobid`, `schedule`, `command`, and `net._http_response` watermark (`baseline_http_response_id`, `baseline_http_response_at`):
 
 ```sql
-select cron.schedule(
-  'character-arc-assessment-worker',
-  '10 seconds',
-  $$
-  select net.http_post(
-    url := (select decrypted_secret from vault.decrypted_secrets where name = 'character_arc_worker_url'),
-    headers := jsonb_build_object(
-      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'character_arc_worker_secret'),
-      'Content-Type', 'application/json'
-    ),
-    body := '{}'::jsonb,
-    timeout_milliseconds := 55000
-  );
-  $$
+-- 1. Capture exact pre-cutover cron job ID, cadence, and command for exact rollback
+SELECT jobid, jobname, schedule, command, active
+FROM cron.job
+WHERE jobname = 'character-arc-assessment-worker';
+
+-- 2. Capture historical HTTP response baseline to separate old vs post-cutover rows
+SELECT
+  COALESCE(MAX(id), 0) AS baseline_http_response_id,
+  MAX(created) AS baseline_http_response_at,
+  COUNT(*) AS total_historical_http_responses
+FROM net._http_response;
+```
+
+### Production cutover SQL (`30 seconds` conditional dispatch via `cron.alter_job`)
+
+Replace `<VERIFIED_WORKER_JOB_ID>` with the `jobid` captured above:
+
+```sql
+SELECT cron.alter_job(
+  job_id := <VERIFIED_WORKER_JOB_ID>,
+  schedule := '30 seconds',
+  command := $schedule$
+DO $cron$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM public.assessment_grading_jobs
+    WHERE status = 'PENDING'::public.assessment_job_status
+      AND available_at <= statement_timestamp()
+  )
+  OR EXISTS (
+    SELECT 1
+    FROM public.assessment_grading_jobs
+    WHERE status = 'RUNNING'::public.assessment_job_status
+      AND lease_until <= statement_timestamp()
+  )
+  OR EXISTS (
+    SELECT 1
+    FROM public.attempts
+    WHERE status = 'in_progress'::public.attempt_status
+      AND deadline_at <= statement_timestamp()
+  )
+  THEN
+    PERFORM net.http_post(
+      url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'character_arc_worker_url'),
+      headers := jsonb_build_object(
+        'Authorization', 'Bearer ' || (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'character_arc_worker_secret'),
+        'Content-Type', 'application/json'
+      ),
+      body := '{}'::jsonb,
+      timeout_milliseconds := 55000
+    );
+  END IF;
+END
+$cron$;
+  $schedule$
 );
 ```
 
-Before enabling traffic, verify repeated HTTP success in the scheduler logs. In an authorized integration environment, create a timed attempt, close the browser, confirm deadline finalization, check grading and check phase recovery after skipping a tick. Verify the HTTP route on the chosen Vercel plan and environment. Preview Deployment Protection can block scheduler requests, so use an approved environment configuration with a reachable protected worker route. Use the dedicated bearer even when another deployment gate is enabled.
+### Cron history retention (`7 days`, completed rows scoped to worker jobs)
 
-Supabase documents second-based scheduling on PostgreSQL 15.1.1.61 and newer and recommends up to eight concurrent cron jobs, each under ten minutes. Vercel Cron uses GET and the documented frequency is daily for Hobby and once per minute for Pro and Enterprise. Those cadences cannot meet the 30-second grade visibility target without another trigger. Vercel Pro lists a USD 20 monthly base with metered compute. Supabase Pro lists USD 25 monthly with compute credits and metered resources. Actual plan, credit, invocation and compute costs depend on the deployment. The trial configuration leaves Vercel Cron and request-triggered `after()` unused. `after()` can accelerate a wake-up under a later measured workload, while recurring processing would still be required for deadline and job recovery. Use the existing supervised CLI worker when a qualified recurring HTTPS scheduler is unavailable. Turn off one execution mode before enabling the other during rollout unless load tests justify the combined concurrency.
+Preview eligible completed rows before scheduling to confirm only Character Arc worker cron history older than 7 days matches and unrelated operational tables/jobs are untouched:
+
+```sql
+SELECT job_def.jobname, COUNT(*) AS completed_rows_eligible
+FROM cron.job_run_details AS run_log
+JOIN cron.job AS job_def ON job_def.jobid = run_log.jobid
+WHERE job_def.jobname IN (
+  'character-arc-assessment-worker',
+  'character-arc-assessment-worker-cron-cleanup'
+)
+  AND run_log.end_time IS NOT NULL
+  AND run_log.end_time < statement_timestamp() - interval '7 days'
+GROUP BY job_def.jobname;
+```
+
+Schedule the daily worker-scoped retention job (`cron.job_run_details` cleanup only):
+
+```sql
+SELECT cron.schedule(
+  'character-arc-assessment-worker-cron-cleanup',
+  '17 3 * * *',
+  $cleanup$
+DELETE FROM cron.job_run_details AS run_log
+USING cron.job AS job_def
+WHERE run_log.jobid = job_def.jobid
+  AND job_def.jobname IN (
+    'character-arc-assessment-worker',
+    'character-arc-assessment-worker-cron-cleanup'
+  )
+  AND run_log.end_time IS NOT NULL
+  AND run_log.end_time < statement_timestamp() - interval '7 days';
+  $cleanup$
+);
+```
+
+### Rollback SQL (restore captured `10 seconds` unconditional dispatch)
+
+Replace `<VERIFIED_WORKER_JOB_ID>` and `<CAPTURED_PREVIOUS_COMMAND>` with the exact `jobid` and `command` recorded in the pre-cutover capture (and restore captured `schedule` if different from `'10 seconds'`):
+
+```sql
+SELECT cron.alter_job(
+  job_id := <VERIFIED_WORKER_JOB_ID>,
+  schedule := '10 seconds',
+  command := $schedule$
+<CAPTURED_PREVIOUS_COMMAND>
+  $schedule$
+);
+
+-- Optional cleanup job removal if rolling back retention as well:
+SELECT cron.unschedule('character-arc-assessment-worker-cron-cleanup');
+```
+
+Before enabling traffic, verify repeated HTTP success in the scheduler logs. In an authorized integration environment, create a timed attempt, close the browser, confirm deadline finalization, check grading and check phase recovery after skipping a tick. Verify the HTTP route on the chosen Vercel plan and environment. Preview Deployment Protection can block scheduler or preview `after()` requests, so use an approved environment configuration with a reachable protected worker route and preserve the `30 seconds` scheduler as recovery backup. Use the dedicated bearer even when another deployment gate is enabled.
+
+Supabase documents second-based scheduling on PostgreSQL 15.1.1.61 and newer and recommends up to eight concurrent cron jobs, each under ten minutes. Vercel Cron uses GET and the documented frequency is daily for Hobby and once per minute for Pro and Enterprise. Those cadences cannot meet the 30-second grade visibility target without another trigger. Vercel Pro lists a USD 20 monthly base with metered compute. Supabase Pro lists USD 25 monthly with compute credits and metered resources. Actual plan, credit, invocation and compute costs depend on the deployment. Use the existing supervised CLI worker when a qualified recurring HTTPS scheduler is unavailable. Turn off one execution mode before enabling the other during rollout unless load tests justify the combined concurrency.
+
+### Free-tier monitoring & idle verification
+
+Use the captured `<baseline_http_response_id>` and `<CUTOVER_TIMESTAMP>` watermark so historical HTTP responses from prior `10s` polling are strictly separated from newly generated post-cutover responses:
+
+```sql
+-- Confirm 30s cron ticks succeed after cutover with zero newly created HTTP responses while idle
+SELECT run_log.status, COUNT(*) AS runs, MIN(run_log.start_time) AS first_run, MAX(run_log.end_time) AS last_run
+FROM cron.job_run_details AS run_log
+JOIN cron.job AS job_def ON job_def.jobid = run_log.jobid
+WHERE job_def.jobname = 'character-arc-assessment-worker'
+  AND run_log.start_time >= '<CUTOVER_TIMESTAMP>'::timestamptz
+GROUP BY run_log.status;
+
+SELECT COUNT(*) AS new_http_responses_since_cutover
+FROM net._http_response
+WHERE id > <baseline_http_response_id>
+  AND created >= '<CUTOVER_TIMESTAMP>'::timestamptz;
+
+SELECT COUNT(*) AS pending_http_requests
+FROM net.http_request_queue;
+```
+
+Monitor both control planes after cutover:
+
+- **Vercel Hobby (`Observability` / `Logs`):** Confirm `/api/internal/assessment-worker` receives zero requests during idle windows and processes only submitted attempts, expiries, releases, and retries without unexpected 5xx responses or Fluid Compute spikes.
+- **Supabase Free (`Reports` / `SQL Editor`):** Track database size, `pg_stat_database` CPU/disk read metrics, active Supavisor client count (`DATABASE_POOL_MAX=4`), `cron.job_run_details` row count for `character-arc-assessment-worker`, newly created `net._http_response` rows (`id > <baseline_http_response_id>`), and periodic authenticated `GET /api/internal/assessment-worker` health (`oldestPendingMs`, `staleLeases`, `expiredAttempts`, and `FAILED` job counts).
 
 - [Supabase Cron](https://supabase.com/docs/guides/cron) and [HTTP scheduling](https://supabase.com/docs/guides/cron/quickstart)
 - [Supabase PostgreSQL connections](https://supabase.com/docs/guides/database/connecting-to-postgres) and [pricing](https://supabase.com/pricing)

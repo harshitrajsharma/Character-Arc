@@ -86,3 +86,51 @@ jobs:
             exit 1
           fi
           ./node_modules/.bin/tsx scripts/verify-tool-release-fixture.ts
+          kill "$server" 2>/dev/null || true
+          wait "$server" 2>/dev/null || true
+
+          node -e '
+            const { Client } = require("pg");
+            (async () => {
+              const client = new Client({ connectionString: "postgresql://fixture:fixture@127.0.0.1:55432/character_arc_fixture" });
+              await client.connect();
+              await client.query("DROP DATABASE IF EXISTS character_arc_worker_fixture");
+              await client.query("CREATE DATABASE character_arc_worker_fixture OWNER fixture");
+              await client.end();
+            })().catch((err) => { console.error(err); process.exit(1); });
+          '
+          cleanup_worker_fixture() {
+            kill "$server" 2>/dev/null || true
+            wait "$server" 2>/dev/null || true
+            node -e '
+              const { Client } = require("pg");
+              (async () => {
+                const client = new Client({ connectionString: "postgresql://fixture:fixture@127.0.0.1:55432/character_arc_fixture" });
+                await client.connect();
+                await client.query("DROP DATABASE IF EXISTS character_arc_worker_fixture WITH (FORCE)");
+                await client.end();
+              })().catch(() => {});
+            '
+          }
+          trap cleanup_worker_fixture EXIT
+          export DATABASE_URL="postgresql://fixture:fixture@127.0.0.1:55432/character_arc_worker_fixture"
+          export DIRECT_URL="postgresql://fixture:fixture@127.0.0.1:55432/character_arc_worker_fixture"
+          export CHARACTER_ARC_RELEASE_DATABASE_URL="postgresql://fixture:fixture@127.0.0.1:55432/character_arc_worker_fixture"
+          export E2E_BASE_URL="http://127.0.0.1:3001"
+          export NEXT_PUBLIC_SITE_URL="http://127.0.0.1:3001"
+          export ASSESSMENT_WORKER_SECRET="ci-worker-optimization-fixture-secret-32c"
+          npm run db:migrate:deploy
+          npm run db:sync-registry
+          ./node_modules/.bin/next start --hostname 127.0.0.1 --port 3001 > "$RUNNER_TEMP/character-arc-worker.log" 2>&1 &
+          server=$!
+          ready=false
+          for retry in {1..60}; do
+            if curl -fsS "$E2E_BASE_URL/login" -o /dev/null; then ready=true; break; fi
+            if ! kill -0 "$server" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then
+            tail -40 "$RUNNER_TEMP/character-arc-worker.log"
+            exit 1
+          fi
+          ./node_modules/.bin/tsx scripts/verify-worker-optimization-fixture.ts
