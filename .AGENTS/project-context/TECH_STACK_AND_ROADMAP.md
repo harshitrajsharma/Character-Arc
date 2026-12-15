@@ -1,5 +1,7 @@
 # Character Arc: Tech Stack and Build Roadmap
 
+This roadmap records early stack choices and proposed build phases. The [product and architecture standards](./product-and-architecture.md) govern current product and capability decisions. Use the [project context index](./README.md) for current implementation contracts and release evidence.
+
 ## Decision Summary
 
 Use PostgreSQL, not MongoDB or another primary NoSQL database.

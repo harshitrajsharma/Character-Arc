@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Legacy handlers predate strict action input types. */
+import { runActionTransaction } from "./action-transaction"
 import crypto from "crypto"
 
 import { prisma } from "@/lib/prisma"
@@ -45,6 +46,7 @@ function toDate(value: unknown): Date | null {
 const SERIALIZABLE_TRANSACTION_ATTEMPTS = 3
 
 async function withExamPrepSerializableTransaction<T>(
+  input: ExecuteToolActionInput,
   operation: (tx: Prisma.TransactionClient) => Promise<T>
 ): Promise<T> {
   let lastError: unknown
@@ -55,7 +57,7 @@ async function withExamPrepSerializableTransaction<T>(
     attempt += 1
   ) {
     try {
-      return await prisma.$transaction(operation, {
+      return await runActionTransaction(prisma, input, operation, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       })
     } catch (error) {
@@ -110,7 +112,7 @@ export async function executeExamPrepCreateExam(
 
   try {
     const blockId = crypto.randomUUID()
-    const result = await withExamPrepSerializableTransaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
       const installation = await tx.toolInstallation.findUniqueOrThrow({
         where: { id: input.installationId, workspaceId: input.workspaceId },
         include: { toolRelease: true },
@@ -225,7 +227,7 @@ export async function executeExamPrepDeleteExam(
   const runId = crypto.randomUUID()
 
   try {
-    const result = await prisma.$transaction(
+    const result = await runActionTransaction(prisma, input,
       async (tx) => {
         const installation = await tx.toolInstallation.findFirstOrThrow({
           where: {
@@ -500,7 +502,7 @@ export async function executeExamPrepCreateSubject(
   const parentExamId = actionInput.examId
 
   try {
-    const result = await withExamPrepSerializableTransaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
       const installation = await tx.toolInstallation.findUniqueOrThrow({
         where: { id: input.installationId, workspaceId: input.workspaceId },
         include: { toolRelease: true },
@@ -653,7 +655,7 @@ export async function executeExamPrepUpdateExam(
   const runId = crypto.randomUUID()
 
   try {
-    const result = await withExamPrepSerializableTransaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
       const installation = await tx.toolInstallation.findUniqueOrThrow({
         where: { id: input.installationId, workspaceId: input.workspaceId },
         include: { toolRelease: true },
@@ -752,7 +754,7 @@ export async function executeExamPrepExamUpdateSettings(
   const runId = crypto.randomUUID()
 
   try {
-    const result = await withExamPrepSerializableTransaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
       const installation = await tx.toolInstallation.findUniqueOrThrow({
         where: { id: input.installationId, workspaceId: input.workspaceId },
         include: { toolRelease: true },
@@ -866,7 +868,7 @@ export function createExamPrepExamSubjectExecutor(
     const actionKey = `exam.${operation}-subject`
 
     try {
-      const result = await withExamPrepSerializableTransaction(async (tx) => {
+      const result = await withExamPrepSerializableTransaction(input, async (tx) => {
         const installation = await tx.toolInstallation.findFirstOrThrow({
           where: {
             id: input.installationId,
@@ -1079,7 +1081,7 @@ export async function executeExamPrepCreateChapter(
   const parentSubjectId = actionInput.subjectId
 
   try {
-    const result = await withExamPrepSerializableTransaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
       const installation = await tx.toolInstallation.findUniqueOrThrow({
         where: { id: input.installationId, workspaceId: input.workspaceId },
         include: { toolRelease: true },
@@ -1226,7 +1228,7 @@ export async function executeExamPrepCreateTopic(
   const parentChapterId = actionInput.chapterId
 
   try {
-    const result = await withExamPrepSerializableTransaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
       const installation = await tx.toolInstallation.findUniqueOrThrow({
         where: { id: input.installationId, workspaceId: input.workspaceId },
         include: { toolRelease: true },
@@ -1376,7 +1378,7 @@ export async function executeExamPrepTopicSetLearning(
   const topicId = actionInput.topicId
 
   try {
-    const result = await withExamPrepSerializableTransaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
       const installation = await tx.toolInstallation.findFirstOrThrow({
         where: {
           id: input.installationId,
@@ -1503,7 +1505,7 @@ export async function executeExamPrepTopicSetProgress(
     "revisionCount" | "practiceCount" | "testCount"
 
   try {
-    const result = await withExamPrepSerializableTransaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
       const installation = await tx.toolInstallation.findFirstOrThrow({
         where: {
           id: input.installationId,
@@ -1651,7 +1653,7 @@ export function createExamPrepTopicRecordEventExecutor(
     const topicId = actionInput.topicId
 
     try {
-      const result = await withExamPrepSerializableTransaction(async (tx) => {
+      const result = await withExamPrepSerializableTransaction(input, async (tx) => {
         const installation = await tx.toolInstallation.findFirstOrThrow({
           where: {
             id: input.installationId,
@@ -1800,7 +1802,7 @@ export function createExamPrepSyllabusItemExecutor(
     const runId = crypto.randomUUID()
 
     try {
-      const result = await prisma.$transaction(async (tx) => {
+      const result = await runActionTransaction(prisma, input, async (tx) => {
         const installation = await tx.toolInstallation.findFirstOrThrow({
           where: { id: input.installationId, workspaceId: input.workspaceId },
           include: { toolRelease: true },
@@ -2055,7 +2057,7 @@ function createExamPrepReorderExecutor(
           : "exam-prep.topic"
 
     try {
-      const result = await withExamPrepSerializableTransaction(async (tx) => {
+      const result = await withExamPrepSerializableTransaction(input, async (tx) => {
         const installation = await tx.toolInstallation.findFirstOrThrow({
           where: {
             id: input.installationId,
@@ -2242,7 +2244,7 @@ export async function executeExamPrepSubjectUpdateSettings(
   }
 
   try {
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await runActionTransaction(prisma, input, async (tx) => {
       const installation = await tx.toolInstallation.findFirst({
         where: {
           id: input.installationId,
@@ -2452,7 +2454,7 @@ export async function executeExamPrepTestRecordCreate(
   if (reservation.replay) return reservation.replay
 
   try {
-    const result = await withExamPrepSerializableTransaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
       const { marksObtained, totalMarks } = validateTestRecordMarks(
         actionInput.marksObtained,
         actionInput.totalMarks
@@ -2616,7 +2618,7 @@ export async function executeExamPrepTestRecordUpdate(
   if (reservation.replay) return reservation.replay
 
   try {
-    const result = await withExamPrepSerializableTransaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
       const validMarks = validateTestRecordMarks(
         actionInput.marksObtained,
         actionInput.totalMarks
@@ -2708,7 +2710,7 @@ export async function executeExamPrepTestRecordDelete(
   if (reservation.replay) return reservation.replay
 
   try {
-    const result = await withExamPrepSerializableTransaction(async (tx) => {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
       const existing = await tx.testRecord.findFirst({
         where: {
           id: actionInput.testRecordId,
@@ -2781,70 +2783,71 @@ export async function executeExamPrepGetSubjectRecommendations(
       "FORBIDDEN"
     )
   }
-  if (typeof actionInput.examId !== "string") {
+  const examId = actionInput.examId
+  if (typeof examId !== "string") {
     throw new ToolActionExecutionError(
       "A valid exam ID is required.",
       "INVALID_INPUT"
     )
   }
 
-  const exam = await prisma.block.findFirst({
-    where: {
-      id: actionInput.examId,
-      workspaceId: input.workspaceId,
-      originToolInstallationId: input.installationId,
-      status: BlockStatus.ACTIVE,
-      archivedAt: null,
-      blockType: { key: "exam-prep.exam" },
-    },
-    select: { id: true, allowAgentAccess: true },
-  })
-
-  if (!exam) {
-    throw new ToolActionExecutionError(
-      "The exam is not available in this Exam Prep installation.",
-      "NOT_AVAILABLE"
-    )
-  }
-  if (principal.invocationSource !== "web" && !exam.allowAgentAccess) {
-    throw new ToolActionExecutionError(
-      "Agent access is not enabled for this exam.",
-      "FORBIDDEN"
-    )
-  }
-
-  let visibleAgentBlocks: Set<string> | null = null
-  if (principal.invocationSource !== "web") {
-    const [blockCount, recordCount] = await Promise.all([
-      prisma.block.count({ where: { workspaceId: input.workspaceId, originToolInstallationId: input.installationId, status: "ACTIVE", archivedAt: null } }),
-      prisma.testRecord.count({ where: { workspaceId: input.workspaceId, userId: actorId } }),
-    ])
-    if (blockCount > 2000 || recordCount > 2000) throw new ToolActionExecutionError("This workspace exceeds the agent recommendation budget. Use bounded exam/subject discovery and subject.get-progress instead.", "NOT_AVAILABLE")
-    const visible = await prisma.block.findMany({ where: { workspaceId: input.workspaceId, originToolInstallationId: input.installationId, status: "ACTIVE", archivedAt: null, allowAgentAccess: true }, select: { id: true }, take: 2001 })
-    if (visible.length > 2000) throw new ToolActionExecutionError("Use bounded subject discovery for this workspace.", "NOT_AVAILABLE")
-    visibleAgentBlocks = new Set(visible.map((block) => block.id))
-  }
-  const generatedAt = new Date()
-  const rawSubjects = await getExamDashboardData(
-    exam.id,
-    input.workspaceId,
-    input.installationId,
-    actorId
-  )
-  const subjects = visibleAgentBlocks ? filterAgentVisibleSubjects(rawSubjects, visibleAgentBlocks) : rawSubjects
-  const recommendationOutput = generateExamSubjectRecommendations({
-    subjects,
-    now: generatedAt,
-  })
-  const data = {
-    examId: exam.id,
-    generatedAt: generatedAt.toISOString(),
-    recommendations: recommendationOutput,
-  } as unknown as Record<string, JsonValue>
   const runId = crypto.randomUUID()
-
   try {
-    await prisma.$transaction(async (tx) => {
+    const { exam, data } = await runActionTransaction(prisma, input, async (tx) => {
+      const exam = await tx.block.findFirst({
+        where: {
+          id: examId,
+          workspaceId: input.workspaceId,
+          originToolInstallationId: input.installationId,
+          status: BlockStatus.ACTIVE,
+          archivedAt: null,
+          blockType: { key: "exam-prep.exam" },
+        },
+        select: { id: true, allowAgentAccess: true },
+      })
+
+      if (!exam) {
+        throw new ToolActionExecutionError(
+          "The exam is not available in this Exam Prep installation.",
+          "NOT_AVAILABLE"
+        )
+      }
+      if (principal.invocationSource !== "web" && !exam.allowAgentAccess) {
+        throw new ToolActionExecutionError(
+          "Agent access is not enabled for this exam.",
+          "FORBIDDEN"
+        )
+      }
+
+      let visibleAgentBlocks: Set<string> | null = null
+      if (principal.invocationSource !== "web") {
+        const [blockCount, recordCount] = await Promise.all([
+          tx.block.count({ where: { workspaceId: input.workspaceId, originToolInstallationId: input.installationId, status: "ACTIVE", archivedAt: null } }),
+          tx.testRecord.count({ where: { workspaceId: input.workspaceId, userId: actorId } }),
+        ])
+        if (blockCount > 2000 || recordCount > 2000) throw new ToolActionExecutionError("This workspace exceeds the agent recommendation budget. Use bounded exam/subject discovery and subject.get-progress instead.", "NOT_AVAILABLE")
+        const visible = await tx.block.findMany({ where: { workspaceId: input.workspaceId, originToolInstallationId: input.installationId, status: "ACTIVE", archivedAt: null, allowAgentAccess: true }, select: { id: true }, take: 2001 })
+        if (visible.length > 2000) throw new ToolActionExecutionError("Use bounded subject discovery for this workspace.", "NOT_AVAILABLE")
+        visibleAgentBlocks = new Set(visible.map((block) => block.id))
+      }
+      const generatedAt = new Date()
+      const rawSubjects = await getExamDashboardData(
+        exam.id,
+        input.workspaceId,
+        input.installationId,
+        actorId,
+        tx
+      )
+      const subjects = visibleAgentBlocks ? filterAgentVisibleSubjects(rawSubjects, visibleAgentBlocks) : rawSubjects
+      const recommendationOutput = generateExamSubjectRecommendations({
+        subjects,
+        now: generatedAt,
+      })
+      const data = {
+        examId: exam.id,
+        generatedAt: generatedAt.toISOString(),
+        recommendations: recommendationOutput,
+      } as unknown as Record<string, JsonValue>
       const installation = await tx.toolInstallation.findFirstOrThrow({
         where: {
           id: input.installationId,
@@ -2867,8 +2870,8 @@ export async function executeExamPrepGetSubjectRecommendations(
           credentialId: principal.credential?.id,
           credentialSource: principal.credential?.source,
           idempotencyKey: input.idempotencyKey,
-          inputHash: hashInput(actionInput),
-          manifestHash: hashInput(installation.toolRelease.manifest),
+          inputHash: crypto.createHash("sha256").update(JSON.stringify(actionInput)).digest("hex"),
+          manifestHash: crypto.createHash("sha256").update(JSON.stringify(installation.toolRelease.manifest)).digest("hex"),
           status: ToolRunStatus.RUNNING,
           startedAt: generatedAt,
           payload: { create: { input: { examId: exam.id } } },
@@ -2892,6 +2895,7 @@ export async function executeExamPrepGetSubjectRecommendations(
           },
         },
       })
+      return { exam, data }
     })
 
     return {

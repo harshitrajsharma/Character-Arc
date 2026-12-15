@@ -1247,9 +1247,10 @@ export async function getWeakTopics(
   workspaceId: string,
   userId: string,
   limit = 20,
-  agentOnly = false
+  agentOnly = false,
+  db: Prisma.TransactionClient = prisma
 ): Promise<WeakTopic[]> {
-  const rows = await prisma.topicProgress.findMany({
+  const rows = await db.topicProgress.findMany({
     where: {
       workspaceId,
       userId,

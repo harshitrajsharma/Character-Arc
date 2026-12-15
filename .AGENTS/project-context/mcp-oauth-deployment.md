@@ -2,6 +2,8 @@
 
 The same HTTPS `/api/mcp` route accepts workspace developer keys and resource-bound OAuth access tokens. Supabase Auth handles OAuth client registration, authorization code exchange, exact registered redirects, PKCE, refresh rotation and provider revocation. Character Arc records one grant per user and registered client, with an explicitly selected workspace and either read access or a bounded set of learning mutations. The token hook attaches the canonical resource audience and a version of the grant. Both discovery and invocation apply the same scope, role, installation, tool grant and resource visibility checks. Browser sessions and OAuth tokens are kept on separate verification paths. Audit runs preserve the connection or developer-key record ID and authentication source.
 
+The [MCP capability philosophy](./product-and-architecture.md#mcp-capability-philosophy) governs what a connection can do. See [current capability coverage](./mcp-production-readiness.md#current-capability-coverage-and-gaps) for the operations eligible under Read & Write and developer keys.
+
 ## Staging configuration
 
 1. Use a disposable authorized Supabase project and an HTTPS Vercel deployment with dedicated credentials. Set `NEXT_PUBLIC_SITE_URL` to the single canonical application origin and `NEXT_PUBLIC_SUPABASE_URL` to that project's HTTPS origin. Preview and production resources use different audiences. Never use production OAuth credentials in a preview.

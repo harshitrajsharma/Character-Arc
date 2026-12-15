@@ -11,6 +11,7 @@
  * The tool is free-only: no AI call anywhere. External agents reach these via
  * `executeToolAction` through the future MCP server.
  */
+import { runActionTransaction } from "./action-transaction"
 import crypto from "node:crypto"
 import { z } from "zod"
 import { manageAssessment } from "./mock-tests/assessment-management"
@@ -493,7 +494,7 @@ async function runWriteAction(args: {
     args.validate?.()
     if (args.atomicReservation) {
       const accept = () =>
-        withMockTestsSerializableTransaction(async (tx) => {
+        withMockTestsSerializableTransaction(args.input, async (tx) => {
           const reserved = await reserveMockTestsRun(
             args.input,
             args.principal,
@@ -528,7 +529,7 @@ async function runWriteAction(args: {
       args.actionInput
     )
     if (reservation.replay) return reservation.replay
-    return await withMockTestsSerializableTransaction((tx) =>
+    return await withMockTestsSerializableTransaction(args.input, (tx) =>
       args.execute(tx, reservation!, args.principal.actorId as string)
     )
   } catch (error) {
@@ -871,7 +872,7 @@ export const executeMockTestsAssessmentGetQuestions = {
     requireActorFor(principal)
 
     try {
-      const result = await prisma.$transaction(async (tx) => {
+      const { result, runId } = await runReadAction(input, principal, handlerVersion, async (tx) => {
         const assessment = await tx.assessment.findFirst({
           where: {
             blockId: actionInput.assessmentId,
@@ -947,12 +948,6 @@ export const executeMockTestsAssessmentGetQuestions = {
           },
         }
       })
-      const runId = await recordReadRun(
-        input,
-        principal,
-        handlerVersion,
-        result
-      )
       return {
         status: "succeeded",
         runId,
@@ -2660,7 +2655,7 @@ export const executeMockTestsAttemptGetAnalysis = {
     const actorId = requireActorFor(principal)
 
     try {
-      const result = await prisma.$transaction(async (tx) => {
+      const { result, runId } = await runReadAction(input, principal, handlerVersion, async (tx) => {
         const attempt = await tx.attempt.findFirst({
           where: {
             id: actionInput.attemptId,
@@ -2835,7 +2830,8 @@ export const executeMockTestsAttemptGetAnalysis = {
           input.workspaceId,
           actorId,
           10,
-          principal.invocationSource !== "web"
+          principal.invocationSource !== "web",
+          tx
         )
 
         return {
@@ -2859,12 +2855,6 @@ export const executeMockTestsAttemptGetAnalysis = {
         }
       })
 
-      const runId = await recordReadRun(
-        input,
-        principal,
-        handlerVersion,
-        result
-      )
       return {
         status: "succeeded",
         runId,
@@ -2891,22 +2881,16 @@ export const executeMockTestsAssessmentGetWeakTopics = {
     const limit = actionInput.limit ?? 20
 
     try {
-      const weakTopics = await getWeakTopics(
-        input.workspaceId,
-        actorId,
-        limit,
-        principal.invocationSource !== "web"
-      )
-      const result = {
-        rootBlockId: undefined,
-        data: { weakTopics },
-      }
-      const runId = await recordReadRun(
-        input,
-        principal,
-        handlerVersion,
-        result
-      )
+      const { result, runId } = await runReadAction(input, principal, handlerVersion, async (tx) => {
+        const weakTopics = await getWeakTopics(
+          input.workspaceId,
+          actorId,
+          limit,
+          principal.invocationSource !== "web",
+          tx
+        )
+        return { data: { weakTopics } }
+      })
       return {
         status: "succeeded",
         runId,
@@ -2925,17 +2909,18 @@ export const executeMockTestsAssessmentGetWeakTopics = {
 // ---------------------------------------------------------------------------
 
 /** Read actions create a fresh, non-replayed ToolRun (like exam.get-*). */
-async function recordReadRun(
+async function runReadAction<T extends { rootBlockId?: string; data: Record<string, JsonValue> }>(
   input: ExecuteToolActionInput,
   principal: ToolExecutionPrincipal,
   handlerVersion: string,
-  result: { rootBlockId?: string; data: Record<string, JsonValue> }
-): Promise<string> {
+  read: (tx: Prisma.TransactionClient) => Promise<T>
+) {
   const runId = crypto.randomUUID()
-  const output: Record<string, JsonValue> = { data: result.data }
-  if (result.rootBlockId) output.rootBlockId = result.rootBlockId
+  return runActionTransaction(prisma, input, async (tx) => {
+    const result = await read(tx)
+    const output: Record<string, JsonValue> = { data: result.data }
+    if (result.rootBlockId) output.rootBlockId = result.rootBlockId
 
-  await prisma.$transaction(async (tx) => {
     const installation = await tx.toolInstallation.findFirstOrThrow({
       where: {
         id: input.installationId,
@@ -2970,8 +2955,8 @@ async function recordReadRun(
         },
       },
     })
+    return { result, runId }
   })
-  return runId
 }
 
 function requireActorFor(principal: ToolExecutionPrincipal): string {

@@ -17,6 +17,33 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-15 — Phase 1 shared authorization and release safety
+
+- Bound module-owned capability metadata to reviewed release versions and connected MCP discovery, trusted execution and diagnostics to the same decision. OAuth and developer-key scope remains on the frozen compatibility profile. Installed release, credential status and current membership are rechecked before dispatch.
+- Separated immutable staging from targeted compare-and-set activation. Added serializable rollback receipts, reviewed exact 1.4.0/1.4.1 bridge bindings and CI fingerprint validation. Historical same-version changes in `b328bf8` require a controlled cutover. [Release safety contract](./tool-architecture-rules.md#3-database-publication-and-activation)
+
+### 2026-12-15 — Phase II capability architecture review
+
+- Refined consent to use stable capability IDs and approved major versions. Compatible tools can ship under an existing grant within the same authority. Added standing private-practice publication, distinct external audience approvals, and scoped developer-key compatibility. [Revised architecture](./human-agent-capability-architecture.md)
+- Reclassified publication and participation, estimated call counts and payloads for five workflows, and defined exact registry activation and rollback gates. The 68-action source inventory remains separate from the target policy. [Action matrix](./mcp-capability-matrix.md#phase-ii-proposed-action-authorization)
+
+### 2026-12-15 — Phase II human and agent capability architecture proposal
+
+- Proposed versioned manifest capabilities, explicit OAuth consent, shared discovery and execution checks, bounded assessment authoring, and separate approval for publication and sharing. Documented the release lifecycle, migration and rollback constraints, and acceptance scenarios. [Architecture proposal](./human-agent-capability-architecture.md)
+- Classified all 68 current declarations against the proposed policy, including the five paused Goals & Paths actions. Kept the verified audit matrix and proposed authorization dispositions distinct. [Action classification](./mcp-capability-matrix.md#phase-ii-proposed-action-authorization)
+
+### 2026-12-15 — MCP discovery and capability audit
+
+- Traced the nine reported Exam Prep tools and 11 additional OAuth-eligible Mock Tests actions through the checked-in registry, action authorization, and protocol. The isolated OAuth harness reproduced the exact nine-tool list with a stale Mock Tests release. Other registry and grant faults can produce the same inventory, and the raw hosted list remains unverified.
+- Added `npm run mcp:audit` for read-only, explicitly targeted registry and role comparisons. It replays discovery and follows every cursor without tool invocation. The OAuth suite now checks healthy and stale discovery and the developer-key second page. [Audit report and action matrix](./mcp-capability-audit.md)
+
+### 2026-12-15 — Canonical product and architecture standards
+
+- Established the human-first, agent-native product standard, shared domain and persistence rules, capability parity and permission boundaries, assessment lifecycle, and MCP principles. [Product and architecture standards](./product-and-architecture.md)
+- Replaced the context index's early AI-memory thesis and architecture summary with authoritative references. Retained the early roadmap and product exploration as historical proposals. Linked the standards from the agent instructions and the existing domain guides. [Project context](./README.md)
+- Updated MCP readiness against the dispatcher, manifests, and OAuth allowlist. Documented the remaining scoped authoring gaps, distinct from current developer-key and OAuth verification. [MCP readiness](./mcp-production-readiness.md#current-capability-coverage-and-gaps)
+- Scope and verification covered repository documentation and links. Application code, schema and authorization policies were outside this change.
+
 ### 2026-12-15 — Responsive Settings split-pane composition, ancestor breadcrumbs, and browser-history navigation
 
 - **Context & Motivation**: Replaced the desktop top-header + sidebar hybrid Settings layout with a clean full-height split-pane experience matching Ambient Spatial UI, removed desktop root/Clean-state chrome clutter, eliminated duplicate title repetition in nested breadcrumbs, and synchronized hierarchical Settings navigation with browser session history (`Back` / `Forward` / Android system Back) alongside scoped unsaved-change reconciliation.
@@ -1428,3 +1455,13 @@ The Settings journey covered nine viewports, failed-save recovery, contextual
 focus, and persistence. The assessment and mobile Exam Prep browser journeys
 passed. Before-and-after captures and the footer recording are in ignored
 `scratch/` output.
+
+### 2026-12-15 — Phase 1 independent review corrections
+
+Protected manifest CI now supports verified pre-ledger history. Hosted operator
+tools share explicit Supabase target identity and strict TLS configuration.
+Dispatched native and MCP actions recheck authorization in Serializable
+transactions. Replay binds to the credential and rechecks community visibility.
+Registry staging preserves shared metadata and inactive pointer recovery requires
+an explicit, fingerprint-bound compare-and-set. PostgreSQL race integration and
+authenticated browser regression are recorded in [the handoff](./phase-1-handoff.md).

@@ -2,6 +2,8 @@
 
 Exam Prep and Assessments are Character Arc's built-in learning modules. Workspace identity, settings, navigation and MCP connectivity remain platform capabilities. Goals & Paths remains paused. The modules continue to use the first-party registry, existing installation IDs, versioned manifests, grants, audit records and canonical domain handlers. MCP exposes individual operations using the existing tool names.
 
+The [product and architecture standards](./product-and-architecture.md) govern manual and agent workflows for both modules. This document describes their provisioning and implementation contracts.
+
 ## Provisioning and compatibility
 
 Personal workspace creation provisions both native modules and their initial grants in the ownership transaction. During cold verified-user provisioning, a legacy personal workspace owned by its creator receives only missing native installation rows. Existing rows of any status keep their release reference, configuration and grants. Explicitly disabled or removed rows stay disabled until the owner chooses **Restore access**. Navigation visibility remains independent of authorization.

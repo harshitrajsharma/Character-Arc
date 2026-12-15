@@ -1,8 +1,21 @@
 # Project Context
 
-Detailed implementation choices and build order are documented in [TECH_STACK_AND_ROADMAP.md](./TECH_STACK_AND_ROADMAP.md). The current reusable entity and relationship architecture is documented in [GENERIC_BLOCK_MODEL.md](./GENERIC_BLOCK_MODEL.md); it supersedes the earlier page-model draft.
+## Normative standards
 
-Tool and database layer rules live in [tool-architecture-rules.md](./tool-architecture-rules.md), and the Mock Tests & Community Hub platform architecture is documented in [mock-tests-community-architecture.md](./mock-tests-community-architecture.md).
+Read the [product and architecture standards](./product-and-architecture.md)
+before making product, domain, authorization, assessment, or agent-capability
+decisions. They define the human-first, agent-native product, shared architecture,
+human and agent capability model, assessment lifecycle, and MCP philosophy.
+
+## Current implementation and verification
+
+[Tool and data-layer rules](./tool-architecture-rules.md) govern registry and
+server-side implementation. [GENERIC_BLOCK_MODEL.md](./GENERIC_BLOCK_MODEL.md)
+defines the reusable entity and relationship model and supersedes the earlier
+page-model draft. [Native learning modules](./native-learning-modules.md)
+describes provisioning and compatibility. [Mock Tests and Community Hub
+architecture](./mock-tests-community-architecture.md) documents assessment
+implementation, including publication, attempts, grading, and result release.
 
 Automated testing practices and headless browser guidelines live in [e2e-testing-guide.md](./e2e-testing-guide.md).
 
@@ -10,7 +23,12 @@ Historical updates and architecture decisions are recorded in [PROJECT_LOGS.md](
 
 The November release connects [subject Tests and Assessments](./subject-assessment-integration.md),
 replaces Today with [Workspace home and navigation](./workspace-home-navigation.md),
-and defines the [MCP production contract](./mcp-production-readiness.md).
+and establishes the initial MCP production contract. [MCP readiness](./mcp-production-readiness.md)
+tracks current action coverage, credential limits, and capability gaps.
+[MCP capability audit](./mcp-capability-audit.md) traces discovery, records
+isolated OAuth protocol evidence, and links the action matrix and diagnostic.
+[OAuth deployment and verification](./mcp-oauth-deployment.md) records current
+consent, deployment prerequisites, and client verification.
 [Installation lifecycle](./tool-installation-lifecycle.md) explains initial
 provisioning, explicit grants and fail-closed reads. Release verification and
 deployment boundaries are tracked in [release readiness](./release-readiness-2026-11.md).
@@ -43,144 +61,32 @@ The anonymous landing page's product story, example-workspace interaction,
 server rendering and responsive verification are documented in
 [Landing page design](./landing-page-design.md).
 
-## Working Name
+## Design proposals under review
 
-Character Arc is a platform of AI-operable tools that help people make progress and retain the outcomes.
+[Human and agent capability architecture](./human-agent-capability-architecture.md)
+proposes the shared authorization model, assessment authoring workflow, consent
+migration, registry rollout, and acceptance tests. The [action matrix](./mcp-capability-matrix.md#phase-ii-proposed-action-authorization)
+separates its target policy from the verified current inventory.
 
-## One-Line Pitch
+## Historical plans and proposals
 
-Install the tools you need, use them yourself or through any AI agent, and see your plans, practice, decisions, skills, and progress in one trustworthy place.
+The former Product Thesis, Product Mental Model, and Core Architecture
+summaries are superseded by the [product and architecture standards](./product-and-architecture.md).
+The [tech stack and build roadmap](./TECH_STACK_AND_ROADMAP.md) records early
+technology decisions and build phases. Current implementation contracts and
+release evidence are linked above.
 
-Power-user version:
+The exploration below retains earlier proposals for local wikis, a general
+tools catalog, and expansion beyond learning and assessment. It records design
+history. Follow the implementation contracts above for shipped functionality.
 
-Bring your own AI. Character Arc gives ChatGPT, Claude, Antigravity, and local agents strict tools, durable context, and a visual outcome layer while the most private context can remain in a local LLM-wiki.
-
-## Core Problem
-
-People are overwhelmed because their life context is scattered across notes, chats, calendars, task apps, documents, and memory. AI chats help in the moment, but they often lose the bigger picture.
-
-Power users can maintain a local LLM-wiki in Markdown and use it as a long-term memory layer for AI agents, but that workflow is too technical for normal users. Normal users need the same benefits through a simple app and clear workflows.
-
-## Product Thesis
-
-The app should become the structured memory and outcome layer between humans and AI assistants.
-
-Character Arc is not primarily an AI chatbot, a notes application, or a collection of API integrations. It is a platform of strict, installable tools that turn AI-generated content and human activity into durable, measurable outcomes.
-
-Users should not need to pay for AI in every app. They should be able to use the AI assistant they already trust, while Character Arc provides centralized structured context, safe sync, and tools that the assistant can call.
-
-The app itself should not feel strict or rigid. The app should feel flexible, useful, and human-friendly. The strictness should live inside the tools.
-
-Each tool should manage a specific domain with:
-
-- A strict data model.
-- Clear actions.
-- Validation rules.
-- Permission boundaries.
-- A memory/context slice for that domain.
-- Computed outcomes that can be shown in the UI.
-
-The frontend is the beautiful view layer for the outcomes of those tools. The database is the centralized outcome store. The agent layer is how ChatGPT, Claude, local agents, MCP clients, APIs, and CLIs operate on those tools.
-
-## Target Users
-
-- Initial wedge: students preparing for competitive exams and managing long-term goals.
-- Professionals managing personal productivity and life admin.
-- Founders, freelancers, and creators who need a durable operating system for decisions, tasks, plans, and reflections.
-- Power users who want local Markdown/Obsidian workflows plus cloud sync.
-- Normal users who only want a browser app and AI-chat tool access.
-
-The product is designed for everyone, with exam preparation as the initial focus. Exam preparation is the first complete use case, not the permanent boundary of the product.
-
-## User-Facing Promise
-
-Chat with AI about your life. Character Arc turns messy thoughts into goals, plans, tasks, reflections, and memory you can actually use.
-
-## Important Framing
-
-Lead with the human benefit, not the infrastructure.
-
-Good framing:
-
-- "The memory and action layer for your AI life."
-- "A private operating system for your goals, tasks, decisions, and reflections."
-- "Use ChatGPT, Claude, or any AI assistant with structured context you control."
-
-Avoid leading with:
-
-- "An LLM-wiki sync platform."
-- "An MCP server with JSON inference."
-- "A local Markdown context database."
-
-Those are important implementation and power-user features, but they should not be the first thing normal users hear.
-
-## Product Mental Model
-
-Character Arc has three things that users can understand independently:
-
-1. Tools
-   - Add structured capabilities to Character Arc.
-   - Examples: Exam Prep, Quiz, Flashcards, Career Compass, Skill Graph, Daily Planning.
-   - Each installed tool gets its own working pages, data model, actions, analytics, and agent interface.
-
-2. Connectors
-   - Connect external services and data sources.
-   - Examples: Google Calendar, Todoist, Notion, Obsidian workflows, email, cloud storage.
-   - Connectors move permitted data between services. They do not define the user's life model.
-
-3. AI agents
-   - Create, read, and update content through a tool's strict actions.
-   - The agent can be Character Arc AI on a paid plan or an external agent such as ChatGPT, Claude, Antigravity, or another MCP/API client.
-   - The agent supplies intelligence and generated content. Character Arc supplies structure, permissions, memory, analytics, and presentation.
-
-The user should never need to understand every capability. A central Tools page shows available and installed tools, similar to how AI applications present connectors. Users install only what is relevant to them, and uninstalled tools stay out of their daily experience.
-
-### Relationship Between the Three Systems
-
-- Character Arc is the structured action, outcome, analytics, and view layer.
-- The LLM-wiki is the optional local memory and private-context layer.
-- ChatGPT, Claude, Antigravity, Character Arc AI, and other agentic applications are the reasoning and content-generation layer.
-
-Character Arc remains useful without an LLM-wiki and without an external AI connection. Normal users can use installed tools directly in the web app. Power users can combine all three systems for deeper context and automation.
-
-## Core Architecture
-
-Character Arc has four layers:
-
-1. Cloud app for normal users
-   - Browser-friendly dashboard.
-   - Goals, tasks, habits, notes, reflections, memories, and plans.
-   - Structured database for synced operational context.
-   - Beautiful visual components for users who do not want to read raw Markdown.
-
-2. AI tool layer
-   - MCP server.
-   - REST API.
-   - CLI.
-   - Tool endpoints for ChatGPT, Claude, local agents, and future integrations.
-   - Lets users bring their own AI instead of paying for another bundled AI assistant everywhere.
-   - Tools are not just wrappers around external APIs. A Character Arc tool owns structured context and progress state for a domain in the user's life.
-
-3. Agentic application layer
-   - Character Arc AI for paid users and guided demonstration.
-   - External AI applications such as ChatGPT, Claude, Antigravity, and other MCP-capable agents.
-   - Agents use explicit tool actions instead of writing arbitrary data directly to the database.
-   - Users can bring their existing AI subscription instead of paying for intelligence in every application.
-
-4. Local LLM-wiki layer for power users
-   - Local Markdown files viewable in Obsidian or any editor.
-   - Stores highly personal context that may never be synced.
-   - Agents can infer structured data from selected Markdown sections.
-   - User controls what is synced to the centralized app.
-   - A Character Arc CLI creates, validates, indexes, upgrades, and selectively syncs the wiki so users do not need to design it manually.
-
-## Local Wiki Setup and CLI
+### Local Wiki Setup and CLI
 
 Normal users cannot be expected to understand Markdown schemas, YAML frontmatter, agent instruction files, folder conventions, cross-links, or sync policies. Character Arc must provide a CLI that creates and maintains a usable LLM-wiki for them.
 
 The CLI is one optional bridge to local ownership, not a prerequisite for using Character Arc. A normal user can use the cloud app without a local wiki. A user who wants local files should be able to obtain a working wiki without designing the system or manually entering terminal commands.
 
-### Setup paths
+#### Setup paths
 
 The app should present three setup paths, ordered from simplest to most advanced:
 
@@ -201,7 +107,7 @@ The app should present three setup paths, ordered from simplest to most advanced
 
 The same generator and validation library should power all three paths so downloaded, agent-created, and CLI-created wikis behave consistently.
 
-### Standards boundary
+#### Standards boundary
 
 The generated wiki should conform to Google Cloud's Open Knowledge Format (OKF). OKF defines a portable structural format rather than a complete personal knowledge schema:
 
@@ -219,7 +125,7 @@ The concrete Goals and Paths mapping is defined in
 of truth for Arc names, Markdown fields, stable body sections, YAML export, and
 schema compatibility.
 
-### Generated starter bundle
+#### Generated starter bundle
 
 A starter wiki may look like:
 
@@ -252,7 +158,7 @@ progress-wiki/
 
 Only relevant folders should be created during guided setup. Installing the Exam Prep tool can add exam and learning templates later; installing Career Compass can add career-path and decision templates. The wiki should grow with the user's installed tools instead of overwhelming them with an empty universal taxonomy.
 
-### CLI responsibilities
+#### CLI responsibilities
 
 The CLI should:
 
@@ -281,7 +187,7 @@ Suggested command surface:
 - `Character Arc connect <agent>` - configure or explain agent access.
 - `Character Arc doctor` - diagnose setup and compatibility problems.
 
-### Normal-user experience
+#### Normal-user experience
 
 The default action in the web app should be `Download my wiki`. `Set up with AI` and `CLI setup` can appear as alternative options. Users should not have to understand the terms CLI, YAML, schema, or OKF to complete the default flow.
 
@@ -299,13 +205,13 @@ The generated AI setup prompt should be transparent and inspectable. It should s
 
 A production version can add a desktop companion for automatic updates, filesystem watching, and sync. This should improve convenience without turning the local Markdown bundle into a proprietary format.
 
-### Local tools versus cloud tools
+#### Local tools versus cloud tools
 
 The CLI includes deterministic local utilities for creating, validating, linking, searching, migrating, and syncing files. These are maintenance tools, distinct from installable Character Arc domain tools such as Exam Prep and Career Compass.
 
 An AI agent may propose or update knowledge through declared actions, but deterministic rules such as validation, privacy filtering, schema migration, and sync selection must be enforced by code rather than left to model judgment.
 
-## Tool Philosophy
+### Tool Philosophy
 
 Character Arc is a set of domain tools plus a shared context/outcome store.
 
@@ -320,7 +226,7 @@ Examples:
 
 The tool should be strict so agents have reliable rails. The app should be approachable so normal users can understand the outcomes without needing to understand the tool internals.
 
-### Definition of a Character Arc Tool
+#### Definition of a Character Arc Tool
 
 Every Character Arc tool must include:
 
@@ -354,7 +260,7 @@ This is the product's most important technical contract:
 
 > AI creates and reasons. Tools constrain and record. The frontend explains and visualizes. The user approves and owns.
 
-### Tools Page
+#### Tools Page
 
 The Tools page is the central capability catalog.
 
@@ -367,7 +273,7 @@ It should support:
 - Separating student, career, productivity, health, finance, and general-life categories without forcing any category on the user.
 - Displaying which agents and connectors can access each tool.
 
-### Connectors Page
+#### Connectors Page
 
 The Connectors page is separate from the Tools page because the concepts have different responsibilities.
 
@@ -392,7 +298,7 @@ Reference pattern:
 
 `C:\Users\sharm\Desktop\Projects\Character Arc` is a small example of the pattern. It is a single exam-preparation progress tool with a structured model for subjects, chapters, topics, learning, revision, practice, tests, exam metadata, dashboard progress, analytics, and MCP tool access. Character Arc should generalize this pattern into many life tools while keeping each tool's domain state strict and inspectable.
 
-## Privacy Model
+### Privacy Model
 
 The product must treat personal context as sensitive by default.
 
@@ -404,7 +310,7 @@ Suggested privacy levels:
 
 The demo and product should make this control obvious.
 
-## Character Arc MVP
+### Character Arc MVP
 
 The MVP version proves one core loop through the Exam Prep tool:
 
@@ -432,11 +338,11 @@ Recommended core surfaces:
 
 Career Compass is strategically important but should be a polished preview or lightweight secondary flow if implementation time is limited. The judged demo should prioritize one end-to-end system with real stored outcomes over many shallow modules.
 
-## Flagship Tool: Exam Prep
+### Flagship Tool: Exam Prep
 
 Exam Prep generalizes the working ideas in Character Arc into a complete Character Arc tool for competitive-exam preparation.
 
-### Structured context
+#### Structured context
 
 The tool stores:
 
@@ -448,7 +354,7 @@ The tool stores:
 - Learning, revision, practice, test, and confidence state per topic.
 - User attempts, answers, time taken, hints used, accuracy, and error type.
 
-### Agent responsibilities
+#### Agent responsibilities
 
 An authorized AI agent can:
 
@@ -461,7 +367,7 @@ An authorized AI agent can:
 
 Generated questions must record their source type. Past-paper questions, user-provided questions, and AI-generated questions must be visually distinguishable. AI-generated content should be reviewable and should not be presented as an official past question.
 
-### User experience
+#### User experience
 
 The Exam Prep frontend should include:
 
@@ -474,7 +380,7 @@ The Exam Prep frontend should include:
 - Weak-area queue and suggested next actions.
 - Test and practice history so progress remains inspectable.
 
-### Outcome model
+#### Outcome model
 
 The tool should compute outcomes from evidence rather than relying only on self-ratings:
 
@@ -489,9 +395,9 @@ The tool should compute outcomes from evidence rather than relying only on self-
 
 The Character Arc model for subject, chapter, topic, learning, revision, practice, tests, dashboard progress, and MCP actions is the starting reference. Character Arc should add richer attempt evidence, generated-content provenance, exam-blueprint enforcement, and tool installation/permission behavior.
 
-## Learning Modes
+### Learning Modes
 
-### Quiz
+#### Quiz
 
 Quiz is a focused mode inside the Exam Prep tool and may later be installable independently.
 
@@ -506,7 +412,7 @@ Suggested actions:
 - `finish_quiz_attempt`
 - `get_quiz_analysis`
 
-### Flashcards
+#### Flashcards
 
 Flashcards are generated for a topic, document, syllabus section, weak area, or set of mistakes.
 
@@ -520,7 +426,7 @@ Suggested actions:
 - `get_due_flashcards`
 - `record_flashcard_review`
 
-### Mock Tests
+#### Mock Tests
 
 Mock Tests are the strongest core demonstration because they combine strict context, AI generation, a complete frontend, and analytical outcomes.
 
@@ -538,7 +444,7 @@ Suggested actions:
 - `get_mock_analysis`
 - `update_progress_from_attempt`
 
-## Flagship Feature: Career Compass / Future Map
+### Flagship Feature: Career Compass / Future Map
 
 Career Compass is both a frontend page and a tool/API surface.
 
@@ -593,7 +499,7 @@ Agent/tool use cases:
 
 The production version must be careful with changing information such as exam dates, eligibility, application deadlines, job listings, and official notifications. AI-generated opportunity data should show sources, confidence, and verification status.
 
-## Flagship Feature: Skill Graph
+### Flagship Feature: Skill Graph
 
 Skill Graph is both a frontend page and a tool/API surface.
 
@@ -669,7 +575,7 @@ Agent/tool use cases:
 
 For highly personal life-management skills, the local LLM-wiki can store private daily logs and reflections. Agents can summarize safe outcomes into the centralized database only when the user allows it.
 
-## Example Demo Scenario
+### Example Demo Scenario
 
 The user is preparing for GATE 2027 and has installed the Exam Prep tool.
 
@@ -688,7 +594,7 @@ Optional second demo beat:
 
 The user opens the Tools catalog, installs Career Compass, and grants it access to selected Skill Graph and Exam Prep outcomes. The tool can then show future paths without exposing private local reflections or unrelated data.
 
-## Initial Tool Concepts
+### Initial Tool Concepts
 
 Platform-wide tool endpoints for MCP/API/CLI:
 
@@ -715,7 +621,7 @@ Platform-wide tool endpoints for MCP/API/CLI:
 
 These platform actions complement the domain-specific Quiz, Flashcard, Mock Test, Career Compass, and Skill Graph actions defined in their respective sections.
 
-## Design Direction
+### Design Direction
 
 The app should feel calm, practical, and trustworthy.
 
@@ -730,7 +636,7 @@ Prioritize:
 - Beautiful views for structured context.
 - A clear "use from your AI app" setup area.
 
-## Product Risks
+### Product Risks
 
 - The scope can become too large if connectors, local sync, MCP, CLI, API, dashboards, and AI generation are all treated as equally important.
 - Calling connectors and Character Arc capabilities both "tools" will confuse users and weaken the architecture. Keep Connectors and Tools as separate product concepts.
@@ -742,7 +648,7 @@ Prioritize:
 - A CLI alone does not make the local-wiki workflow accessible to every normal user. Treat it as the first automated setup path and plan a graphical companion for production.
 - Character Arc's personal-wiki profile can accidentally be presented as part of OKF itself. Keep standards conformance and product-specific schemas clearly separated and versioned.
 
-## Current Strategic Recommendation
+### Current Strategic Recommendation
 
 Position Character Arc as a universal platform while building one deep initial vertical: competitive-exam preparation.
 

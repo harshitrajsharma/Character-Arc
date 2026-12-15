@@ -22,7 +22,7 @@ const definitions = listFirstPartyToolManifests({ includePaused: true }).map(
   (manifest, index) => ({
     id: `definition-${index}`,
     key: manifest.tool.key,
-    releases: [{ id: `release-${index}`, version: manifest.release.version }],
+    releases: [{ id: `release-${index}`, version: manifest.release.version, manifest }],
   })
 )
 function setup(

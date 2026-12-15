@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client"
 import type { ToolExecutionPrincipal } from "@/lib/tools/contracts"
-import { sharedPaperAgentBlockWhere } from "@/lib/tools/mock-tests/community-access"
+import { sharedPaperAgentBlockWhere, sharedPaperWhere } from "@/lib/tools/mock-tests/community-access"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 
 type ActionScope = {
@@ -169,6 +169,29 @@ export async function assertAgentActionAccess(
   scope: ActionScope,
   principal: ToolExecutionPrincipal
 ) {
+  const actionInput = scope.input as Record<string, unknown> | null
+  const communityStart =
+    scope.toolKey === "core.mock-tests" &&
+    scope.actionKey === "attempt.create" &&
+    actionInput?.community === true
+  if (communityStart) {
+    const source = typeof actionInput.assessmentId === "string" &&
+      await db.assessment.findFirst({
+        where: {
+          ...sharedPaperWhere,
+          blockId: actionInput.assessmentId,
+          ...(principal.invocationSource !== "web" ? { block: sharedPaperAgentBlockWhere } : {}),
+        },
+        select: { blockId: true },
+      })
+    if (!source) {
+      if (principal.invocationSource !== "web") denied()
+      throw new ToolActionExecutionError(
+        "This assessment is not available to take.",
+        "NOT_AVAILABLE"
+      )
+    }
+  }
   if (
     principal.invocationSource === "web" ||
     !["core.exam-prep", "core.mock-tests"].includes(scope.toolKey)
@@ -180,7 +203,7 @@ export async function assertAgentActionAccess(
     Array.isArray(scope.input)
   )
     denied()
-  const actionInput = scope.input as Record<string, unknown>
+  const values = scope.input as Record<string, unknown>
   const references = new Map<string, ReferenceKind>()
   const add = (id: unknown, kind: ReferenceKind) => {
     if (typeof id !== "string") return
@@ -203,16 +226,12 @@ export async function assertAgentActionAccess(
     contextBlockId: "study",
     assessmentId: "assessment",
   }
-  const communityStart =
-    scope.toolKey === "core.mock-tests" &&
-    scope.actionKey === "attempt.create" &&
-    actionInput.community === true
   for (const [key, kind] of Object.entries(fields)) {
     if (
       key !== "assessmentId" ||
       (!communityStart && scope.actionKey !== "attempt.list")
     )
-      add(actionInput[key], kind)
+      add(values[key], kind)
   }
   for (const [key, kind] of Object.entries({
     subjectIds: "subject",
@@ -220,11 +239,11 @@ export async function assertAgentActionAccess(
     targetChapterIds: "chapter",
     topicIds: "topic",
   } as const)) {
-    if (Array.isArray(actionInput[key]))
-      for (const id of actionInput[key]) add(id, kind)
+    if (Array.isArray(values[key]))
+      for (const id of values[key]) add(id, kind)
   }
-  if (Array.isArray(actionInput.targets)) {
-    for (const target of actionInput.targets) {
+  if (Array.isArray(values.targets)) {
+    for (const target of values.targets) {
       if (target && typeof target === "object") add(target.blockId, "study")
     }
   }
@@ -232,10 +251,10 @@ export async function assertAgentActionAccess(
   const { workspaceId, installationId } = scope
   const userId = principal.actorId
   const [scheduled, record, attempt] = await Promise.all([
-    typeof actionInput.scheduledTestId === "string"
+    typeof values.scheduledTestId === "string"
       ? db.scheduledTest.findFirst({
           where: {
-            id: actionInput.scheduledTestId,
+            id: values.scheduledTestId,
             workspaceId,
             installationId,
             userId,
@@ -247,9 +266,9 @@ export async function assertAgentActionAccess(
           },
         })
       : null,
-    typeof actionInput.testRecordId === "string"
+    typeof values.testRecordId === "string"
       ? db.testRecord.findFirst({
-          where: { id: actionInput.testRecordId, workspaceId, userId },
+          where: { id: values.testRecordId, workspaceId, userId },
           select: {
             examId: true,
             subjectId: true,
@@ -258,9 +277,9 @@ export async function assertAgentActionAccess(
           },
         })
       : null,
-    typeof actionInput.attemptId === "string"
+    typeof values.attemptId === "string"
       ? db.attempt.findFirst({
-          where: { id: actionInput.attemptId, workspaceId, userId },
+          where: { id: values.attemptId, workspaceId, userId },
           select: {
             assessmentId: true,
             assessment: { select: { workspaceId: true } },
@@ -269,9 +288,9 @@ export async function assertAgentActionAccess(
       : null,
   ])
   if (
-    (actionInput.scheduledTestId && !scheduled) ||
-    (actionInput.testRecordId && !record) ||
-    (actionInput.attemptId && !attempt)
+    (values.scheduledTestId && !scheduled) ||
+    (values.testRecordId && !record) ||
+    (values.attemptId && !attempt)
   )
     denied()
   if (scheduled) {
@@ -317,7 +336,7 @@ export async function assertAgentActionAccess(
       },
     })
     const subject = parentEdge("exam-prep.exam-has-subject", {
-      id: String(actionInput.examId),
+      id: String(values.examId),
       workspaceId,
     })
     const chapter = parentEdge("exam-prep.subject-has-chapter", {
@@ -332,7 +351,7 @@ export async function assertAgentActionAccess(
       scope.actionKey === "exam.delete"
         ? { OR: [subject, chapter, topic] }
         : parentEdge("exam-prep.chapter-has-topic", {
-            id: String(actionInput.chapterId),
+            id: String(values.chapterId),
             workspaceId,
           })
     const hiddenDescendant = await db.block.findFirst({
@@ -344,11 +363,11 @@ export async function assertAgentActionAccess(
 
   if (
     scope.actionKey === "assessment.clone" &&
-    typeof actionInput.sourceAssessmentId === "string"
+    typeof values.sourceAssessmentId === "string"
   ) {
     const source = await db.assessment.findFirst({
       where: {
-        blockId: actionInput.sourceAssessmentId,
+        blockId: values.sourceAssessmentId,
         workspace: { archivedAt: null },
         block: {
           status: "ACTIVE",
