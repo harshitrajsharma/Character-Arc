@@ -46,6 +46,7 @@ import {
   readPublishedQuestion,
 } from "./mock-tests/publication"
 import { freezeAttempts } from "./mock-tests/submission"
+import { scheduleAssessmentWorkerWakeUp } from "./mock-tests/worker-wakeup"
 import {
   lockAssessmentPaper,
   requireUnusedPaper,
@@ -483,6 +484,7 @@ async function runWriteAction(args: {
   fallback: string
   validate?: () => void
   atomicReservation?: boolean
+  onReplay?: () => void
   execute: (
     tx: Prisma.TransactionClient,
     reservation: ReservedToolRun,
@@ -503,10 +505,11 @@ async function runWriteAction(args: {
             args.actionInput,
             tx
           )
-          return (
-            reserved.replay ??
-            args.execute(tx, reserved, args.principal.actorId as string)
-          )
+          if (reserved.replay) {
+            args.onReplay?.()
+            return reserved.replay
+          }
+          return args.execute(tx, reserved, args.principal.actorId as string)
         }, ASSESSMENT_TRANSACTION_MAX_WAIT_MS)
       try {
         return await accept()
@@ -528,7 +531,10 @@ async function runWriteAction(args: {
       args.actionKey,
       args.actionInput
     )
-    if (reservation.replay) return reservation.replay
+    if (reservation.replay) {
+      args.onReplay?.()
+      return reservation.replay
+    }
     return await withMockTestsSerializableTransaction(args.input, (tx) =>
       args.execute(tx, reservation!, args.principal.actorId as string)
     )
@@ -2513,14 +2519,16 @@ export const executeMockTestsAttemptRecordAnswers = {
   execute: createRecordAnswersExecutor("attempt.record-answers"),
 }
 
-export const executeMockTestsAttemptSubmit = {
-  handlerVersion: "mock-tests.attempt.submit.v1",
-  execute: async (
+export function createAttemptSubmitExecutor(
+  scheduleWakeUp: () => unknown = scheduleAssessmentWorkerWakeUp
+) {
+  return async (
     input: ExecuteToolActionInput,
     principal: ToolExecutionPrincipal,
     handlerVersion: string
-  ): Promise<ToolActionResult> =>
-    runWriteAction({
+  ): Promise<ToolActionResult> => {
+    let frozeAttemptOnCommit = false
+    const result = await runWriteAction({
       input,
       principal,
       handlerVersion,
@@ -2528,7 +2536,11 @@ export const executeMockTestsAttemptSubmit = {
       atomicReservation: true,
       actionInput: input.input as object,
       fallback: "Failed to submit the attempt.",
+      onReplay: () => {
+        frozeAttemptOnCommit = false
+      },
       execute: async (tx, reservation, actorId) => {
+        frozeAttemptOnCommit = false
         const actionInput = input.input as {
           attemptId: string
           expectedAnswerRevision?: number
@@ -2553,7 +2565,13 @@ export const executeMockTestsAttemptSubmit = {
               actionInput.expectedAnswerRevision
             )
           }
-          await freezeAttempts(tx, [attempt.id], submittedAt, reservation.runId)
+          const frozen = await freezeAttempts(
+            tx,
+            [attempt.id],
+            submittedAt,
+            reservation.runId
+          )
+          frozeAttemptOnCommit = frozen > 0
         } else if (
           attempt.status !== "SUBMITTED" &&
           attempt.status !== "EVALUATED"
@@ -2587,7 +2605,17 @@ export const executeMockTestsAttemptSubmit = {
           data,
         }
       },
-    }),
+    })
+    if (frozeAttemptOnCommit) {
+      scheduleWakeUp()
+    }
+    return result
+  }
+}
+
+export const executeMockTestsAttemptSubmit = {
+  handlerVersion: "mock-tests.attempt.submit.v1",
+  execute: createAttemptSubmitExecutor(),
 }
 
 export const executeMockTestsAttemptAbandon = {

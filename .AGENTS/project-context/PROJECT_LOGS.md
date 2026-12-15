@@ -1498,3 +1498,26 @@ completing cleanly):
   platform risk with no evidence of credential exposure identified), and ongoing
   worker invocation monitoring and resource consumption. Mock Tests `1.4.1`
   activation and capability expansion remain deferred to Phase 2A.
+
+### 2026-12-15 — Free-tier assessment worker optimization (pending production cutover)
+
+Implemented the two-tier assessment worker trigger optimization on
+`perf/free-tier-worker-optimization`:
+
+- **Immediate post-commit wake-up:** Added
+  [worker-wakeup.ts](../../lib/tools/mock-tests/worker-wakeup.ts) and wired
+  `createAttemptSubmitExecutor` in
+  [mock-tests-handlers.ts](../../lib/tools/mock-tests-handlers.ts) so fresh
+  committed `IN_PROGRESS -> SUBMITTED` transitions (native web and MCP) register
+  a Next.js `after()` callback calling the authenticated
+  `/api/internal/assessment-worker` endpoint using trusted environment origins
+  (`NEXT_PUBLIC_SITE_URL` / preview `VERCEL_URL` / local loopback only) and
+  best-effort per-instance burst coalescing. Idempotent replays,
+  already-submitted attempts, rolled-back transactions, and missing/isolated
+  configs never dispatch or break submission receipts.
+- **Conditional 30-second recovery polling & history retention:** Added
+  [worker-scheduler.ts](../../lib/tools/mock-tests/worker-scheduler.ts) and
+  documented exact production SQL cutover, rollback (`10 seconds`), and 7-day
+  worker-scoped `cron.job_run_details` cleanup procedures in
+  [the worker deployment guide](./assessment-worker-deployment.md). Production
+  `pg_cron` cutover remains unapplied pending explicit approval.
