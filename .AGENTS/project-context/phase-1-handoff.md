@@ -50,3 +50,7 @@ Working tree on `codex/capability-phase-1-release-safety`, reviewed HEAD `70561b
 - `npm run mcp:audit` healthy synthetic and local database modes both reported 12 OAuth Read-only, 20 OAuth Read & Write and 63 developer-key tools for the owner. This count comparison is separate from the live developer-key JSON-RPC and real browser-bearer results.
 - `tsx scripts/verify-authenticated-mcp-browser.ts` passed for local browser-bearer verification. `npm run test:e2e` passed for the native assessment workflow.
 - `git diff --check` passed. Work is uncommitted on `codex/capability-phase-1-release-safety` at reviewed base `70561bab7e923f0afe64dacf0053dcf0f691482c`.
+
+## Closure status
+
+Phase 1 was merged to `main` (`1b8b2e3334874d66328dad27aae5b03f8aa11e2d`) and closed after hosted production verification; see [the project log](./PROJECT_LOGS.md), [the OAuth verification record](./mcp-oauth-deployment.md#verification-status), and [the worker verification record](./assessment-worker-deployment.md).

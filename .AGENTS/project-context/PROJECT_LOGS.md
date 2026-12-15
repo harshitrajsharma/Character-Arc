@@ -1465,3 +1465,36 @@ transactions. Replay binds to the credential and rechecks community visibility.
 Registry staging preserves shared metadata and inactive pointer recovery requires
 an explicit, fingerprint-bound compare-and-set. PostgreSQL race integration and
 authenticated browser regression are recorded in [the handoff](./phase-1-handoff.md).
+
+### 2026-12-15 — Phase 1 hosted rollout closure and production verification
+
+Phase 1 hosted verification closed on `main` at commit
+`1b8b2e3334874d66328dad27aae5b03f8aa11e2d` (with GitHub Actions run
+`49565185010` and Vercel production deployment `4sd6uXRbnh5vTcsgKeqdRjTFxKZZ`
+completing cleanly):
+
+- **Registry and OAuth interoperability:** Pre-deployment and post-deployment
+  read-only production audits passed against project `vrgnqdiwmuutbwjefjuw`
+  with strict Supabase CA TLS verification, confirming canonical
+  `core.exam-prep` (`1.12.0`) and `core.mock-tests` (`1.4.0`), preserved
+  `12`/`20`/`63` authorization profiles, independent ChatGPT verification of all
+  `20` available MCP tools with authenticated reads across both active modules,
+  and all six native application smoke tests passing.
+- **Worker scheduler and health:** Production `ASSESSMENT_WORKER_SECRET` is
+  configured; authenticated `/api/internal/assessment-worker` health reported
+  `1` completed `GRADE` job, `0` stale leases, and `0` expired attempts;
+  Supabase `pg_cron`, `pg_net`, and Vault are active at 10-second intervals with
+  `10` consecutive Cron executions and `10` consecutive HTTP `200` responses
+  without timeouts or errors.
+- **Database and API security screening:** `anon` and `authenticated` cannot
+  read decrypted Vault secrets; `net`, `vault`, and `cron` schemas are not
+  exposed via the Data API (only `public` and `graphql_public` are exposed);
+  no unexpected custom database login roles or exposed views were found; exposed
+  RPC screening returned only `rls_auto_enable` (verified as an ordinary
+  RLS-enabling event trigger).
+- **Preserved operational and security considerations:** Provider-only OAuth
+  revocation synchronization, fresh end-to-end OAuth authorization flow
+  verification, managed `pg_net` request queue permissions (documented residual
+  platform risk with no evidence of credential exposure identified), and ongoing
+  worker invocation monitoring and resource consumption. Mock Tests `1.4.1`
+  activation and capability expansion remain deferred to Phase 2A.

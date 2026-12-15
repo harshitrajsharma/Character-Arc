@@ -49,3 +49,12 @@ For hosted acceptance, inject the authorized Supabase test variables on an envir
 The standalone Prisma index migration `20261213064000_assessment_query_indexes` adds the two declared assessment indexes to fresh databases. Check whether either index was previously installed out of band. If both exist and match the migration's index definitions, record the migration as applied under the standard Prisma pre-existing-schema procedure. Stop and reconcile any partial or different definitions before deployment. Schedule ordinary index creation away from peak assessment traffic because it takes a table write lock.
 
 A timed result release uses the same durable job phases, leases and retries. PostgreSQL's time enforces the release timestamp. A worker version capable of handling the `RELEASE` phase must be active wherever fixed-time result publication is enabled. Stop older workers before coordinating the application and registry cutover. Any held result remains private until the configured time and successful processing.
+
+## Production closure verification (15 December 2026)
+
+Verified on hosted production at `main` commit `1b8b2e3334874d66328dad27aae5b03f8aa11e2d`:
+
+- **Worker secret & health endpoint:** Production `ASSESSMENT_WORKER_SECRET` is configured; authenticated `GET /api/internal/assessment-worker` returned `1` completed `GRADE` job, `0` stale leases, and `0` expired attempts.
+- **Scheduler health:** Supabase `pg_cron`, `pg_net`, and Vault are configured with a 10-second worker schedule; `10` consecutive Cron executions succeeded and `10` consecutive HTTP responses returned `200` without timeouts or errors.
+- **Schema & role screening:** `anon` and `authenticated` cannot read decrypted Vault secrets; `net`, `vault`, and `cron` schemas are not exposed via the Data API (only `public` and `graphql_public` are exposed); no unexpected custom database login roles or exposed views were identified; exposed RPC screening returned only `rls_auto_enable` (ordinary RLS-enabling event trigger).
+- **Documented residual risks & ongoing monitoring:** Managed `pg_net` request queue permissions remain a documented residual platform risk with no evidence of credential exposure identified; continue monitoring 10-second worker invocation frequency, database pool usage, and function compute consumption.

@@ -241,9 +241,11 @@ credential transaction, bounded inventory and read-privacy regressions plus the
 live unauthenticated HTTP verifier. Root owns integrated TypeScript/build,
 registry synchronization and browser inspection of the connection settings.
 This evidence covers the original developer-key release. The
-[OAuth verification record](./mcp-oauth-deployment.md#verification-status)
-tracks later isolated full-stack results and remaining external-client checks.
-Neither record certifies hosted load capacity.
+[OAuth verification record](./mcp-oauth-deployment.md#verification-status),
+[worker closure verification](./assessment-worker-deployment.md#production-closure-verification-15-december-2026),
+and [Phase 1 rollout closure log](./PROJECT_LOGS.md#2026-12-15--phase-1-hosted-rollout-closure-and-production-verification)
+track the subsequent isolated full-stack and hosted production checks. Neither
+record certifies sustained hosted load capacity.
 
 Primary protocol references checked for this implementation:
 [Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports),
