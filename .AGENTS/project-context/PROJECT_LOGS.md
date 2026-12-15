@@ -1455,3 +1455,13 @@ The Settings journey covered nine viewports, failed-save recovery, contextual
 focus, and persistence. The assessment and mobile Exam Prep browser journeys
 passed. Before-and-after captures and the footer recording are in ignored
 `scratch/` output.
+
+### 2026-12-15 — Phase 1 independent review corrections
+
+Protected manifest CI now supports verified pre-ledger history. Hosted operator
+tools share explicit Supabase target identity and strict TLS configuration.
+Dispatched native and MCP actions recheck authorization in Serializable
+transactions. Replay binds to the credential and rechecks community visibility.
+Registry staging preserves shared metadata and inactive pointer recovery requires
+an explicit, fingerprint-bound compare-and-set. PostgreSQL race integration and
+authenticated browser regression are recorded in [the handoff](./phase-1-handoff.md).

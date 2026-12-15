@@ -152,8 +152,7 @@ handlers. Their transaction already commits the ToolRun and domain change
 atomically under the unique installation/idempotency-key constraint. A repeated
 non-web call now returns the committed result rather than a wrapped uniqueness
 failure; a concurrent loser looks up that same winner without executing another
-mutation. The saved actor, workspace, action, handler, release, invocation source
-and canonical input must all match. A key cannot be reused with changed arguments.
+mutation. The saved actor, workspace, action, handler, credential identity, invocation source and canonical input must match. A retry across releases also requires the explicitly compatible exact historical artifact. Existing key hashes are retained so another credential cannot create a duplicate with the same key. OAuth refreshes share the authorized connection identity and must present the current grant epoch.
 
 Normal replay validates current target and output-block access before returning
 any former IDs. Deleted/detached targets cannot always be resolved through a live
@@ -163,6 +162,20 @@ returns cached titles, descendant IDs or former private metadata. Incomplete
 runs and missing/malformed payloads fail closed. Existing web behavior and modern
 `st1_`/`mt1_` reservation handlers keep their own retry protocols; this adapter
 does not change Goals & Paths handlers.
+
+Dispatched Exam Prep and Mock Tests operations check authorization inside the
+transaction that reads protected data or commits a domain change. The
+Serializable snapshot is the authorization linearization point. Shared row
+locks on membership, workspace, installation, definition, release, grants and
+credential hold existing policy rows through commit. A competing policy update
+that wins first forces authorization to run on a fresh snapshot. Resource
+predicates use that same snapshot, and the existing paper and attempt guards
+still control deadline, publication, submission and grading state. A replay
+takes a new snapshot and rechecks shared paper availability before disclosing
+a cached community attempt receipt. Provider administration occurring outside
+Character Arc remains subject to the provider's token validity and its separate
+revocation propagation. Character Arc's grant epoch and local/provider
+revocation markers are enforced inside the application transaction.
 
 Legacy exam subject recommendations now cap graph/result work at 2000 records,
 filter agent-hidden descendants and recompute cached progress from the visible

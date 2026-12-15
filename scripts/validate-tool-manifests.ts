@@ -1,12 +1,12 @@
-import { createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { formatMcpToolName } from "@/lib/mcp/contracts"
 import { parseToolManifest } from "@/lib/tools/contracts"
 import { canonicalJson } from "@/lib/tools/manifest-identity"
 import { listTrustedToolReleases } from "@/lib/tools/registry"
 
-const ledgerPath = "lib/tools/trusted-release-fingerprints.json"
+import { assertProtectedReleaseLedger, ledgerPath } from "./lib/protected-release-ledger"
 const ledger = JSON.parse(readFileSync(ledgerPath, "utf8")) as Record<
   string,
   string
@@ -54,27 +54,11 @@ for (const { manifest, capabilities, handlerVersion } of artifacts) {
   console.log(`Validated ${identity}`)
 }
 
-// CI may set a protected base SHA. Local verification also detects edits to
-// fingerprints already reviewed in the parent or on the merge base.
-for (const ref of [
-  process.env.CHARACTER_ARC_RELEASE_BASE,
-  "HEAD^",
-  "origin/main",
-].filter(Boolean)) {
-  const previous = spawnSync("git", ["show", `${ref}:${ledgerPath}`], {
-    encoding: "utf8",
-  })
-  if (previous.status !== 0) {
-    if (ref === process.env.CHARACTER_ARC_RELEASE_BASE)
-      throw new Error(
-        "Configured protected release ledger base is unavailable."
-      )
-    continue
-  }
-  for (const [version, fingerprint] of Object.entries(
-    JSON.parse(previous.stdout)
-  )) {
-    if (ledger[version] !== fingerprint)
-      throw new Error(`Previously reviewed fingerprint changed for ${version}.`)
-  }
+// The event provides an immutable base SHA. Local fallback is the checked-out
+// parent, when available. GitHub uses an all-zero before SHA for a first push.
+const base = process.env.CHARACTER_ARC_RELEASE_BASE
+if (base && !/^0{40}$/.test(base)) assertProtectedReleaseLedger(base, ledger)
+else if (!base) {
+  const parent = spawnSync("git", ["rev-parse", "--verify", "HEAD^"], { stdio: "ignore" })
+  if (parent.status === 0) assertProtectedReleaseLedger("HEAD^", ledger)
 }

@@ -88,7 +88,7 @@ const dependencies: McpAuthDependencies = {
     return readMcpOAuthClaims(data.claims, config)
   },
   findConnection: ({ userId, clientId, grantVersion }) => prisma.mcpConnection.findUnique({
-    where: { userId_clientId: { userId, clientId }, grantVersion, approvedAt: { not: null }, revokedAt: null },
+    where: { userId_clientId: { userId, clientId }, grantVersion, approvedAt: { not: null }, revokedAt: null, providerRevokedAt: null },
     select: { id: true, workspaceId: true, canWrite: true, lastUsedAt: true },
   }),
   touchConnection: (id) => prisma.mcpConnection.updateMany({ where: { id, revokedAt: null }, data: { lastUsedAt: new Date() } }),

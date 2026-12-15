@@ -4,11 +4,12 @@
  * exam-prep scheduled-test runtime, but scoped to the `core.mock-tests`
  * installation so handlers stay tool-safe.
  */
+import { runActionTransaction } from "./action-transaction"
 import crypto from "node:crypto"
 
 import { prisma } from "@/lib/prisma"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
-import { assertToolRunBinding } from "./run-binding"
+import { assertToolRunBinding, assertRunCredential, assertReplayRelease } from "./run-binding"
 import type { ExecuteToolActionInput } from "@/lib/tools/execute-tool-action"
 import type {
   JsonValue,
@@ -52,6 +53,7 @@ export function requireActor(principal: ToolExecutionPrincipal) {
 }
 
 export async function withMockTestsSerializableTransaction<T>(
+  input: ExecuteToolActionInput,
   operation: (tx: Prisma.TransactionClient) => Promise<T>,
   maxWait?: number
 ) {
@@ -63,7 +65,7 @@ export async function withMockTestsSerializableTransaction<T>(
     attempt += 1
   ) {
     try {
-      return await prisma.$transaction(operation, {
+      return await runActionTransaction(prisma, input, operation, {
         timeout: 30000,
         maxWait,
       })
@@ -236,6 +238,8 @@ export async function reserveMockTestsRun(
       include: { payload: { select: { output: true } } },
     })
     if (existing) {
+      assertRunCredential(existing, principal)
+      await assertReplayRelease(tx, input.toolKey, existing.toolReleaseId, installation.toolReleaseId)
       if (existing.status === ToolRunStatus.FAILED) {
         assertToolRunBinding(existing, {
           actorId,
@@ -288,28 +292,26 @@ export async function reserveMockTestsRun(
 
   if (transaction) return reserve(transaction)
   try {
-    return await withMockTestsSerializableTransaction(reserve)
+    return await withMockTestsSerializableTransaction(input, reserve)
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      const existing = await prisma.toolRun.findFirst({
-        where: {
-          installationId: input.installationId,
-          idempotencyKey: scopedIdempotencyKey,
-        },
-        include: { payload: { select: { output: true } } },
+      return withMockTestsSerializableTransaction(input, async (tx) => {
+        const existing = await tx.toolRun.findFirst({
+          where: {
+            installationId: input.installationId,
+            idempotencyKey: scopedIdempotencyKey,
+          },
+          include: { payload: { select: { output: true } } },
+        })
+        if (!existing) throw error
+        const installation = await requireRuntimeAuthorization(tx, input, actorId)
+        assertRunCredential(existing, principal)
+        await assertReplayRelease(tx, input.toolKey, existing.toolReleaseId, installation.toolReleaseId)
+        return resolveExistingRun(existing, actorId, actionKey, handlerVersion, inputHash)
       })
-      if (existing) {
-        return resolveExistingRun(
-          existing,
-          actorId,
-          actionKey,
-          handlerVersion,
-          inputHash
-        )
-      }
     }
     throw error
   }

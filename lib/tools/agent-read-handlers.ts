@@ -1,3 +1,4 @@
+import { runActionTransaction } from "./action-transaction"
 import { createHash, randomUUID } from "node:crypto"
 import { z } from "zod"
 import { prisma } from "@/lib/prisma"
@@ -233,7 +234,7 @@ export function createAgentReadExecutor(
       )
     const args = parsed.data
     const runId = randomUUID()
-    const data = await client.$transaction(async (tx) => {
+    const data = await runActionTransaction(client, input, async (tx) => {
       const [member, installation] = await Promise.all([
         tx.workspaceMember.findFirst({
           where: {

@@ -1,20 +1,21 @@
-import {
-  BlockKind,
-  RelationCardinality,
-  ToolReleaseStatus,
-} from "../../generated/prisma/enums"
+import { ToolReleaseStatus } from "../../generated/prisma/enums"
+import { ensureReleaseBlocks, ensureReleaseRelations } from "./release-metadata"
 import { config } from "dotenv"
 import { getTrustedToolRelease, listFirstPartyToolManifests } from "./registry"
 import { matchesTrustedManifest } from "./manifest-identity"
 import type { Prisma } from "@/generated/prisma/client"
 import type { ToolManifest } from "./contracts"
 import { pathToFileURL } from "node:url"
-import { openReleaseDatabase } from "./release-database"
+import {
+  openReleaseDatabase,
+  ReleaseDatabaseTargetError,
+} from "./release-database"
 
 export async function publishTrustedReleases(
   tx: Prisma.TransactionClient,
   manifests: readonly ToolManifest[]
 ) {
+  const definitions = new Map<string, string>()
   for (const manifest of manifests) {
     const trusted = getTrustedToolRelease(
       manifest.tool.key,
@@ -41,6 +42,7 @@ export async function publishTrustedReleases(
       },
     })
 
+    definitions.set(manifest.tool.key, toolDef.id)
     const identity = {
       toolDefinitionId: toolDef.id,
       version: manifest.release.version,
@@ -77,92 +79,25 @@ export async function publishTrustedReleases(
       if (staged.count !== 1)
         throw new Error("Staged release changed during publication.")
     }
-
-    // 3. Upsert Block Types
-    for (const bt of manifest.blockTypes) {
-      await tx.blockType.upsert({
-        where: { key: bt.key },
-        update: {
-          name: bt.name,
-          description: bt.description,
-          kind:
-            bt.kind === "entity"
-              ? BlockKind.ENTITY
-              : bt.kind === "container"
-                ? BlockKind.CONTAINER
-                : BlockKind.CONTENT,
-          schemaVersion: bt.schemaVersion,
-          isSystem: false,
-        },
-        create: {
-          key: bt.key,
-          toolDefinitionId: toolDef.id,
-          name: bt.name,
-          description: bt.description,
-          kind:
-            bt.kind === "entity"
-              ? BlockKind.ENTITY
-              : bt.kind === "container"
-                ? BlockKind.CONTAINER
-                : BlockKind.CONTENT,
-          schemaVersion: bt.schemaVersion,
-          isSystem: false,
-        },
-      })
-    }
   }
 
-  // 4. Upsert Relation Types (Requires second pass so source/target blocks are guaranteed to exist)
-  for (const manifest of manifests) {
-    for (const rt of manifest.relationTypes) {
-      const sourceBlock = await tx.blockType.findUnique({
-        where: { key: rt.sourceBlockTypeKey },
-      })
-      const targetBlock = await tx.blockType.findUnique({
-        where: { key: rt.targetBlockTypeKey },
-      })
-
-      if (!sourceBlock || !targetBlock) {
-        throw new Error(
-          `Cannot publish relation ${rt.key}: source or target missing.`
-        )
-      }
-
-      await tx.blockRelationType.upsert({
-        where: { key: rt.key },
-        update: {
-          name: rt.name,
-          description: rt.description,
-          cardinality:
-            rt.cardinality === "one_to_one"
-              ? RelationCardinality.ONE_TO_ONE
-              : rt.cardinality === "one_to_many"
-                ? RelationCardinality.ONE_TO_MANY
-                : RelationCardinality.MANY_TO_MANY,
-        },
-        create: {
-          key: rt.key,
-          sourceBlockTypeId: sourceBlock.id,
-          targetBlockTypeId: targetBlock.id,
-          name: rt.name,
-          description: rt.description,
-          cardinality:
-            rt.cardinality === "one_to_one"
-              ? RelationCardinality.ONE_TO_ONE
-              : rt.cardinality === "one_to_many"
-                ? RelationCardinality.ONE_TO_MANY
-                : RelationCardinality.MANY_TO_MANY,
-          isSystem: false,
-        },
-      })
-    }
-  }
+  // Stage dependencies without changing metadata shared by installed releases.
+  for (const manifest of manifests)
+    await ensureReleaseBlocks(
+      tx,
+      definitions.get(manifest.tool.key)!,
+      manifest,
+      true
+    )
+  for (const manifest of manifests)
+    await ensureReleaseRelations(tx, manifest, true)
 }
 
 export async function syncTools(
   toolKeys: readonly string[] = [],
   version?: string,
-  target: "local-db" | "remote-db" = "local-db"
+  target: "local-db" | "remote-db" = "local-db",
+  options?: { projectRef?: string; caFile?: string }
 ) {
   if (target === "remote-db" && !version)
     throw new Error("Remote staging requires an explicit tool and version.")
@@ -181,7 +116,7 @@ export async function syncTools(
   const url =
     process.env.CHARACTER_ARC_RELEASE_DATABASE_URL ??
     (target === "local-db" ? process.env.DATABASE_URL : undefined)
-  const db = openReleaseDatabase(target, url ?? "")
+  const db = await openReleaseDatabase(target, url ?? "", options)
   try {
     await db.$transaction(
       (tx) => publishTrustedReleases(tx, selected as ToolManifest[]),
@@ -214,21 +149,31 @@ if (
   const versions = args
     .filter((value) => value.startsWith("--version="))
     .map((value) => value.slice(10))
+  const project = args.filter((arg) => arg.startsWith("--project-ref="))
+  const ca = args.filter((arg) => arg.startsWith("--ca="))
   const valid =
-    args.length === selected.length + versions.length + (remote ? 2 : 0) &&
+    args.length ===
+      selected.length +
+        versions.length +
+        (remote ? 2 + project.length + ca.length : 0) &&
     versions.length <= 1 &&
     !versions.includes("") &&
-    (!remote || args.includes("--confirm"))
+    (!remote ||
+      (args.includes("--confirm") && project.length === 1 && ca.length <= 1))
   const operation = valid
-    ? syncTools(selected, versions[0], remote ? "remote-db" : "local-db")
+    ? syncTools(selected, versions[0], remote ? "remote-db" : "local-db", {
+        projectRef: project[0]?.slice("--project-ref=".length),
+        caFile: ca[0]?.slice("--ca=".length),
+      })
     : Promise.reject(
         new Error(
-          "Use --tool=KEY and optional --version=VERSION. Remote staging also requires --target=remote-db --confirm."
+          "Use --tool=KEY and optional --version=VERSION. Remote staging also requires --target=remote-db --confirm --project-ref=REF and accepts --ca=FILE."
         )
       )
   operation.catch((error) => {
     console.error(
-      error instanceof Error && error.constructor === Error
+      error instanceof ReleaseDatabaseTargetError ||
+        (error instanceof Error && error.constructor === Error)
         ? error.message
         : "Registry publication failed. No release changes committed."
     )

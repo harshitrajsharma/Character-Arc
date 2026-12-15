@@ -16,7 +16,21 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: character_arc_fixture
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture -d character_arc_fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       NEXT_TELEMETRY_DISABLED: "1"
       # Build-only placeholders; no connection to a real workspace.
@@ -40,5 +54,35 @@ jobs:
       - run: npm run verify
         env:
           CHARACTER_ARC_RELEASE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - name: Check pre-ledger and protected bases
+        run: |
+          introduced=$(git log --format=%H --diff-filter=A -- lib/tools/trusted-release-fingerprints.json | tail -1)
+          test -n "$introduced"
+          CHARACTER_ARC_RELEASE_BASE="$(git rev-parse "$introduced^")" npm run tools:validate
+          CHARACTER_ARC_RELEASE_BASE="$introduced" npm run tools:validate
       - run: npm audit --omit=dev --audit-level=low
       - run: npm run build
+      - name: Verify PostgreSQL-backed release and authorization workflows
+        env:
+          DATABASE_URL: postgresql://fixture:fixture@127.0.0.1:55432/character_arc_fixture
+          DIRECT_URL: postgresql://fixture:fixture@127.0.0.1:55432/character_arc_fixture
+          CHARACTER_ARC_RELEASE_DATABASE_URL: postgresql://fixture:fixture@127.0.0.1:55432/character_arc_fixture
+          E2E_ALLOW_MUTATIONS: "1"
+          E2E_BASE_URL: http://127.0.0.1:3000
+        run: |
+          npm run db:migrate:deploy
+          npm run db:sync-registry
+          ./node_modules/.bin/next start --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/character-arc.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          ready=false
+          for retry in {1..60}; do
+            if curl -fsS "$E2E_BASE_URL/login" -o /dev/null; then ready=true; break; fi
+            if ! kill -0 "$server" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then
+            tail -40 "$RUNNER_TEMP/character-arc.log"
+            exit 1
+          fi
+          ./node_modules/.bin/tsx scripts/verify-tool-release-fixture.ts

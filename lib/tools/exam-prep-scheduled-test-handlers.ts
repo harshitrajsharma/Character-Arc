@@ -1,8 +1,9 @@
+import { runActionTransaction } from "./action-transaction"
 import crypto from "node:crypto"
 
 import { prisma } from "@/lib/prisma"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
-import { assertToolRunBinding } from "./run-binding"
+import { assertToolRunBinding, assertRunCredential, assertReplayRelease } from "./run-binding"
 import type { ExecuteToolActionInput } from "@/lib/tools/execute-tool-action"
 import type {
   JsonValue,
@@ -163,7 +164,8 @@ function requireValidMarks(
   }
 }
 
-export async function withSerializableTransaction<T>(
+async function withSerializableTransaction<T>(
+  input: ExecuteToolActionInput,
   operation: (tx: Prisma.TransactionClient) => Promise<T>
 ) {
   let lastError: unknown
@@ -174,7 +176,7 @@ export async function withSerializableTransaction<T>(
     attempt += 1
   ) {
     try {
-      return await prisma.$transaction(operation, {
+      return await runActionTransaction(prisma, input, operation, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       })
     } catch (error) {
@@ -204,7 +206,9 @@ async function requireInstallation(
       id: input.installationId,
       workspaceId: input.workspaceId,
       status: "ACTIVE",
-      toolDefinition: { key: "core.exam-prep" },
+      toolDefinition: { key: "core.exam-prep", enabled: true },
+      toolRelease: { status: "PUBLISHED" },
+      ...(input.authorizedReleaseId ? { toolReleaseId: input.authorizedReleaseId } : {}),
     },
     include: { toolRelease: true },
   })
@@ -221,10 +225,12 @@ async function requireRuntimeAuthorization(
         workspaceId: input.workspaceId,
         userId: actorId,
       },
+      role: { in: ["OWNER", "EDITOR"] },
+      workspace: { archivedAt: null },
     },
-    select: { userId: true },
+    select: { role: true },
   })
-  if (!membership) {
+  if (!membership || membership.role === "VIEWER") {
     throw new ToolActionExecutionError(
       "Workspace membership is required.",
       "FORBIDDEN"
@@ -468,7 +474,7 @@ export async function reserveToolRun(
   })}`
 
   try {
-    return await withSerializableTransaction(async (tx) => {
+    return await withSerializableTransaction(input, async (tx) => {
       const installation = await requireRuntimeAuthorization(
         tx,
         input,
@@ -484,6 +490,8 @@ export async function reserveToolRun(
         include: { payload: { select: { output: true } } },
       })
       if (existing) {
+        assertRunCredential(existing, principal)
+        await assertReplayRelease(tx, input.toolKey, existing.toolReleaseId, installation.toolReleaseId)
         if (existing.status === ToolRunStatus.FAILED) {
           assertToolRunBinding(existing, { actorId, actionKey, handlerVersion, inputHash })
           // A failed attempt never committed its domain changes, so a retry
@@ -533,22 +541,20 @@ export async function reserveToolRun(
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
-      const existing = await prisma.toolRun.findFirst({
-        where: {
-          installationId: input.installationId,
-          idempotencyKey: scopedIdempotencyKey,
-        },
-        include: { payload: { select: { output: true } } },
+      return withSerializableTransaction(input, async (tx) => {
+        const existing = await tx.toolRun.findFirst({
+          where: {
+            installationId: input.installationId,
+            idempotencyKey: scopedIdempotencyKey,
+          },
+          include: { payload: { select: { output: true } } },
+        })
+        if (!existing) throw error
+        const installation = await requireRuntimeAuthorization(tx, input, actorId)
+        assertRunCredential(existing, principal)
+        await assertReplayRelease(tx, input.toolKey, existing.toolReleaseId, installation.toolReleaseId)
+        return resolveExistingRun(existing, actorId, actionKey, handlerVersion, inputHash)
       })
-      if (existing) {
-        return resolveExistingRun(
-          existing,
-          actorId,
-          actionKey,
-          handlerVersion,
-          inputHash
-        )
-      }
     }
     throw error
   }
@@ -734,7 +740,7 @@ export async function executeExamPrepScheduledTestCreate(
   if (reservation.replay) return reservation.replay
 
   try {
-    const result = await withSerializableTransaction(async (tx) => {
+    const result = await withSerializableTransaction(input, async (tx) => {
       await requireRuntimeAuthorization(tx, input, actorId)
       const title = requireValidPlanInput(actionInput)
       const scope = scopeByInput[actionInput.scope]
@@ -815,7 +821,7 @@ export async function executeExamPrepScheduledTestUpdate(
   if (reservation.replay) return reservation.replay
 
   try {
-    const result = await withSerializableTransaction(async (tx) => {
+    const result = await withSerializableTransaction(input, async (tx) => {
       await requireRuntimeAuthorization(tx, input, actorId)
       const title = requireValidPlanInput(actionInput)
       const existing = await requireOwnedScheduledTest(
@@ -953,7 +959,7 @@ async function executeScheduledTestStatusTransition(
   if (reservation.replay) return reservation.replay
 
   try {
-    const result = await withSerializableTransaction(async (tx) => {
+    const result = await withSerializableTransaction(input, async (tx) => {
       await requireRuntimeAuthorization(tx, input, actorId)
       const existing = await requireOwnedScheduledTest(
         tx,
@@ -1092,7 +1098,7 @@ export async function executeExamPrepScheduledTestComplete(
   if (reservation.replay) return reservation.replay
 
   try {
-    const result = await withSerializableTransaction(async (tx) => {
+    const result = await withSerializableTransaction(input, async (tx) => {
       await requireRuntimeAuthorization(tx, input, actorId)
       const existing = await requireOwnedScheduledTest(
         tx,
@@ -1227,7 +1233,7 @@ export async function executeExamPrepScheduledTestReopen(
   if (reservation.replay) return reservation.replay
 
   try {
-    const result = await withSerializableTransaction(async (tx) => {
+    const result = await withSerializableTransaction(input, async (tx) => {
       await requireRuntimeAuthorization(tx, input, actorId)
       const existing = await requireOwnedScheduledTest(
         tx,
@@ -1328,7 +1334,7 @@ export async function executeExamPrepScheduledTestDelete(
   if (reservation.replay) return reservation.replay
 
   try {
-    const result = await withSerializableTransaction(async (tx) => {
+    const result = await withSerializableTransaction(input, async (tx) => {
       await requireRuntimeAuthorization(tx, input, actorId)
       const existing = await requireOwnedScheduledTest(
         tx,

@@ -1,6 +1,8 @@
 import "server-only"
 
 import { z } from "zod"
+import type { Prisma } from "@/generated/prisma/client"
+import { runActionTransaction } from "./action-transaction"
 
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { withAssessmentAdmission } from "./mock-tests/attempt-admission"
@@ -94,6 +96,7 @@ const executeInputSchema = z.object({
 export type ExecuteToolActionInput = z.input<typeof executeInputSchema> & {
   /** Set by the dispatcher after authorization. Never trusted as request input. */
   authorizedReleaseId?: string
+  authorizeTransaction?: (tx: Prisma.TransactionClient) => Promise<void>
 }
 
 export { ToolActionExecutionError }
@@ -101,7 +104,7 @@ export { ToolActionExecutionError }
 type HandlerBinding = Readonly<{
   handlerVersion: string
   execute: (
-    input: z.output<typeof executeInputSchema>,
+    input: ExecuteToolActionInput,
     principal: ToolExecutionPrincipal,
     handlerVersion: string
   ) => Promise<ToolActionResult>
@@ -539,20 +542,20 @@ export function hasTrustedToolActionHandler(
   return !!release && handlers.has(`${toolKey}@${release.handlerVersion}:${actionKey}`)
 }
 
-async function readCredential(principal: ToolExecutionPrincipal): Promise<AccessPrincipal["credential"]> {
+async function readCredential(db: Prisma.TransactionClient, principal: ToolExecutionPrincipal): Promise<AccessPrincipal["credential"]> {
   if (!principal.credential) return "member"
   if (principal.credential.source === "developer-key") {
-    const token = await prisma.mcpToken.findFirst({
+    const token = await db.mcpToken.findFirst({
       where: { id: principal.credential.id, workspaceId: principal.workspaceId, createdById: principal.actorId, revokedAt: null },
       select: { id: true },
     })
     return token ? "developer-key" : "invalid"
   }
   if (!principal.oauthGrantVersion) return "invalid"
-  const connection = await prisma.mcpConnection.findFirst({
+  const connection = await db.mcpConnection.findFirst({
     where: {
       id: principal.credential.id, workspaceId: principal.workspaceId, userId: principal.actorId,
-      grantVersion: principal.oauthGrantVersion, approvedAt: { not: null }, revokedAt: null,
+      grantVersion: principal.oauthGrantVersion, approvedAt: { not: null }, revokedAt: null, providerRevokedAt: null,
     },
     select: { canWrite: true },
   })
@@ -615,11 +618,12 @@ export async function executeToolActionForPrincipal(
     : execute()
 }
 
-async function executeAuthorizedToolAction(
+async function authorizeToolAction(
+  db: Prisma.TransactionClient,
   input: ExecuteToolActionInput,
   principal: ToolExecutionPrincipal
 ) {
-  const membership = await prisma.workspaceMember.findUnique({
+  const membership = await db.workspaceMember.findUnique({
     where: {
       workspaceId_userId: {
         workspaceId: principal.workspaceId,
@@ -637,7 +641,7 @@ async function executeAuthorizedToolAction(
   }
 
   const [installed, credential] = await Promise.all([
-    prisma.toolInstallation.findUnique({
+    db.toolInstallation.findUnique({
       where: { id: input.installationId, workspaceId: input.workspaceId },
       select: {
         id: true, toolDefinitionId: true, toolReleaseId: true, status: true,
@@ -649,7 +653,7 @@ async function executeAuthorizedToolAction(
         },
       },
     }),
-    readCredential(principal),
+    readCredential(db, principal),
   ])
   const resolved = resolveInstalledRelease(input.toolKey, installed ? {
     id: installed.id, toolKey: installed.toolDefinition.key, status: installed.status,
@@ -661,12 +665,15 @@ async function executeAuthorizedToolAction(
   const decision = evaluateToolAccess(resolved, input.actionKey, {
     role: membership.role, surface: principal.invocationSource, credential,
   }, hasTrustedToolActionHandler)
-  if (resolved.reason === "installed_release_version_mismatch" || resolved.reason === "stored_manifest_mismatch" ||
-      (input.expectedManifestVersion && installed?.toolRelease.version !== input.expectedManifestVersion)) {
+  if (resolved.reason === "installed_release_version_mismatch" || resolved.reason === "stored_manifest_mismatch") {
     throw new ToolActionExecutionError("The installed release does not match this action request.", "RELEASE_MISMATCH")
   }
   if (!installed || resolved.reason !== null) {
     throw new ToolActionExecutionError("The active tool installation is unavailable.", "NOT_AVAILABLE")
+  }
+  if ((input.expectedManifestVersion && installed.toolRelease.version !== input.expectedManifestVersion) ||
+      (input.authorizedReleaseId && installed.toolReleaseId !== input.authorizedReleaseId)) {
+    throw new ToolActionExecutionError("The installed release does not match this action request.", "RELEASE_MISMATCH")
   }
   if (decision.reason === "trusted_handler_missing")
     throw new ToolActionExecutionError("This action has no trusted handler in the installed release.", "HANDLER_MISSING")
@@ -674,43 +681,98 @@ async function executeAuthorizedToolAction(
     throw new ToolActionExecutionError(decision.reason === "membership_role_read_only"
       ? "Workspace write access is required."
       : "This action is not permitted for the current workspace and credential.", "FORBIDDEN")
-  const inputValidation = validateActionInput(decision.action, input.input)
+  return {
+    installation: installed,
+    action: decision.action,
+    handler: handlers.get(`${input.toolKey}@${resolved.release.handlerVersion}:${input.actionKey}`)!,
+  }
+}
+
+/**
+ * Close the check/effect gap against changes to existing policy rows. A change
+ * that wins the row lock is observed on the next Serializable attempt. A tool
+ * that wins holds shared locks through commit. Missing predicates and resource
+ * visibility are evaluated at the same Serializable snapshot.
+ */
+async function lockToolAuthority(
+  tx: Prisma.TransactionClient,
+  input: ExecuteToolActionInput,
+  principal: ToolExecutionPrincipal
+) {
+  await tx.$queryRaw`
+    SELECT i.id FROM tool_installations i
+    JOIN workspaces w ON w.id = i.workspace_id
+    JOIN workspace_members m ON m.workspace_id = w.id
+    JOIN tool_definitions d ON d.id = i.tool_definition_id
+    JOIN tool_releases r ON r.id = i.tool_release_id
+    WHERE i.id = ${input.installationId}::uuid
+      AND w.id = ${input.workspaceId}::uuid AND m.user_id = ${principal.actorId}::uuid
+    FOR SHARE OF i, w, m, d, r
+  `
+  await tx.$queryRaw`
+    SELECT id FROM tool_grants WHERE installation_id = ${input.installationId}::uuid
+    ORDER BY id FOR SHARE
+  `
+  if (principal.credential?.source === "developer-key")
+    await tx.$queryRaw`SELECT id FROM mcp_tokens WHERE id = ${principal.credential.id}::uuid FOR SHARE`
+  else if (principal.credential)
+    await tx.$queryRaw`SELECT id FROM mcp_connections WHERE id = ${principal.credential.id}::uuid FOR SHARE`
+}
+
+async function executeAuthorizedToolAction(
+  input: ExecuteToolActionInput,
+  principal: ToolExecutionPrincipal
+) {
+  const { action, handler, installation } = await authorizeToolAction(prisma, input, principal)
+  const inputValidation = validateActionInput(action, input.input)
   if (!inputValidation.success)
     throw new ToolActionExecutionError(inputValidation.issues[0]?.message ?? "The action input is invalid.", "INVALID_INPUT")
 
-  const handler = handlers.get(`${input.toolKey}@${resolved.release.handlerVersion}:${input.actionKey}`)!
-  const authorizedInput = { ...input, authorizedReleaseId: installed.toolReleaseId }
+  const authorizedInput: ExecuteToolActionInput = {
+    ...input,
+    authorizedReleaseId: installation.toolReleaseId,
+    authorizeTransaction: async (tx) => {
+      await lockToolAuthority(tx, authorizedInput, principal)
+      await authorizeToolAction(tx, authorizedInput, principal)
+      await assertAgentActionAccess(tx, input, principal)
+    },
+  }
+  const authorizeResult = (
+    db: Prisma.TransactionClient,
+    result: ToolActionResult
+  ) => assertAgentResultBlockAccess(db, input, [
+    ...(result.rootBlockId ? [result.rootBlockId] : []),
+    ...result.createdBlockIds,
+  ])
   return executeLegacyAgentWithReplay(
-    prisma,
-    input,
+    authorizedInput,
     principal,
     handler.handlerVersion,
     {
-      releaseId: installed.toolReleaseId,
+      releaseId: installation.toolReleaseId,
       authorize: () => assertAgentActionAccess(prisma, input, principal),
-      authorizeResult: (result) =>
-        assertAgentResultBlockAccess(prisma, input, [
-          ...(result.rootBlockId ? [result.rootBlockId] : []),
-          ...result.createdBlockIds,
-        ]),
+      readReplay: (operation) => runActionTransaction(
+        prisma, {
+          ...authorizedInput,
+          // A destructive replay may return a receipt with no resource data
+          // after its original target is gone. The replay adapter checks that case.
+          authorizeTransaction: async (tx) => {
+            await lockToolAuthority(tx, authorizedInput, principal)
+            await authorizeToolAction(tx, authorizedInput, principal)
+          },
+        }, operation
+      ),
+      authorizeReplay: (db) => assertAgentActionAccess(db, input, principal),
+      authorizeResult,
       execute: async () => {
         const result = await handler.execute(
           authorizedInput,
           principal,
           handler.handlerVersion
         )
-        // Creation has no input block ID to recheck when mt1_/st1_ returns a
-        // cached result. Questions and attempts are not Block-backed entities.
-        if (
-          principal.invocationSource !== "web" &&
-          ["exam.create", "assessment.create", "assessment.clone"].includes(
-            input.actionKey
-          )
-        ) {
-          await assertAgentResultBlockAccess(prisma, input, [
-            ...(result.rootBlockId ? [result.rootBlockId] : []),
-            ...result.createdBlockIds,
-          ])
+        if (principal.invocationSource !== "web" &&
+            ["exam.create", "assessment.create", "assessment.clone"].includes(input.actionKey)) {
+          await runActionTransaction(prisma, authorizedInput, (tx) => authorizeResult(tx, result))
         }
         return result
       },

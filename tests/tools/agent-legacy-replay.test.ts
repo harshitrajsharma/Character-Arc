@@ -1,6 +1,6 @@
 // @ts-expect-error Bun supplies this module at test runtime.
 import { describe, expect, test } from "bun:test"
-import type { PrismaClient } from "@/generated/prisma/client"
+import type { Prisma } from "@/generated/prisma/client"
 import {
   executeLegacyAgentWithReplay,
   usesLegacyAgentReplay,
@@ -12,6 +12,7 @@ const principal = {
   actorId: "actor",
   workspaceId: "workspace",
   invocationSource: "mcp" as const,
+  credential: { id: "credential", source: "developer-key" as const },
 }
 const input = {
   workspaceId: "workspace",
@@ -36,6 +37,8 @@ const stored = () => ({
   handlerVersion: "handler-v1",
   toolReleaseId: "release",
   invocationSource: "mcp",
+  credentialId: "credential",
+  credentialSource: "developer-key",
   status: "SUCCEEDED",
   payload: { input: input.input as unknown, output: result as unknown },
 })
@@ -57,13 +60,16 @@ function harness(runs: (ReturnType<typeof stored> | null)[]) {
         return runs[Math.min(runIndex++, runs.length - 1)]
       },
     },
-  } as unknown as Pick<PrismaClient, "toolRun">
+    toolRelease: { findMany: async () => [] },
+  } as unknown as Prisma.TransactionClient
   const callbacks = {
     releaseId: "release",
     authorize: async () => {
       events.push("authorize")
     },
-    authorizeResult: async (value: ToolActionResult) => {
+    readReplay: <T>(operation: (tx: Prisma.TransactionClient) => Promise<T>) => operation(db),
+    authorizeReplay: async () => { events.push("authorize") },
+    authorizeResult: async (_tx: Prisma.TransactionClient, value: ToolActionResult) => {
       events.push("authorize-result")
       expect(value).toEqual(result)
     },
@@ -80,7 +86,6 @@ function harness(runs: (ReturnType<typeof stored> | null)[]) {
       source: "mcp" | "agent_api" | "web" = "mcp"
     ) =>
       executeLegacyAgentWithReplay(
-        db,
         { ...input, ...overrides },
         { ...principal, invocationSource: source },
         "handler-v1",
@@ -138,6 +143,8 @@ describe("non-web legacy Exam Prep retry normalization", () => {
       "handlerVersion",
       "toolReleaseId",
       "invocationSource",
+      "credentialId",
+      "credentialSource",
     ] as const) {
       const h = harness([{ ...stored(), [field]: "different" }])
       await expect(h.call()).rejects.toMatchObject({ code: "INVALID_INPUT" })
@@ -160,7 +167,7 @@ describe("non-web legacy Exam Prep retry normalization", () => {
   })
 
   test("a hidden target or created block denies replay before exposing the saved result", async () => {
-    for (const method of ["authorize", "authorizeResult"] as const) {
+    for (const method of ["authorizeReplay", "authorizeResult"] as const) {
       const h = harness([stored()])
       h.callbacks[method] = async () => {
         throw new ToolActionExecutionError("unavailable", "FORBIDDEN")

@@ -65,6 +65,7 @@ export async function installTool(input: InstallToolInput) {
             workspaceId: parsed.data.workspaceId,
             userId: claims.sub,
           },
+          workspace: { archivedAt: null },
         },
       })
 
@@ -123,7 +124,7 @@ export async function installTool(input: InstallToolInput) {
       })
 
       // 4. Seed trusted declared defaults without overwriting customized grants.
-      await ensureToolDefaultGrants(
+      if (!previous) await ensureToolDefaultGrants(
         tx,
         parsed.data.workspaceId,
         installation.id,
@@ -131,7 +132,7 @@ export async function installTool(input: InstallToolInput) {
       )
 
       return installation
-    })
+    }, { isolationLevel: "Serializable" })
 
     const formattedInstallation = {
       installation_id: result.id,
