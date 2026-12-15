@@ -1,6 +1,6 @@
-import { parseToolManifest, type ToolManifest } from "./contracts"
+import type { ToolManifest } from "./contracts"
 
-function canonicalJson(value: unknown): string {
+export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`
   if (value && typeof value === "object") {
     return `{${Object.entries(value)
@@ -19,7 +19,7 @@ export function matchesTrustedManifest(stored: unknown, trusted: ToolManifest) {
   const serialized = JSON.stringify(stored)
   if (serialized !== undefined && serialized === entry.accepted) return true
   try {
-    if (canonicalJson(parseToolManifest(stored)) !== entry.canonical) return false
+    if (canonicalJson(stored) !== entry.canonical) return false
     entry.accepted = serialized
     known.set(trusted, entry)
     return true

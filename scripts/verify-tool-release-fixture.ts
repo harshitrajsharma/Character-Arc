@@ -1,0 +1,702 @@
+import { registerServerOnlyMarker } from "./lib/register-server-only-marker"
+import assert from "node:assert/strict"
+import { createHash, randomBytes, randomUUID } from "node:crypto"
+import type { Prisma } from "@/generated/prisma/client"
+import { canonicalJson } from "@/lib/tools/manifest-identity"
+import type { ToolExecutionPrincipal } from "@/lib/tools/contracts"
+import type { McpToolCallResult } from "@/lib/mcp/contracts"
+
+const database = new URL(process.env.DATABASE_URL ?? "")
+const origin = new URL(process.env.E2E_BASE_URL ?? "")
+assert.equal(database.protocol, "postgresql:")
+assert.match(database.host, /^127\.0\.0\.1:(55432|55433)$/)
+assert.equal(database.pathname, "/character_arc_fixture")
+assert.ok(!database.search && !database.hash)
+assert.match(origin.origin, /^http:\/\/127\.0\.0\.1:(?:3000|32[0-9]{2})$/)
+assert.equal(
+  process.env.E2E_ALLOW_MUTATIONS,
+  "1",
+  "Run only against an authorized disposable fixture."
+)
+
+registerServerOnlyMarker()
+
+const { prisma } = await import("@/lib/prisma")
+const { provisionDefaultCoreTools } =
+  await import("@/lib/auth/provision-default-tools")
+const { publishTrustedReleases } = await import("@/lib/tools/sync-registry")
+const { changeInstalledRelease } =
+  await import("@/lib/tools/release-activation")
+const { getTrustedToolRelease } = await import("@/lib/tools/registry")
+const { executeToolActionForPrincipal } =
+  await import("@/lib/tools/execute-tool-action")
+const { processNextGradingJob } =
+  await import("@/lib/tools/mock-tests/grading-jobs")
+
+const initial = getTrustedToolRelease("core.mock-tests", "1.4.0")!.manifest
+const staged = getTrustedToolRelease("core.mock-tests", "1.4.1")!.manifest
+const transaction = <T>(
+  callback: (tx: Prisma.TransactionClient) => Promise<T>
+) =>
+  prisma.$transaction(callback, {
+    isolationLevel: "Serializable",
+    timeout: 20_000,
+  })
+const credential = `mcp_sec_${randomBytes(32).toString("hex")}`
+const userId = randomUUID()
+const workspaceId = randomUUID()
+
+async function rpc(method: string, params: object, token = credential) {
+  const response = await fetch(new URL("/api/mcp", origin), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": "2025-11-25",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: "release-fixture",
+      method,
+      params,
+    }),
+    redirect: "error",
+    signal: AbortSignal.timeout(60_000),
+  })
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.ok(body.result, `Fixture protocol failure: ${method}`)
+  return body.result
+}
+
+async function list() {
+  let cursor: string | undefined
+  const names: string[] = []
+  do {
+    const result = await rpc("tools/list", cursor ? { cursor } : {})
+    assert.ok(result.tools.length && result.tools.length <= 40)
+    names.push(...result.tools.map(({ name }: { name: string }) => name))
+    cursor = result.nextCursor
+    assert.ok(names.length <= 63)
+  } while (cursor)
+  assert.equal(new Set(names).size, names.length)
+  return names
+}
+
+async function call(name: string, args: object, key: string = randomUUID()) {
+  const result: McpToolCallResult = await rpc("tools/call", {
+    name: `core_mock_tests__${name}`,
+    arguments: { ...args, _idempotencyKey: key },
+  })
+  assert.ok(
+    !result.isError,
+    `Fixture action failed: ${name} (${result.structuredContent?.code ?? "unknown"})`
+  )
+  return result.structuredContent as {
+    runId: string
+    rootBlockId: string
+    data: Record<string, unknown>
+  }
+}
+
+try {
+  await transaction(async (tx) => {
+    await tx.profile.create({
+      data: { id: userId, displayName: "Release fixture" },
+    })
+    await tx.workspace.create({
+      data: {
+        id: workspaceId,
+        slug: `release-${workspaceId}`,
+        name: "Release fixture",
+        kind: "PERSONAL",
+        createdById: userId,
+        members: { create: { userId, role: "OWNER" } },
+      },
+    })
+    assert.equal(await provisionDefaultCoreTools(tx, workspaceId, userId), true)
+    await tx.mcpToken.create({
+      data: {
+        workspaceId,
+        createdById: userId,
+        name: "Fixture integration",
+        keyHash: createHash("sha256").update(credential).digest("hex"),
+        keyPrefix: "fixture-masked",
+      },
+    })
+  })
+  const installed = await prisma.toolInstallation.findFirstOrThrow({
+    where: { workspaceId, toolDefinition: { key: staged.tool.key } },
+    include: { toolRelease: true, grants: true },
+  })
+  assert.equal(installed.toolRelease.version, "1.4.0")
+  const request = {
+    workspaceId,
+    installationId: installed.id,
+    expectedVersion: "1.4.0",
+    version: "1.4.1",
+  }
+  await assert.rejects(
+    transaction((tx) =>
+      changeInstalledRelease(tx, { ...request, expectedVersion: "1.3.0" })
+    )
+  )
+  await assert.rejects(
+    transaction(async (tx) => {
+      const drift = structuredClone(initial)
+      drift.actions.find(
+        (action) => action.key === "assessment.publish"
+      )!.description = "Historical publication variant"
+      await tx.toolRelease.update({
+        where: { id: installed.toolReleaseId },
+        data: { manifest: drift as Prisma.InputJsonValue },
+      })
+      await publishTrustedReleases(tx, [initial])
+    }),
+    /Published release conflict/
+  )
+  assert.deepEqual(
+    await prisma.toolRelease
+      .findUniqueOrThrow({
+        where: { id: installed.toolReleaseId },
+        select: { manifest: true },
+      })
+      .then((r) => r.manifest),
+    initial
+  )
+  const tools = await list()
+  assert.equal(tools.length, 63)
+  await assert.rejects(
+    transaction(async (tx) => {
+      const block = staged.blockTypes[0]
+      await tx.blockType.update({
+        where: { key: block.key },
+        data: { schemaVersion: block.schemaVersion + 1 },
+      })
+      await publishTrustedReleases(tx, [staged])
+    }),
+    /Shared registry metadata/
+  )
+  const stage = await Promise.allSettled([
+    transaction((tx) => publishTrustedReleases(tx, [staged])),
+    transaction((tx) => publishTrustedReleases(tx, [staged])),
+  ])
+  assert.ok(stage.some((result) => result.status === "fulfilled"))
+  assert.equal(
+    await prisma.toolRelease.count({
+      where: { toolDefinitionId: installed.toolDefinitionId, version: "1.4.1" },
+    }),
+    1
+  )
+
+  assert.equal(
+    (
+      await prisma.toolInstallation.findUniqueOrThrow({
+        where: { id: installed.id },
+      })
+    ).toolReleaseId,
+    installed.toolReleaseId
+  )
+  await assert.rejects(
+    transaction(async (tx) => {
+      await tx.toolInstallation.update({
+        where: { id: installed.id },
+        data: { status: "DISABLED" },
+      })
+      await changeInstalledRelease(tx, request)
+    }),
+    /installation is unavailable/
+  )
+  assert.equal(
+    (
+      await prisma.toolInstallation.findUniqueOrThrow({
+        where: { id: installed.id },
+      })
+    ).status,
+    "ACTIVE"
+  )
+
+  const assessment = await call("assessment_create", {
+    title: "Release safety practice",
+    durationMinutes: 45,
+  })
+  const assessmentId = assessment.rootBlockId
+  const question = await call("question_create", {
+    stem: "Enter the number 3.",
+    kind: "NUMERIC",
+    numericAnswer: 3,
+  })
+  const questionId = (question.data.question as { id: string }).id
+  const revision = async () =>
+    Number(
+      (await prisma.block.findUniqueOrThrow({ where: { id: assessmentId } }))
+        .revision
+    )
+  await call("assessment_add_questions", {
+    assessmentId,
+    expectedRevision: await revision(),
+    questions: [{ questionId, position: 0, marks: 1, negativeMarks: 0 }],
+  })
+  await call("assessment_publish", {
+    assessmentId,
+    expectedRevision: await revision(),
+  })
+  const paper = await call("assessment_get_questions", { assessmentId })
+  assert.ok(paper.runId)
+  assert.equal((paper.data.questions as unknown[]).length, 1)
+  const newAttempt = async (key: string) => {
+    const result = await call("attempt_create", { assessmentId }, key)
+    return {
+      runId: result.runId,
+      attemptId: (result.data.attempt as { id: string }).id,
+    }
+  }
+  const first = await newAttempt("first-attempt")
+  await call("attempt_record_answer", {
+    attemptId: first.attemptId,
+    questionId,
+    expectedRevision: 0,
+    answerText: "3",
+  })
+  const submit = { attemptId: first.attemptId, expectedAnswerRevision: 1 }
+  const queued = await call("attempt_submit", submit, "first-submit")
+  const second = await newAttempt("second-attempt")
+  const before = await prisma.attempt.findUniqueOrThrow({
+    where: { id: second.attemptId },
+  })
+  assert.ok(
+    before.versionId && before.deadlineAt && before.status === "IN_PROGRESS"
+  )
+
+  const activations = await Promise.allSettled([
+    transaction((tx) => changeInstalledRelease(tx, request)),
+    transaction((tx) => changeInstalledRelease(tx, request)),
+  ])
+  assert.equal(
+    activations.filter(({ status }) => status === "fulfilled").length,
+    1
+  )
+  const winner = activations.find((result) => result.status === "fulfilled")!
+  const receipt = winner.value
+  const secondCredential = `mcp_sec_${randomBytes(32).toString("hex")}`
+  await prisma.mcpToken.create({
+    data: {
+      workspaceId,
+      createdById: userId,
+      name: "Second fixture integration",
+      keyHash: createHash("sha256").update(secondCredential).digest("hex"),
+      keyPrefix: "fixture-masked",
+    },
+  })
+  const crossCredential = await rpc(
+    "tools/call",
+    {
+      name: "core_mock_tests__attempt_create",
+      arguments: { assessmentId, _idempotencyKey: "second-attempt" },
+    },
+    secondCredential
+  )
+  assert.equal(crossCredential.structuredContent?.code, "INVALID_INPUT")
+
+  assert.deepEqual(await list(), tools)
+  assert.deepEqual(await newAttempt("second-attempt"), second)
+  assert.equal(
+    (await call("attempt_submit", submit, "first-submit")).runId,
+    queued.runId
+  )
+  assert.equal(await prisma.attempt.count({ where: { assessmentId } }), 2)
+  for (let i = 0; i < 10 && (await processNextGradingJob()); i++) {
+    const job = await prisma.assessmentGradingJob.findUnique({
+      where: { attemptId: first.attemptId },
+    })
+    if (job?.status === "COMPLETE") break
+  }
+  const graded = await prisma.attempt.findUniqueOrThrow({
+    where: { id: first.attemptId },
+  })
+  assert.equal(graded.status, "EVALUATED")
+  assert.equal(Number(graded.score), 1)
+  const analysis = await call("attempt_get_analysis", {
+    attemptId: first.attemptId,
+  })
+  assert.ok(analysis.data.analysis)
+  const weakTopics = await call("assessment_get_weak_topics", {})
+  assert.ok(Array.isArray(weakTopics.data.weakTopics))
+  assert.deepEqual(
+    await prisma.toolGrant.findMany({
+      where: { installationId: installed.id },
+      orderBy: { id: "asc" },
+    }),
+    installed.grants.sort((a, b) => a.id.localeCompare(b.id))
+  )
+
+  const rollback = {
+    workspaceId,
+    installationId: installed.id,
+    receiptId: receipt.receiptId,
+  }
+  await transaction((tx) => changeInstalledRelease(tx, rollback))
+  await assert.rejects(
+    transaction((tx) => changeInstalledRelease(tx, rollback)),
+    /receipt does not match/
+  )
+  assert.deepEqual(await list(), tools)
+  const after = await prisma.attempt.findUniqueOrThrow({
+    where: { id: second.attemptId },
+  })
+  assert.equal(after.versionId, before.versionId)
+  assert.deepEqual(after.deadlineAt, before.deadlineAt)
+  await call("attempt_record_answer", {
+    attemptId: second.attemptId,
+    questionId,
+    expectedRevision: 0,
+    answerText: "3",
+  })
+  // Confirm a legacy inactive pointer can be moved without reactivation or grant edits.
+  // Roll the fixture setup back after exercising the real database constraints.
+  const recoveryChecked = new Error("fixture recovery checked")
+  await assert.rejects(
+    transaction(async (tx) => {
+      const historical = {
+        ...initial,
+        release: { ...initial.release, version: "1.2.0" },
+      }
+      const old = await tx.toolRelease.upsert({
+        where: {
+          toolDefinitionId_version: {
+            toolDefinitionId: installed.toolDefinitionId,
+            version: "1.2.0",
+          },
+        },
+        update: {},
+        create: {
+          toolDefinitionId: installed.toolDefinitionId,
+          version: "1.2.0",
+          status: "PUBLISHED",
+          manifest: JSON.parse(canonicalJson(historical)),
+        },
+      })
+      const fingerprint = createHash("sha256")
+        .update(canonicalJson(old.manifest))
+        .digest("hex")
+      for (const status of ["DISABLED", "REMOVED"] as const) {
+        await tx.toolInstallation.update({
+          where: { id: installed.id },
+          data: { status, toolReleaseId: old.id },
+        })
+        const recovery = await changeInstalledRelease(tx, {
+          ...request,
+          expectedVersion: "1.2.0",
+          version: "1.4.0",
+          recover: { status, releaseId: old.id, fingerprint },
+        })
+        assert.equal(recovery.status, status)
+        assert.equal(recovery.releaseId, installed.toolReleaseId)
+        assert.deepEqual(
+          await tx.toolGrant.findMany({
+            where: { installationId: installed.id },
+            orderBy: { id: "asc" },
+          }),
+          installed.grants
+        )
+      }
+      throw recoveryChecked
+    }),
+    (error: unknown) => error === recoveryChecked
+  )
+
+  await prisma.assessment.update({
+    where: { blockId: assessmentId },
+    data: { blueprint: { visibility: "unlisted" } },
+  })
+  const startShared = { assessmentId, community: true }
+  const shared = await call("attempt_create", startShared, "community-replay")
+  assert.ok(shared.runId)
+  for (const mode of ["agent access", "unlisting", "archival"] as const) {
+    if (mode === "agent access")
+      await prisma.block.update({
+        where: { id: assessmentId },
+        data: { allowAgentAccess: false },
+      })
+    else if (mode === "unlisting")
+      await prisma.assessment.update({
+        where: { blockId: assessmentId },
+        data: { blueprint: { visibility: "private" } },
+      })
+    else
+      await prisma.block.update({
+        where: { id: assessmentId },
+        data: { archivedAt: new Date() },
+      })
+    const denied = await rpc("tools/call", {
+      name: "core_mock_tests__attempt_create",
+      arguments: { ...startShared, _idempotencyKey: "community-replay" },
+    })
+    assert.equal(denied.structuredContent?.code, "FORBIDDEN", mode)
+    await prisma.block.update({
+      where: { id: assessmentId },
+      data: { allowAgentAccess: true, archivedAt: null },
+    })
+    await prisma.assessment.update({
+      where: { blockId: assessmentId },
+      data: { blueprint: { visibility: "unlisted" } },
+    })
+  }
+  assert.equal(
+    (await call("attempt_create", startShared, "community-replay")).runId,
+    shared.runId
+  )
+
+  const examPrep = await prisma.toolInstallation.findFirstOrThrow({
+    where: { workspaceId, toolDefinition: { key: "core.exam-prep" } },
+    include: { grants: true },
+  })
+  const epoch = randomUUID()
+  const connection = await prisma.mcpConnection.create({
+    data: {
+      userId,
+      workspaceId,
+      clientId: randomUUID(),
+      clientName: "Fixture OAuth",
+      redirectOrigin: "https://fixture.invalid",
+      grantVersion: epoch,
+      canWrite: true,
+      approvedAt: new Date(),
+    },
+  })
+  const oauth: ToolExecutionPrincipal = {
+    actorId: userId,
+    workspaceId,
+    invocationSource: "mcp",
+    credential: { id: connection.id, source: "oauth" },
+    oauthGrantVersion: epoch,
+  }
+  const requestExam = {
+    workspaceId,
+    installationId: examPrep.id,
+    toolKey: "core.exam-prep",
+    actionKey: "exam.create",
+    input: { title: "Atomic authorization" },
+  }
+  const member = { workspaceId_userId: { workspaceId, userId } }
+  const changeGrant = examPrep.grants.find(
+    (grant) => grant.permissionKey === "blocks.write.owned"
+  )!
+  assert.ok(changeGrant)
+  const developerToken = await prisma.mcpToken.findFirstOrThrow({
+    where: {
+      workspaceId,
+      keyHash: createHash("sha256").update(credential).digest("hex"),
+    },
+  })
+  const developer: ToolExecutionPrincipal = {
+    actorId: userId,
+    workspaceId,
+    invocationSource: "mcp",
+    credential: { id: developerToken.id, source: "developer-key" },
+  }
+  const changes = [
+    {
+      name: "membership downgrade",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.workspaceMember.update({ where: member, data: { role: "VIEWER" } }),
+      restore: () =>
+        prisma.workspaceMember.update({
+          where: member,
+          data: { role: "OWNER" },
+        }),
+    },
+    {
+      name: "installation grant denial",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.toolGrant.update({
+          where: { id: changeGrant.id },
+          data: { effect: "DENY" },
+        }),
+      restore: () =>
+        prisma.toolGrant.update({
+          where: { id: changeGrant.id },
+          data: { effect: "ALLOW" },
+        }),
+    },
+    {
+      name: "archived workspace",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.workspace.update({
+          where: { id: workspaceId },
+          data: { archivedAt: new Date() },
+        }),
+      restore: () =>
+        prisma.workspace.update({
+          where: { id: workspaceId },
+          data: { archivedAt: null },
+        }),
+    },
+    {
+      name: "disabled installation",
+      expected: "NOT_AVAILABLE",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.toolInstallation.update({
+          where: { id: examPrep.id },
+          data: { status: "DISABLED" },
+        }),
+      restore: () =>
+        prisma.toolInstallation.update({
+          where: { id: examPrep.id },
+          data: { status: "ACTIVE" },
+        }),
+    },
+    {
+      name: "disabled definition",
+      expected: "NOT_AVAILABLE",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.toolDefinition.update({
+          where: { id: examPrep.toolDefinitionId },
+          data: { enabled: false },
+        }),
+      restore: () =>
+        prisma.toolDefinition.update({
+          where: { id: examPrep.toolDefinitionId },
+          data: { enabled: true },
+        }),
+    },
+    {
+      name: "unpublished release",
+      expected: "NOT_AVAILABLE",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.toolRelease.update({
+          where: { id: examPrep.toolReleaseId },
+          data: { status: "DEPRECATED" },
+        }),
+      restore: () =>
+        prisma.toolRelease.update({
+          where: { id: examPrep.toolReleaseId },
+          data: { status: "PUBLISHED" },
+        }),
+    },
+    {
+      name: "developer key revocation",
+      principal: developer,
+      change: (tx: Prisma.TransactionClient) =>
+        tx.mcpToken.update({
+          where: { id: developerToken.id },
+          data: { revokedAt: new Date() },
+        }),
+      restore: () =>
+        prisma.mcpToken.update({
+          where: { id: developerToken.id },
+          data: { revokedAt: null },
+        }),
+    },
+    {
+      name: "credential revocation",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.mcpConnection.update({
+          where: { id: connection.id },
+          data: { revokedAt: new Date() },
+        }),
+      restore: () =>
+        prisma.mcpConnection.update({
+          where: { id: connection.id },
+          data: { revokedAt: null },
+        }),
+    },
+    {
+      name: "provider revocation",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.mcpConnection.update({
+          where: { id: connection.id },
+          data: { providerRevokedAt: new Date() },
+        }),
+      restore: () =>
+        prisma.mcpConnection.update({
+          where: { id: connection.id },
+          data: { providerRevokedAt: null },
+        }),
+    },
+    {
+      name: "grant epoch rotation",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.mcpConnection.update({
+          where: { id: connection.id },
+          data: { grantVersion: randomUUID() },
+        }),
+      restore: () =>
+        prisma.mcpConnection.update({
+          where: { id: connection.id },
+          data: { grantVersion: epoch },
+        }),
+    },
+  ]
+  for (const scenario of changes) {
+    // The uncommitted change is invisible to dispatcher preflight. The actual
+    // action must wait for that policy row and deny once the change commits.
+    const ready = Promise.withResolvers<number>()
+    const finish = Promise.withResolvers<void>()
+    const change = transaction(async (tx) => {
+      await scenario.change(tx)
+      const [backend] = await tx.$queryRaw<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`
+      ready.resolve(backend.pid)
+      await finish.promise
+    })
+    const blocker = await Promise.race([
+      ready.promise,
+      change.then(() => {
+        throw new Error("Missing fixture blocker")
+      }),
+    ])
+    const outcome = executeToolActionForPrincipal(
+      { ...requestExam, idempotencyKey: randomUUID() },
+      scenario.principal ?? oauth
+    ).then(
+      () => "COMMITTED",
+      (error: { code?: string }) => error.code
+    )
+    try {
+      let waited = false
+      for (let poll = 0; poll < 100 && !waited; poll++) {
+        const [result] = await prisma.$queryRaw<{ waiting: boolean }[]>`
+          SELECT EXISTS (SELECT FROM pg_stat_activity WHERE ${blocker} = ANY(pg_blocking_pids(pid))) AS waiting
+        `
+        waited = result.waiting
+        if (!waited) await new Promise((resolve) => setTimeout(resolve, 30))
+      }
+      assert.ok(waited, `No transaction blocked at ${scenario.name}`)
+    } finally {
+      finish.resolve()
+      await change
+    }
+    try {
+      assert.equal(
+        await outcome,
+        scenario.expected ?? "FORBIDDEN",
+        scenario.name
+      )
+    } finally {
+      await scenario.restore()
+    }
+  }
+  const sameKey = { ...requestExam, idempotencyKey: "contended-exam-create" }
+  const contenders = await Promise.allSettled([
+    executeToolActionForPrincipal(sameKey, oauth),
+    executeToolActionForPrincipal(sameKey, oauth),
+  ])
+  assert.ok(contenders.some(({ status }) => status === "fulfilled"))
+  const resumed = await executeToolActionForPrincipal(sameKey, oauth)
+  const completed = contenders.filter((result) => result.status === "fulfilled")
+  assert.ok(completed.every((result) => result.value.runId === resumed.runId))
+  assert.equal(
+    await prisma.block.count({
+      where: { workspaceId, title: "Atomic authorization" },
+    }),
+    1
+  )
+  console.log(
+    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading and receipt rollback."
+  )
+} finally {
+  await prisma.$disconnect()
+}

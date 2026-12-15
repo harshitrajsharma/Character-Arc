@@ -1,12 +1,8 @@
-import { register } from "node:module"
+import { registerServerOnlyMarker } from "./lib/register-server-only-marker"
 import { parseArgs } from "node:util"
-import { PrismaPg } from "@prisma/adapter-pg"
-import { Pool } from "pg"
-import { PrismaClient } from "@/generated/prisma/client"
-import { listFirstPartyToolManifests } from "@/lib/tools/registry"
+import { openReleaseDatabase, ReleaseDatabaseTargetError } from "@/lib/tools/release-database"
+import { listTrustedToolReleases } from "@/lib/tools/registry"
 import type { RegistrySnapshot } from "./lib/mcp-capability-audit"
-
-class AuditTargetError extends Error {}
 
 const usage = `Usage:
   npm run mcp:audit -- --target source
@@ -14,7 +10,7 @@ const usage = `Usage:
   npm run mcp:audit -- --target local-db|remote-db --workspace SLUG [--connection UUID]
 
 Database targets require MCP_DIAGNOSTIC_DATABASE_URL in the process environment.
-remote-db requires TLS certificate and hostname verification. Provides no auth or grant changes.
+remote-db requires --project-ref REF and supports --ca FILE for a trusted PEM. Provides no auth or grant changes.
 The optional connection ID is a non-secret record identifier scoped to the selected workspace.`
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -22,40 +18,14 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 async function readSnapshot(
   target: "local-db" | "remote-db",
   workspaceSlug: string,
-  connectionId?: string
+  connectionId?: string,
+  options?: { projectRef?: string; caFile?: string }
 ) {
-  let url: URL
-  try {
-    url = new URL(process.env.MCP_DIAGNOSTIC_DATABASE_URL ?? "")
-  } catch {
-    throw new AuditTargetError("Database URL is missing or invalid.")
-  }
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-  const verifyFull = url.search === "?sslmode=verify-full"
-  if (
-    !["postgresql:", "postgres:"].includes(url.protocol) ||
-    !url.hostname ||
-    !url.username ||
-    !url.pathname.slice(1) ||
-    url.hash ||
-    (target === "local-db" && (!loopback || url.search)) ||
-    (target === "remote-db" && (loopback || (url.search && !verifyFull)))
+  const db = await openReleaseDatabase(
+    target, process.env.MCP_DIAGNOSTIC_DATABASE_URL ?? "", options
   )
-    throw new AuditTargetError("Database target or TLS options rejected.")
-
-  // Use explicit Node TLS options instead of driver-dependent sslmode fallbacks.
-  url.search = ""
-  const pool = new Pool({
-    connectionString: url.href,
-    ssl: target === "remote-db" ? { rejectUnauthorized: true } : false,
-    max: 1,
-    connectionTimeoutMillis: 5_000,
-  })
-  const db = new PrismaClient({
-    adapter: new PrismaPg(pool, { disposeExternalPool: true }),
-  })
   try {
-    const manifests = listFirstPartyToolManifests({ includePaused: true })
+    const manifests = listTrustedToolReleases({ includePaused: true }).map(({ manifest }) => manifest)
     return await db.$transaction(
       async (tx) => {
         await tx.$executeRaw`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`
@@ -65,8 +35,9 @@ async function readSnapshot(
         })
         if (!workspace) return null
         const definitions = await tx.toolDefinition.findMany({
-          where: { key: { in: manifests.map(({ tool }) => tool.key) } },
+          where: { key: { in: [...new Set(manifests.map(({ tool }) => tool.key))] } },
           select: {
+            id: true,
             key: true,
             enabled: true,
             releases: {
@@ -83,7 +54,12 @@ async function readSnapshot(
                 id: true,
                 status: true,
                 toolRelease: {
-                  select: { version: true, status: true, manifest: true },
+                  select: {
+                    toolDefinitionId: true,
+                    version: true,
+                    status: true,
+                    manifest: true,
+                  },
                 },
                 grants: {
                   select: {
@@ -104,6 +80,7 @@ async function readSnapshot(
               userId: true,
               approvedAt: true,
               revokedAt: true,
+              providerRevokedAt: true,
               canWrite: true,
             },
           })
@@ -121,6 +98,7 @@ async function readSnapshot(
             const active =
               !!connection.approvedAt &&
               !connection.revokedAt &&
+              !connection.providerRevokedAt &&
               !!member &&
               !workspace.archivedAt
             selectedConnection = {
@@ -137,7 +115,14 @@ async function readSnapshot(
         }
         const snapshot: RegistrySnapshot = {
           archived: !!workspace.archivedAt,
-          definitions,
+          definitions: definitions.map((definition) => ({
+            ...definition,
+            installations: definition.installations.map((installation) => ({
+              ...installation,
+              releaseBelongsToDefinition:
+                installation.toolRelease.toolDefinitionId === definition.id,
+            })),
+          })),
         }
         return { snapshot, selectedConnection }
       },
@@ -155,6 +140,8 @@ async function main() {
       scenario: { type: "string" },
       workspace: { type: "string" },
       connection: { type: "string" },
+      "project-ref": { type: "string" },
+      ca: { type: "string" },
       help: { type: "boolean" },
     },
   })
@@ -170,26 +157,19 @@ async function main() {
       ? !workspace || workspace.length > 120
       : !!workspace || !!connection) ||
     (connection && !uuid.test(connection)) ||
-    (scenario && target !== "fixture")
+    (scenario && target !== "fixture") ||
+    (target !== "remote-db" && (values["project-ref"] || values.ca))
   ) {
     console.error(usage)
     process.exitCode = 2
     return
   }
 
-  // Match Next's empty server-only marker for this Node CLI. Keep React on its
-  // normal conditions and leave all request handlers inside the application.
-  const resolver = `export function resolve(specifier, context, next) {
-    if (specifier === "server-only") {
-      return next(specifier, {...context, conditions: [...context.conditions, "react-server"]});
-    }
-    return next(specifier, context);
-  }`
-  register(`data:text/javascript,${encodeURIComponent(resolver)}`)
+  registerServerOnlyMarker()
   const { auditMcpCapabilities, fixtureRegistry, fixtureScenarios } =
     await import("./lib/mcp-capability-audit")
   if (databaseTarget && workspace) {
-    const result = await readSnapshot(target, workspace, connection)
+    const result = await readSnapshot(target, workspace, connection, { projectRef: values["project-ref"], caFile: values.ca })
     if (!result) {
       console.error("No workspace matched the explicit database target.")
       process.exitCode = 1
@@ -250,7 +230,7 @@ main().catch((error: unknown) => {
       ? ` (${code})`
       : ""
   console.error(
-    error instanceof AuditTargetError
+    error instanceof ReleaseDatabaseTargetError
       ? error.message
       : `MCP audit failed${safeCode}. Check the explicit target, read-only database access, TLS trust, and local build dependencies. No connection details were printed.`
   )

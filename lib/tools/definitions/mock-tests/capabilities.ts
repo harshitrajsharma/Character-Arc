@@ -1,0 +1,80 @@
+import { defineLegacyCapabilities } from "../../capabilities"
+
+export const mockTestsCapabilities = defineLegacyCapabilities([
+  [
+    "assessment.inventory.read",
+    "read",
+    "ordinary",
+    "read",
+    ["assessment.get-questions", "assessment.list", "question.list"],
+  ],
+  [
+    "assessment.results.read",
+    "read",
+    "ordinary",
+    "read",
+    ["attempt.get-analysis", "assessment.get-weak-topics", "attempt.list"],
+  ],
+  [
+    "assessment.bank.author",
+    "mutate",
+    "author",
+    null,
+    ["question.create", "question.update"],
+  ],
+  [
+    "assessment.draft.create",
+    "mutate",
+    "author",
+    "write",
+    ["assessment.create"],
+  ],
+  [
+    "assessment.draft.edit",
+    "mutate",
+    "author",
+    null,
+    [
+      "assessment.create-question",
+      "assessment.update",
+      "assessment.rename",
+      "assessment.add-questions",
+      "assessment.remove-question",
+      "assessment.reorder-questions",
+      "assessment.clone",
+    ],
+  ],
+  [
+    "assessment.publish.legacy",
+    "mutate",
+    "publication",
+    null,
+    ["assessment.publish"],
+  ],
+  [
+    "assessment.remove",
+    "mutate",
+    "destructive",
+    null,
+    ["question.delete", "assessment.delete"],
+  ],
+  [
+    "assessment.attempt.legacy",
+    "mutate",
+    "candidate",
+    "write",
+    [
+      "attempt.create",
+      "attempt.record-answer",
+      "attempt.record-answers",
+      "attempt.submit",
+    ],
+  ],
+  [
+    "assessment.attempt.abandon",
+    "mutate",
+    "candidate",
+    null,
+    ["attempt.abandon"],
+  ],
+])

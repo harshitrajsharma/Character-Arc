@@ -1,6 +1,10 @@
 import type { McpTool } from "./contracts"
 import { formatMcpToolName, MCP_IDEMPOTENCY_FIELD } from "./contracts"
 import type { ToolManifest } from "@/lib/tools/contracts"
+import {
+  getTrustedToolRelease,
+  type TrustedToolRelease,
+} from "@/lib/tools/registry"
 
 const inventoryTools = new Set([
   "core_exam_prep__exam_list",
@@ -42,12 +46,18 @@ const inventoryOutputSchema = {
 /**
  * Transforms a Character Arc Tool Manifest into a collection of MCP tool definitions.
  */
-export function manifestToMcpTools(manifest: ToolManifest): McpTool[] {
-  return manifest.actions.map((action) => {
+export function manifestToMcpTools(
+  manifest: ToolManifest,
+  release: TrustedToolRelease | undefined = getTrustedToolRelease(
+    manifest.tool.key,
+    manifest.release.version
+  )
+): McpTool[] {
+  return manifest.actions.flatMap((action) => {
     const mcpName = formatMcpToolName(manifest.tool.key, action.key)
-    const readOnly = action.requiredPermissions.every((permission) =>
-      permission.startsWith("blocks.read")
-    )
+    const capability = release?.capabilities[action.key]
+    if (!capability) return []
+    const readOnly = capability.effect === "read"
     const description =
       `[${manifest.tool.name}] ${action.name} - ${action.description}` +
       (readOnly
@@ -76,22 +86,24 @@ export function manifestToMcpTools(manifest: ToolManifest): McpTool[] {
       ]
     }
 
-    return {
-      name: mcpName,
-      title: `${manifest.tool.name}: ${action.name}`,
-      description,
-      inputSchema,
-      ...(inventoryTools.has(mcpName) && {
-        outputSchema: inventoryOutputSchema,
-      }),
-      annotations: {
-        readOnlyHint: readOnly,
-        destructiveHint:
-          !readOnly && /delete|remove|abandon|cancel/.test(action.key),
-        idempotentHint: !readOnly,
-        openWorldHint: false,
+    return [
+      {
+        name: mcpName,
+        title: `${manifest.tool.name}: ${action.name}`,
+        description,
+        inputSchema,
+        ...(inventoryTools.has(mcpName) && {
+          outputSchema: inventoryOutputSchema,
+        }),
+        annotations: {
+          readOnlyHint: readOnly,
+          destructiveHint:
+            !readOnly && /delete|remove|abandon|cancel/.test(action.key),
+          idempotentHint: !readOnly,
+          openWorldHint: false,
+        },
       },
-    }
+    ]
   })
 }
 
@@ -99,5 +111,5 @@ export function manifestToMcpTools(manifest: ToolManifest): McpTool[] {
  * Transforms multiple Tool Manifests into a flat array of MCP tools.
  */
 export function manifestsToMcpTools(manifests: ToolManifest[]): McpTool[] {
-  return manifests.flatMap(manifestToMcpTools)
+  return manifests.flatMap((manifest) => manifestToMcpTools(manifest))
 }

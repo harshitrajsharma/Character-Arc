@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { cache } from "react"
 import { z } from "zod"
+import type { Prisma } from "@/generated/prisma/client"
 import { prisma } from "@/lib/prisma"
 import type {
   ScheduledTest,
@@ -24,19 +25,19 @@ let _relTypeIds: {
   chapterHasTopic: string
 } | null = null
 
-async function getExamPrepRelationTypeIds() {
-  if (_relTypeIds) return _relTypeIds
+async function getExamPrepRelationTypeIds(db: Prisma.TransactionClient = prisma) {
+  if (db === prisma && _relTypeIds) return _relTypeIds
 
   const [t1, t2, t3] = await Promise.all([
-    prisma.blockRelationType.findUnique({
+    db.blockRelationType.findUnique({
       where: { key: "exam-prep.exam-has-subject" },
       select: { id: true },
     }),
-    prisma.blockRelationType.findUnique({
+    db.blockRelationType.findUnique({
       where: { key: "exam-prep.subject-has-chapter" },
       select: { id: true },
     }),
-    prisma.blockRelationType.findUnique({
+    db.blockRelationType.findUnique({
       where: { key: "exam-prep.chapter-has-topic" },
       select: { id: true },
     }),
@@ -44,12 +45,13 @@ async function getExamPrepRelationTypeIds() {
 
   if (!t1 || !t2 || !t3) return null
 
-  _relTypeIds = {
+  const ids = {
     examHasSubject: t1.id,
     subjectHasChapter: t2.id,
     chapterHasTopic: t3.id,
   }
-  return _relTypeIds
+  if (db === prisma) _relTypeIds = ids
+  return ids
 }
 
 function toFoundationLevel(
@@ -195,11 +197,12 @@ async function getExamDashboardChapters(
   chapterIds: string[],
   workspaceId: string,
   installationId: string,
-  chapterHasTopic: string
+  chapterHasTopic: string,
+  db: Prisma.TransactionClient
 ) {
   const [chapters, topicsRels] = await Promise.all([
     chapterIds.length > 0
-      ? prisma.block.findMany({
+      ? db.block.findMany({
           where: {
             id: { in: chapterIds },
             workspaceId,
@@ -219,7 +222,7 @@ async function getExamDashboardChapters(
         })
       : [],
     chapterIds.length > 0
-      ? prisma.blockRelation.findMany({
+      ? db.blockRelation.findMany({
           where: {
             workspaceId,
             fromBlockId: { in: chapterIds },
@@ -233,7 +236,7 @@ async function getExamDashboardChapters(
   const topicIds = topicsRels.map((r) => r.toBlockId)
   const topics =
     topicIds.length > 0
-      ? await prisma.block.findMany({
+      ? await db.block.findMany({
           where: {
             id: { in: topicIds },
             workspaceId,
@@ -260,7 +263,8 @@ export const getExamDashboardData = cache(
     examId: string,
     workspaceId: string,
     installationId: string,
-    userId: string
+    userId: string,
+    db: Prisma.TransactionClient = prisma
   ): Promise<SubjectWithRelations[]> => {
   const uuid = z.string().uuid()
   if (
@@ -273,10 +277,10 @@ export const getExamDashboardData = cache(
   }
 
   // Use module-level cache for relation type IDs (no round-trip after first request)
-  const relTypeIds = await getExamPrepRelationTypeIds()
+  const relTypeIds = await getExamPrepRelationTypeIds(db)
   if (!relTypeIds) return []
 
-  const subjectsRels = await prisma.blockRelation.findMany({
+  const subjectsRels = await db.blockRelation.findMany({
     where: {
       workspaceId,
       fromBlockId: examId,
@@ -300,7 +304,7 @@ export const getExamDashboardData = cache(
   if (subjectIds.length === 0) return []
 
   const [subjectsData, chaptersRels] = await Promise.all([
-    prisma.block.findMany({
+    db.block.findMany({
       where: {
         id: { in: subjectIds },
         workspaceId,
@@ -322,7 +326,7 @@ export const getExamDashboardData = cache(
         subjectDetails: { select: { foundationLevel: true } },
       },
     }),
-    prisma.blockRelation.findMany({
+    db.blockRelation.findMany({
       where: {
         workspaceId,
         fromBlockId: { in: subjectIds },
@@ -349,8 +353,8 @@ export const getExamDashboardData = cache(
   })
 
   const [{ chapters, topicsRels, topics }, testRecords, scheduledTests] = await Promise.all([
-    getExamDashboardChapters(chaptersRels.map((r) => r.toBlockId), workspaceId, installationId, relTypeIds.chapterHasTopic),
-    prisma.testRecord.findMany({
+    getExamDashboardChapters(chaptersRels.map((r) => r.toBlockId), workspaceId, installationId, relTypeIds.chapterHasTopic, db),
+    db.testRecord.findMany({
       where: {
         workspaceId,
         userId,
@@ -366,7 +370,7 @@ export const getExamDashboardData = cache(
       },
       orderBy: { createdAt: "desc" },
     }),
-    prisma.scheduledTest.findMany({
+    db.scheduledTest.findMany({
       where: {
         workspaceId,
         installationId,

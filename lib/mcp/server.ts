@@ -4,19 +4,19 @@ import {
   executeToolActionForPrincipal,
   hasTrustedToolActionHandler,
 } from "@/lib/tools/execute-tool-action"
-import { listFirstPartyToolManifests } from "@/lib/tools/registry"
+import { listTrustedToolReleases } from "@/lib/tools/registry"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
-import type { ToolManifest } from "@/lib/tools/contracts"
-import { matchesTrustedManifest } from "@/lib/tools/manifest-identity"
 import type { AuthenticatedMcpPrincipal } from "./auth"
 import {
-  evaluateMcpActionAccess,
-  isMcpReadOnly,
-  type McpDiscoveryInstallation,
-} from "./discovery-access"
+  evaluateToolAccess,
+  resolveInstalledRelease,
+  type AccessInstallation,
+} from "@/lib/tools/effective-access"
+import { mcpAccessPrincipal } from "./discovery-access"
 import type { McpJsonRpcResponse, McpToolCallResult } from "./contracts"
 import {
   MCP_ERROR_CODES,
+  formatMcpToolName,
   MCP_IDEMPOTENCY_FIELD,
   MCP_PROTOCOL_VERSION,
   MCP_PROTOCOL_VERSIONS,
@@ -24,15 +24,11 @@ import {
 } from "./contracts"
 import { manifestToMcpTools } from "./schema-adapter"
 
-type Installation = McpDiscoveryInstallation & {
-  version: string
-  manifest: unknown
-}
 export type McpServerDependencies = {
   installations: (
     workspaceId: string,
     toolKey?: string
-  ) => Promise<Installation[]>
+  ) => Promise<AccessInstallation[]>
   execute: typeof executeToolActionForPrincipal
 }
 const dependencies: McpServerDependencies = {
@@ -40,16 +36,24 @@ const dependencies: McpServerDependencies = {
     const rows = await prisma.toolInstallation.findMany({
       where: {
         workspaceId,
-        status: "ACTIVE",
         workspace: { archivedAt: null },
-        toolDefinition: { enabled: true, ...(toolKey ? { key: toolKey } : {}) },
-        toolRelease: { status: "PUBLISHED" },
+        ...(toolKey ? { toolDefinition: { key: toolKey } } : {}),
       },
       select: {
         id: true,
-        toolDefinition: { select: { key: true } },
-        toolRelease: { select: { version: true, manifest: true } },
+        status: true,
+        toolDefinitionId: true,
+        toolDefinition: { select: { key: true, enabled: true } },
+        toolRelease: {
+          select: {
+            toolDefinitionId: true,
+            version: true,
+            manifest: true,
+            status: true,
+          },
+        },
         grants: {
+          where: { workspaceId },
           select: { permissionKey: true, effect: true, constraints: true },
         },
       },
@@ -57,6 +61,12 @@ const dependencies: McpServerDependencies = {
     return rows.map((row) => ({
       id: row.id,
       toolKey: row.toolDefinition.key,
+      status: row.status,
+      definitionEnabled: row.toolDefinition.enabled,
+      releaseStatus:
+        row.toolDefinitionId === row.toolRelease.toolDefinitionId
+          ? row.toolRelease.status
+          : "INVALID",
       version: row.toolRelease.version,
       manifest: row.toolRelease.manifest,
       grants: row.grants,
@@ -68,70 +78,43 @@ const dependencies: McpServerDependencies = {
 function isRecord(input: unknown): input is Record<string, unknown> {
   return !!input && typeof input === "object" && !Array.isArray(input)
 }
-const catalog = listFirstPartyToolManifests().map((manifest) => {
-  const actions = manifestToMcpTools(manifest).map((tool, index) => ({
-    action: manifest.actions[index],
-    tool,
-    trustedHandler: hasTrustedToolActionHandler(
-      manifest.tool.key,
-      manifest.actions[index].key
-    ),
-  }))
-  return {
-    key: manifest.tool.key,
-    version: manifest.release.version,
-    manifest,
-    actions,
+const wireNames = new Map<string, { toolKey: string; actionKey: string }>()
+for (const { manifest } of listTrustedToolReleases()) {
+  for (const { key: actionKey } of manifest.actions) {
+    const toolKey = manifest.tool.key
+    const name = formatMcpToolName(toolKey, actionKey)
+    const prior = wireNames.get(name)
+    if (prior && (prior.toolKey !== toolKey || prior.actionKey !== actionKey)) {
+      throw new Error(`Conflicting MCP tool name: ${name}`)
+    }
+    wireNames.set(name, { toolKey, actionKey })
   }
-})
-const catalogByToolName = new Map(
-  catalog.flatMap((release) =>
-    release.actions.map(
-      (entry) => [entry.tool.name, { release, ...entry }] as const
-    )
-  )
-)
+}
 
-function selectTrustedInstallation(
-  installed: Installation[],
-  release: (typeof catalog)[number]
-) {
-  const installation = installed.find(
-    (item) => item.toolKey === release.key && item.version === release.version
-  )
-  return installation &&
-    matchesTrustedManifest(installation.manifest, release.manifest)
-    ? installation
-    : null
-}
-function actionAllowed(
-  installation: Installation,
-  action: ToolManifest["actions"][number],
-  principal: AuthenticatedMcpPrincipal
-) {
-  return evaluateMcpActionAccess(
-    installation,
-    installation.toolKey,
-    action,
-    principal
-  ).allowed
-}
 export async function listMcpToolsForWorkspace(
   principal: AuthenticatedMcpPrincipal,
   deps = dependencies
 ) {
-  // Discovery is read-only and fail-closed. Installation/grant changes require the normal web UI.
   const installed = await deps.installations(principal.workspaceId)
-  return catalog
-    .flatMap((release) => {
-      const installation = selectTrustedInstallation(installed, release)
-      if (!installation) return []
-      return release.actions
-        .filter(
-          ({ action, trustedHandler }) =>
-            trustedHandler && actionAllowed(installation, action, principal)
+  return installed
+    .flatMap((installation) => {
+      const resolved = resolveInstalledRelease(
+        installation.toolKey,
+        installation
+      )
+      if (resolved.reason !== null) return []
+      const { release } = resolved
+      return manifestToMcpTools(release.manifest, release).filter((tool) => {
+        const target = wireNames.get(tool.name)!
+        return (
+          evaluateToolAccess(
+            resolved,
+            target.actionKey,
+            mcpAccessPrincipal(principal),
+            hasTrustedToolActionHandler
+          ).reason === null
         )
-        .map(({ tool }) => tool)
+      })
     })
     .sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -152,22 +135,26 @@ export async function handleMcpToolCall(
       "tools/call requires a tool name and object arguments."
     )
   }
-  const target = catalogByToolName.get(params.name)
+  const target = wireNames.get(params.name)
   if (!target)
     throw new McpProtocolError(
       MCP_ERROR_CODES.INVALID_PARAMS,
       "Unknown tool name."
     )
-  // Resolve the requested capability before reading any workspace-specific releases.
-  const installation = selectTrustedInstallation(
-    await deps.installations(principal.workspaceId, target.release.key),
-    target.release
+
+  const installed = await deps.installations(
+    principal.workspaceId,
+    target.toolKey
   )
-  if (
-    !installation ||
-    !target.trustedHandler ||
-    !actionAllowed(installation, target.action, principal)
+  const installation = installed.find((row) => row.toolKey === target.toolKey)
+  const resolved = resolveInstalledRelease(target.toolKey, installation)
+  const access = evaluateToolAccess(
+    resolved,
+    target.actionKey,
+    mcpAccessPrincipal(principal),
+    hasTrustedToolActionHandler
   )
+  if (!installation || access.reason !== null)
     return toolError(
       "FORBIDDEN",
       "The tool is not enabled and permitted in this workspace."
@@ -179,7 +166,7 @@ export async function handleMcpToolCall(
   const operationKey = args[MCP_IDEMPOTENCY_FIELD]
   delete args[MCP_IDEMPOTENCY_FIELD]
   if (
-    !isMcpReadOnly(target.action) &&
+    access.capability.effect !== "read" &&
     (typeof operationKey !== "string" ||
       operationKey.length < 8 ||
       operationKey.length > 128 ||
@@ -190,33 +177,38 @@ export async function handleMcpToolCall(
       "Provide _idempotencyKey (8–128 visible ASCII characters) for this change. Reuse the same key and arguments when retrying it."
     )
   }
-  const idempotencyKey = isMcpReadOnly(target.action)
-    ? `mcp-read-${randomUUID()}`
-    : `mcp-${createHash("sha256")
-        .update(
-          JSON.stringify([
-            principal.userId,
-            principal.workspaceId,
-            params.name,
-            operationKey,
-          ])
-        )
-        .digest("hex")}`
+  const idempotencyKey =
+    access.capability.effect === "read"
+      ? `mcp-read-${randomUUID()}`
+      : `mcp-${createHash("sha256")
+          .update(
+            JSON.stringify([
+              principal.userId,
+              principal.workspaceId,
+              params.name,
+              operationKey,
+            ])
+          )
+          .digest("hex")}`
   try {
     const result = await deps.execute(
       {
         workspaceId: principal.workspaceId,
         installationId: installation.id,
-        toolKey: target.release.key,
-        actionKey: target.action.key,
+        toolKey: target.toolKey,
+        actionKey: target.actionKey,
         idempotencyKey,
         input: args,
+        expectedManifestVersion: installation.version,
       },
       {
         actorId: principal.userId,
         workspaceId: principal.workspaceId,
         invocationSource: "mcp",
         ...(principal.credential ? { credential: principal.credential } : {}),
+        ...(principal.oauthGrantVersion
+          ? { oauthGrantVersion: principal.oauthGrantVersion }
+          : {}),
       }
     )
     return {

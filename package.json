@@ -28,7 +28,8 @@
     "db:secure-isolation": "tsx scripts/check-database-isolation.ts --apply",
     "db:sync-registry": "bun run lib/tools/sync-registry.ts",
     "tools:validate": "bun scripts/validate-tool-manifests.ts",
-    "mcp:audit": "tsx scripts/audit-mcp-capabilities.ts"
+    "mcp:audit": "tsx scripts/audit-mcp-capabilities.ts",
+    "db:change-tool-release": "tsx scripts/change-tool-release.ts"
   },
   "engines": {
     "node": ">=22.12.0 <23"

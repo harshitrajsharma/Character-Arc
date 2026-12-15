@@ -42,7 +42,7 @@ For the per-action matrix, effective discovery diagnostic, and the isolated repr
 | Candidate participation and release | Existing MCP attempt actions operate as the authenticated learner with normal attempt, revision, deadline and result-visibility rules. Their availability establishes no authorization to delegate an independent examination. The timed browser room provides the native candidate interaction. |
 | Administration and high-impact actions | Credential and grant management remain authenticated web workflows. Broader scoped delegation for publication, sharing or destruction must follow the canonical action-specific controls. The existing developer-key contract is enforced by installation grants and action authorization. It does not supply a separate approval grant for every consequential action. |
 
-The [OAuth scope allowlist](../../lib/mcp/oauth/scopes.ts) keeps the current third-party consent grant limited to learner mutations. Allowing question authoring and paper assembly under a distinct grant is proposed work. It would need to keep candidate actions, publication, and irreversible changes independently controlled, and demonstrate cross-interface draft editing, safe retries, and denial across scopes, roles, and hidden resources.
+The frozen compatibility profile keeps current OAuth grants limited to the reviewed reads and eight learner mutations. The module declarations record those decisions for [Exam Prep](../../lib/tools/definitions/exam-prep/capabilities.ts) and [Mock Tests](../../lib/tools/definitions/mock-tests/capabilities.ts). Allowing question authoring and paper assembly under a distinct grant is proposed work. It would need to keep candidate actions, publication, and irreversible changes independently controlled, and demonstrate cross-interface draft editing, safe retries, and denial across scopes, roles, and hidden resources.
 
 The December 15 release verified consent, refresh, revocation, and developer-key compatibility against an isolated provider fixture. The deployment record distinguishes verified production Supabase discovery and signing keys from the remaining live external-client checks. [OAuth deployment and verification](./mcp-oauth-deployment.md#verification-status)
 
@@ -152,8 +152,7 @@ handlers. Their transaction already commits the ToolRun and domain change
 atomically under the unique installation/idempotency-key constraint. A repeated
 non-web call now returns the committed result rather than a wrapped uniqueness
 failure; a concurrent loser looks up that same winner without executing another
-mutation. The saved actor, workspace, action, handler, release, invocation source
-and canonical input must all match. A key cannot be reused with changed arguments.
+mutation. The saved actor, workspace, action, handler, credential identity, invocation source and canonical input must match. A retry across releases also requires the explicitly compatible exact historical artifact. Existing key hashes are retained so another credential cannot create a duplicate with the same key. OAuth refreshes share the authorized connection identity and must present the current grant epoch.
 
 Normal replay validates current target and output-block access before returning
 any former IDs. Deleted/detached targets cannot always be resolved through a live
@@ -163,6 +162,20 @@ returns cached titles, descendant IDs or former private metadata. Incomplete
 runs and missing/malformed payloads fail closed. Existing web behavior and modern
 `st1_`/`mt1_` reservation handlers keep their own retry protocols; this adapter
 does not change Goals & Paths handlers.
+
+Dispatched Exam Prep and Mock Tests operations check authorization inside the
+transaction that reads protected data or commits a domain change. The
+Serializable snapshot is the authorization linearization point. Shared row
+locks on membership, workspace, installation, definition, release, grants and
+credential hold existing policy rows through commit. A competing policy update
+that wins first forces authorization to run on a fresh snapshot. Resource
+predicates use that same snapshot, and the existing paper and attempt guards
+still control deadline, publication, submission and grading state. A replay
+takes a new snapshot and rechecks shared paper availability before disclosing
+a cached community attempt receipt. Provider administration occurring outside
+Character Arc remains subject to the provider's token validity and its separate
+revocation propagation. Character Arc's grant epoch and local/provider
+revocation markers are enforced inside the application transaction.
 
 Legacy exam subject recommendations now cap graph/result work at 2000 records,
 filter agent-hidden descendants and recompute cached progress from the visible

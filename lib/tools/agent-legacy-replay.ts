@@ -1,7 +1,8 @@
-import type { PrismaClient } from "@/generated/prisma/client"
+import type { Prisma } from "@/generated/prisma/client"
 import type { ToolActionResult, ToolExecutionPrincipal } from "./contracts"
 import type { ExecuteToolActionInput } from "./execute-tool-action"
 import { ToolActionExecutionError } from "./errors"
+import { assertRunCredential, assertReplayRelease } from "./run-binding"
 
 // These legacy handlers atomically insert their raw-key ToolRun and domain
 // changes in one transaction. The unique installation/key constraint protects
@@ -84,13 +85,14 @@ type ReplayCallbacks = {
   /** Current input targets, not authorization remembered by the old run. */
   authorize: () => Promise<void>
   /** Current visibility for created/output blocks before returning old data. */
-  authorizeResult: (result: ToolActionResult) => Promise<void>
+  authorizeResult: (tx: Prisma.TransactionClient, result: ToolActionResult) => Promise<void>
+  readReplay: <T>(operation: (tx: Prisma.TransactionClient) => Promise<T>) => Promise<T>
+  authorizeReplay: (tx: Prisma.TransactionClient) => Promise<void>
   execute: () => Promise<ToolActionResult>
 }
 
 /** Must be called only after current membership, release and grants validation. */
 export async function executeLegacyAgentWithReplay(
-  db: Pick<PrismaClient, "toolRun">,
   input: ExecuteToolActionInput,
   principal: ToolExecutionPrincipal,
   handlerVersion: string,
@@ -101,7 +103,7 @@ export async function executeLegacyAgentWithReplay(
     return callbacks.execute()
   }
 
-  async function replay(): Promise<ToolActionResult | null> {
+  const replay = () => callbacks.readReplay(async (db): Promise<ToolActionResult | null> => {
     const run = await db.toolRun.findFirst({
       where: {
         installationId: input.installationId,
@@ -115,7 +117,6 @@ export async function executeLegacyAgentWithReplay(
       run.actorId !== principal.actorId ||
       run.actionKey !== input.actionKey ||
       run.handlerVersion !== handlerVersion ||
-      run.toolReleaseId !== callbacks.releaseId ||
       run.invocationSource !== principal.invocationSource ||
       !run.payload ||
       canonicalJson(run.payload.input) !== canonicalJson(input.input)
@@ -125,6 +126,8 @@ export async function executeLegacyAgentWithReplay(
         "INVALID_INPUT"
       )
     }
+    assertRunCredential(run, principal)
+    await assertReplayRelease(db, input.toolKey, run.toolReleaseId, callbacks.releaseId)
     if (run.status !== "SUCCEEDED") {
       throw new ToolActionExecutionError(
         "The previous action has not completed successfully. Check its status before retrying.",
@@ -145,7 +148,7 @@ export async function executeLegacyAgentWithReplay(
       }
     }
 
-    await callbacks.authorize()
+    await callbacks.authorizeReplay(db)
     const output = run.payload.output
     if (!record(output)) {
       throw new ToolActionExecutionError(
@@ -162,9 +165,9 @@ export async function executeLegacyAgentWithReplay(
       createdBlockIds: idList(output.createdBlockIds),
       evidenceIds: idList(output.evidenceIds),
     }
-    await callbacks.authorizeResult(result)
+    await callbacks.authorizeResult(db, result)
     return result
-  }
+  })
 
   const existing = await replay()
   if (existing) return existing

@@ -234,11 +234,15 @@ const prismaModels = {
     update: async () => undefined,
   },
   toolInstallation: {
-    findMany: async ({ where }: { where: { toolDefinition: { key?: string } } }) =>
-      nativeManifests.filter((manifest) => !where.toolDefinition.key || where.toolDefinition.key === manifest.tool.key).map((manifest) => ({
+    findMany: async ({ where }: { where: { toolDefinition?: { key?: string } } }) =>
+      nativeManifests.filter((manifest) => !where.toolDefinition?.key || where.toolDefinition.key === manifest.tool.key).map((manifest) => ({
         id: randomUUID(),
-        toolDefinition: { key: manifest.tool.key },
+        status: "ACTIVE",
+        toolDefinitionId: manifest.tool.key,
+        toolDefinition: { key: manifest.tool.key, enabled: true },
         toolRelease: {
+          status: "PUBLISHED",
+          toolDefinitionId: manifest.tool.key,
           version: (manifest.tool.key === "core.mock-tests" && mockTestsVersionOverride) || manifest.release.version,
           manifest,
         },

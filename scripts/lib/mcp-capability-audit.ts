@@ -1,8 +1,11 @@
 import assert from "node:assert/strict"
 import type { AuthenticatedMcpPrincipal } from "@/lib/mcp/auth"
-import { evaluateMcpActionAccess } from "@/lib/mcp/discovery-access"
-import { isOAuthActionAllowed } from "@/lib/mcp/oauth/scopes"
-import { manifestToMcpTools } from "@/lib/mcp/schema-adapter"
+import { mcpAccessPrincipal } from "@/lib/mcp/discovery-access"
+import { formatMcpToolName } from "@/lib/mcp/contracts"
+import {
+  evaluateToolAccess,
+  resolveInstalledRelease,
+} from "@/lib/tools/effective-access"
 import {
   processMcpJsonRpcRequest,
   type McpServerDependencies,
@@ -11,7 +14,10 @@ import { isToolPaused } from "@/lib/tools/availability"
 import { hasTrustedToolActionHandler } from "@/lib/tools/execute-tool-action"
 import { matchesTrustedManifest } from "@/lib/tools/manifest-identity"
 import type { ToolGrantLike } from "@/lib/tools/permissions"
-import { listFirstPartyToolManifests } from "@/lib/tools/registry"
+import {
+  listFirstPartyToolManifests,
+  listTrustedToolReleases,
+} from "@/lib/tools/registry"
 import { isNativeLearningModule } from "@/lib/workspaces/native-modules"
 
 const manifests = listFirstPartyToolManifests({ includePaused: true })
@@ -22,6 +28,7 @@ type CredentialMode = (typeof credentialModes)[number]
 
 type Release = { version: string; status: string; manifest: unknown }
 type Installation = {
+  releaseBelongsToDefinition?: boolean
   id: string
   status: string
   toolRelease: Release
@@ -40,6 +47,7 @@ export type RegistrySnapshot = {
 export const fixtureScenarios = [
   "healthy",
   "stale-release",
+  "compatible-release",
   "manifest-drift",
   "missing-grants",
   "write-grant-only-missing",
@@ -69,6 +77,19 @@ export function fixtureRegistry(
           case "stale-release":
             installation.toolRelease = { ...release, version: "1.3.0" }
             break
+          case "compatible-release": {
+            const artifact = listTrustedToolReleases().find(
+              ({ manifest }) =>
+                manifest.tool.key === "core.mock-tests" &&
+                manifest.release.version === "1.4.1"
+            )!
+            installation.toolRelease = {
+              version: artifact.manifest.release.version,
+              manifest: artifact.manifest,
+              status: "PUBLISHED",
+            }
+            break
+          }
           case "manifest-drift":
             installation.toolRelease = {
               ...release,
@@ -173,17 +194,17 @@ async function probeProtocol(
 export async function auditMcpCapabilities(snapshot: RegistrySnapshot) {
   const eligibleDbInstallations = snapshot.definitions.flatMap((definition) => {
     const installation = definition.installations[0]
-    if (
-      snapshot.archived ||
-      !definition.enabled ||
-      installation?.status !== "ACTIVE" ||
-      installation.toolRelease.status !== "PUBLISHED"
-    )
-      return []
+    if (snapshot.archived || !installation) return []
     return [
       {
         id: installation.id,
         toolKey: definition.key,
+        definitionEnabled: definition.enabled,
+        status: installation.status,
+        releaseStatus:
+          installation.releaseBelongsToDefinition === false
+            ? "INVALID"
+            : installation.toolRelease.status,
         grants: installation.grants,
         version: installation.toolRelease.version,
         manifest: installation.toolRelease.manifest,
@@ -223,33 +244,42 @@ export async function auditMcpCapabilities(snapshot: RegistrySnapshot) {
     const installation = definition?.installations[0]
     const installedRelease = installation?.toolRelease
     const paused = isToolPaused(toolKey)
-    const trustedManifestMatch = installedRelease
-      ? matchesTrustedManifest(installedRelease.manifest, manifest)
-      : null
+    const installed = eligibleDbInstallations.find(
+      (row) => row.toolKey === toolKey
+    )
+    const resolved = resolveInstalledRelease(toolKey, installed)
+    const trustedVersions = listTrustedToolReleases({
+      includePaused: true,
+    }).filter((release) => release.manifest.tool.key === toolKey)
+    const trustedInstalled = trustedVersions.find(
+      (release) =>
+        release.manifest.release.version === installedRelease?.version
+    )
+    const trustedManifestMatch =
+      installedRelease && trustedInstalled
+        ? matchesTrustedManifest(
+            installedRelease.manifest,
+            trustedInstalled.manifest
+          )
+        : null
     const moduleExclusion = paused
       ? "module_paused"
       : snapshot.archived
         ? "workspace_archived"
         : !definition
           ? "definition_missing"
-          : !definition.enabled
-            ? "definition_disabled"
-            : !installation
-              ? "installation_missing"
-              : installation.status !== "ACTIVE"
-                ? "installation_inactive"
-                : installedRelease?.status !== "PUBLISHED"
-                  ? "installed_release_not_published"
-                  : installedRelease.version !== expectedVersion
-                    ? "installed_release_version_mismatch"
-                    : !trustedManifestMatch
-                      ? "stored_manifest_mismatch"
-                      : null
-    const adapted = manifestToMcpTools(manifest)
+          : resolved.reason
+    const classified =
+      resolved.reason === null
+        ? resolved.release
+        : trustedVersions.find((release) => release.manifest === manifest)!
     return {
       toolKey,
       nativeModule: isNativeLearningModule(toolKey),
       paused,
+      supportedReleaseVersions: trustedVersions.map(
+        (release) => release.manifest.release.version
+      ),
       registeredActionCount: manifest.actions.length,
       settingsActionCount: paused ? 0 : manifest.actions.length,
       definitionEnabled: definition?.enabled ?? null,
@@ -260,47 +290,49 @@ export async function auditMcpCapabilities(snapshot: RegistrySnapshot) {
       installationStatus: installation?.status ?? null,
       trustedManifestMatch,
       moduleExclusion,
-      actions: manifest.actions.map((action, index) => {
-        const name = adapted[index].name
-        const trustedHandler = hasTrustedToolActionHandler(toolKey, action.key)
-        const policyInstallation = installation
-          ? { id: installation.id, toolKey, grants: installation.grants }
-          : null
+      actions: classified.manifest.actions.map((action) => {
+        const name = formatMcpToolName(toolKey, action.key)
+        const capability = classified.capabilities[action.key]
+        const trustedHandler = hasTrustedToolActionHandler(
+          toolKey,
+          action.key,
+          classified.manifest.release.version
+        )
         return {
           actionKey: action.key,
           mcpToolName: name,
+          capability,
           trustedHandler,
           requiredPermissions: action.requiredPermissions,
           oauthEligibility: {
-            read: isOAuthActionAllowed(toolKey, action, false),
-            readWrite: isOAuthActionAllowed(toolKey, action, true),
+            read: capability?.legacyOAuth === "read",
+            readWrite: !!capability?.legacyOAuth,
           },
           decisions: Object.fromEntries(
             simulations.map(({ key, principal }, i) => {
-              const access = evaluateMcpActionAccess(
-                policyInstallation,
-                toolKey,
-                action,
-                principal
+              const access = evaluateToolAccess(
+                resolved,
+                action.key,
+                mcpAccessPrincipal(principal),
+                hasTrustedToolActionHandler
               )
-              const reason =
-                moduleExclusion ??
-                (!trustedHandler
-                  ? "trusted_handler_missing"
-                  : !access.roleAllowed
-                    ? "membership_role_read_only"
-                    : !access.oauthAllowed
-                      ? "oauth_action_outside_grant"
-                      : access.permission && !access.permission.allowed
-                        ? `grant_${access.permission.reason}`
-                        : null)
+              const reason = moduleExclusion ?? access.reason
               const discovered = protocol[i].names.has(name)
               assert.equal(
                 discovered,
                 reason === null,
                 `Diagnostic disagrees with protocol for ${name} (${key})`
               )
-              return [key, { ...access, discovered, reason }]
+              const details =
+                "permission" in access
+                  ? {
+                      roleAllowed: access.roleAllowed,
+                      oauthAllowed: access.oauthAllowed,
+                      capabilityAllowed: access.capabilityAllowed,
+                      permission: access.permission,
+                    }
+                  : {}
+              return [key, { ...details, discovered, reason }]
             })
           ),
         }

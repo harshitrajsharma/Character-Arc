@@ -38,6 +38,7 @@ const tx = {
 mock.module("@/lib/tools/mock-tests-runtime", () => ({
   reserveMockTestsRun: async () => ({ runId: "run" }),
   withMockTestsSerializableTransaction: async (
+    _input: unknown,
     operation: (client: typeof tx) => unknown
   ) => operation(tx),
   completeMockTestsRun: async () => undefined,
