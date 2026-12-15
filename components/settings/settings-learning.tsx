@@ -35,6 +35,7 @@ export function SettingsLearning({
   workspaceSlug,
   navigate,
   onTitle,
+  onContextMeta,
   onDraft,
   onSaved,
   onSaveFailure,
@@ -44,6 +45,7 @@ export function SettingsLearning({
   workspaceSlug: string
   navigate: (destination: SettingsDestination) => void
   onTitle: (title: string) => void
+  onContextMeta?: (meta: { examTitle?: string; subjectTitle?: string }) => void
   onDraft: (draft: SettingsDraft) => void
   onSaved: () => void
   onSaveFailure: () => void
@@ -55,7 +57,7 @@ export function SettingsLearning({
   const exams = useQuery({
     queryKey: ["settings-exams", viewerKey, workspaceSlug],
     queryFn: () => listSettingsExams(workspaceSlug),
-    enabled: destination.kind === "exams",
+    enabled: destination.kind === "exams" || Boolean(examId),
   })
   const exam = useQuery({
     queryKey: ["settings-exam", viewerKey, workspaceSlug, examId],
@@ -66,7 +68,7 @@ export function SettingsLearning({
   const subjects = useQuery({
     queryKey: ["settings-subjects", viewerKey, workspaceSlug, examId],
     queryFn: () => listSettingsSubjects(workspaceSlug, examId!),
-    enabled: destination.kind === "subjects",
+    enabled: destination.kind === "subjects" || Boolean(subjectId),
   })
   const subject = useQuery({
     queryKey: ["settings-subject", viewerKey, workspaceSlug, examId, subjectId],
@@ -74,23 +76,36 @@ export function SettingsLearning({
     queryFn: () => readSettingsSubject(workspaceSlug, examId!, subjectId!),
     enabled: destination.kind === "subject",
   })
+  const resolvedExamTitle =
+    exam.data?.exam.title ??
+    exams.data?.find((item) => item.id === examId)?.title
+  const resolvedSubjectTitle =
+    subject.data?.subject.name ??
+    subjects.data?.find((item) => item.id === subjectId)?.title
+
   const title =
     destination.kind === "exam"
       ? (examSettingsSections.find((item) => item.key === destination.section)
           ?.label ??
-        exam.data?.exam.title ??
+        resolvedExamTitle ??
         "Examination")
       : destination.kind === "subject"
         ? (subjectSettingsSections.find(
             (item) => item.key === destination.section
           )?.label ??
-          subject.data?.subject.name ??
+          resolvedSubjectTitle ??
           "Subject")
         : destination.kind === "subjects"
           ? "Subjects"
           : "Exam Prep"
 
   useEffect(() => onTitle(title), [onTitle, title, destination])
+  useEffect(() => {
+    onContextMeta?.({
+      examTitle: resolvedExamTitle,
+      subjectTitle: resolvedSubjectTitle,
+    })
+  }, [onContextMeta, resolvedExamTitle, resolvedSubjectTitle])
   const showInvalidExamSection = useCallback(
     (section: ExamSettingsSection) => {
       if (examId) navigate({ kind: "exam", examId, section })

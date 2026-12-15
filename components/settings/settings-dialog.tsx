@@ -1,24 +1,8 @@
 "use client"
-import {
-  SettingsDialogContent,
-  SettingsHeader,
-  SettingsNavigation,
-  SettingsFooter,
-  SettingsPanel,
-} from "@/components/settings/settings-layout"
-import { McpSettingsPanel } from "@/components/settings/mcp-settings-panel"
-import { SettingsLearning, SettingsRow } from "./settings-learning"
-import { AiConnections } from "./ai-connections"
-import {
-  settingsParent,
-  settingsScope,
-  type SettingsDestination,
-  type SettingsDraft,
-  type SettingsSectionKey,
-} from "./settings-destination"
 
 import * as React from "react"
 import { useTheme } from "next-themes"
+import { useQuery } from "@tanstack/react-query"
 import {
   BotIcon,
   CheckIcon,
@@ -35,6 +19,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,7 +32,6 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -64,28 +48,39 @@ import {
   listMcpTokens,
   revokeMcpToken,
 } from "@/lib/mcp/token-actions"
-import { useQuery } from "@tanstack/react-query"
 import {
   getSettingsMembers,
   getSettingsToolInventory,
 } from "@/lib/workspaces/settings-actions"
 import { cn } from "@/lib/utils"
 
-type TokenItem = {
-  id: string
-  name: string
-  keyPrefix: string
-  createdAt: string
-  lastUsedAt: string | null
-}
+import { AiConnections } from "./ai-connections"
+import { McpSettingsPanel, type McpTokenMetadata } from "./mcp-settings-panel"
+import {
+  settingsScope,
+  type SettingsDraft,
+  type SettingsSectionKey,
+} from "./settings-destination"
+import type { SettingsHistorySnapshot } from "./settings-history"
+import {
+  SettingsDialogContent,
+  SettingsFooter,
+  SettingsHeader,
+  SettingsNavigation,
+  SettingsPanel,
+  type SettingsBreadcrumbSegment,
+  type SettingsNavigationGroup,
+} from "./settings-layout"
+import { SettingsLearning, SettingsRow } from "./settings-learning"
+import type { SettingsNavigationActions } from "./settings-provider"
 
+type TokenItem = McpTokenMetadata
 const noTokens: TokenItem[] = []
 
 export type SettingsDialogProps = {
   open: boolean
-  onOpenChange: (open: boolean) => void
-  defaultDestination: SettingsDestination
-  requestCloseRef: React.RefObject<(() => void) | null>
+  snapshot: SettingsHistorySnapshot
+  actions: SettingsNavigationActions
   finalFocus: React.RefObject<HTMLElement | null>
   user?: { name: string; email: string; avatarUrl?: string; initials: string }
   workspace: {
@@ -103,21 +98,12 @@ export type SettingsDialogProps = {
   settingsUnavailable?: boolean
 }
 
-type NavCategory = {
-  group: string
-  items: {
-    key: SettingsSectionKey | "exams"
-    label: string
-    icon: React.ComponentType<{ className?: string }>
-    badge?: string | number
-  }[]
-}
+type NavCategory = SettingsNavigationGroup<SettingsSectionKey | "exams">
 
 export function SettingsDialog({
   open,
-  onOpenChange,
-  defaultDestination,
-  requestCloseRef,
+  snapshot,
+  actions,
   finalFocus,
   user,
   workspace,
@@ -126,80 +112,45 @@ export function SettingsDialog({
   isLoading = false,
   settingsUnavailable = false,
 }: SettingsDialogProps) {
-  const [destination, setDestination] = React.useState(defaultDestination)
+  const destination = snapshot.destination
+  const leave = snapshot.leave
   const [learningTitle, setLearningTitle] = React.useState("")
-  const destinationRef = React.useRef(destination)
+  const [learningMeta, setLearningMeta] = React.useState<{
+    examTitle?: string
+    subjectTitle?: string
+  }>({})
   const [draft, setDraft] = React.useState<SettingsDraft>()
-  const draftRef = React.useRef<SettingsDraft | undefined>(undefined)
-  const leaveAfterSave = React.useRef<{
-    next: SettingsDestination | null
-  } | null>(null)
-  const [leave, setLeave] = React.useState<{
-    next: SettingsDestination | null
-  } | null>(null)
-  const closeRef = React.useRef(onOpenChange)
   const panelRef = React.useRef<HTMLDivElement>(null)
   const contentRef = React.useRef<HTMLDivElement>(null)
-  const key = JSON.stringify(destination)
-  const previousDestinationKey = React.useRef(key)
+  const destinationKey = JSON.stringify(destination)
+  const previousDestinationKey = React.useRef(destinationKey)
+
   const activeSection =
     destination.kind === "section" ? destination.section : undefined
+  const isLearning =
+    destination.kind !== "root" && destination.kind !== "section"
   const activeDraft =
     draft?.scope === settingsScope(destination) ? draft : undefined
 
-  React.useEffect(() => {
-    closeRef.current = onOpenChange
-  }, [onOpenChange])
-
-  const go = React.useCallback((next: SettingsDestination | null) => {
-    if (next) {
-      destinationRef.current = next
-      setLearningTitle("")
-      setDestination(next)
-    } else closeRef.current(false)
-    setLeave(null)
-  }, [])
-
-  const navigate = React.useCallback(
-    (next: SettingsDestination | null) => {
-      const current = destinationRef.current
-      const existing = draftRef.current
-      if (existing?.scope === settingsScope(current) && existing.pending) return
-      if (
-        existing?.dirty &&
-        existing.scope === settingsScope(current) &&
-        (!next || settingsScope(next) !== existing.scope)
-      ) {
-        setLeave({ next })
-      } else go(next)
+  const handleDraft = React.useCallback(
+    (next: SettingsDraft) => {
+      setDraft(next)
+      actions.reportDraft(next)
     },
-    [go]
+    [actions]
   )
 
-  const reportDraft = React.useCallback((next: SettingsDraft) => {
-    draftRef.current = next
-    setDraft(next)
-  }, [])
   const handleSaved = React.useCallback(() => {
-    const pendingLeave = leaveAfterSave.current
-    leaveAfterSave.current = null
-    if (pendingLeave) go(pendingLeave.next)
-  }, [go])
+    actions.completeSave()
+  }, [actions])
+
   const handleSaveFailure = React.useCallback(() => {
-    leaveAfterSave.current = null
-  }, [])
-  const closeSettings = React.useCallback(() => navigate(null), [navigate])
+    actions.failSave()
+  }, [actions])
 
   React.useEffect(() => {
-    requestCloseRef.current = closeSettings
-    return () => {
-      requestCloseRef.current = null
-    }
-  }, [requestCloseRef, closeSettings])
-
-  React.useEffect(() => {
-    if (previousDestinationKey.current === key) return
-    previousDestinationKey.current = key
+    if (previousDestinationKey.current === destinationKey) return
+    previousDestinationKey.current = destinationKey
     if (panelRef.current) panelRef.current.scrollTop = 0
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
     const animation =
@@ -211,13 +162,17 @@ export function SettingsDialog({
         ],
         { duration: 150, easing: "ease-out" }
       )
-    document
-      .querySelector<HTMLElement>("[data-settings-title]")
-      ?.focus({ preventScroll: true })
+    const isDesktop = window.matchMedia(
+      "(min-width: 56rem) and (min-height: 34rem)"
+    ).matches
+    const focusTarget = isDesktop
+      ? document.querySelector<HTMLElement>("[data-settings-desktop-heading]")
+      : document.querySelector<HTMLElement>("[data-settings-title]")
+    focusTarget?.focus({ preventScroll: true })
     return () => {
       if (animation) animation.cancel()
     }
-  }, [key])
+  }, [destinationKey])
 
   const sectionReady =
     Boolean(user?.email) && !isLoading && !settingsUnavailable
@@ -236,11 +191,11 @@ export function SettingsDialog({
     enabled: sectionReady && activeSection === "developer",
     queryFn: () => getSettingsToolInventory(workspace.slug),
   })
+
   const members = peopleQuery.data ?? []
   const initialTokens = keyQuery.data ?? noTokens
   const catalogItems = inventory.data ?? []
   const [tokens, setTokens] = React.useState<TokenItem[]>(initialTokens)
-
   const [prevInitialTokens, setPrevInitialTokens] =
     React.useState(initialTokens)
   if (prevInitialTokens !== initialTokens) {
@@ -290,13 +245,30 @@ export function SettingsDialog({
       items: [{ key: "developer", label: "Developer", icon: WrenchIcon }],
     },
   ]
-  const openCategory = (section: SettingsSectionKey | "exams") =>
-    navigate(
-      section === "exams" ? { kind: "exams" } : { kind: "section", section }
+
+  function openCategory(section: SettingsSectionKey | "exams") {
+    const isDesktop = window.matchMedia(
+      "(min-width: 56rem) and (min-height: 34rem)"
+    ).matches
+    actions.navigate(
+      section === "exams" ? { kind: "exams" } : { kind: "section", section },
+      { isDesktopViewport: isDesktop }
     )
-  const isLearning =
-    destination.kind !== "root" && destination.kind !== "section"
-  const title =
+  }
+
+  const sidebarActive: SettingsSectionKey | "exams" =
+    destination.kind === "root"
+      ? "profile"
+      : isLearning
+        ? "exams"
+        : (activeSection ?? "profile")
+
+  const sectionLabel =
+    navCategories
+      .flatMap((group) => group.items)
+      .find((item) => item.key === activeSection)?.label ?? "Settings"
+
+  const mobileTitle =
     destination.kind === "root"
       ? "Settings"
       : isLearning
@@ -308,9 +280,64 @@ export function SettingsDialog({
               : destination.kind === "exam"
                 ? "Examination"
                 : "Subject")
-        : (navCategories
-            .flatMap((group) => group.items)
-            .find((item) => item.key === activeSection)?.label ?? "Settings")
+        : sectionLabel
+
+  const desktopTitle =
+    destination.kind === "root" ? "Account" : mobileTitle
+
+  const hasNestedBack =
+    isLearning && destination.kind !== "exams"
+
+  const trail: SettingsBreadcrumbSegment[] | undefined = React.useMemo(() => {
+    if (!hasNestedBack) return undefined
+    const items: SettingsBreadcrumbSegment[] = [
+      { label: "Exam Prep", onClick: () => actions.navigate({ kind: "exams" }) },
+    ]
+    if (destination.kind === "exam") {
+      const examLabel = learningMeta.examTitle ?? "Examination"
+      if (destination.section) {
+        items.push({
+          label: examLabel,
+          onClick: () =>
+            actions.navigate({ kind: "exam", examId: destination.examId }),
+        })
+      }
+      return items
+    }
+    if (destination.kind === "subjects") {
+      items.push({
+        label: learningMeta.examTitle ?? "Examination",
+        onClick: () =>
+          actions.navigate({ kind: "exam", examId: destination.examId }),
+      })
+      return items
+    }
+    if (destination.kind === "subject") {
+      items.push({
+        label: learningMeta.examTitle ?? "Examination",
+        onClick: () =>
+          actions.navigate({ kind: "exam", examId: destination.examId }),
+      })
+      items.push({
+        label: "Subjects",
+        onClick: () =>
+          actions.navigate({ kind: "subjects", examId: destination.examId }),
+      })
+      if (destination.section) {
+        items.push({
+          label: learningMeta.subjectTitle ?? "Subject",
+          onClick: () =>
+            actions.navigate({
+              kind: "subject",
+              examId: destination.examId,
+              subjectId: destination.subjectId,
+            }),
+        })
+      }
+      return items
+    }
+    return items
+  }, [actions, destination, hasNestedBack, learningMeta])
 
   async function copyToClipboard(value: string, label: string) {
     try {
@@ -348,10 +375,10 @@ export function SettingsDialog({
         setLatestKey(token.rawSecret)
         setKeyName("")
         setIsCreateKeyOpen(false)
-        toast.success(`Agent key "${token.name}" created and ready to use.`)
+        toast.success("Agent key created. Store it somewhere safe now.")
       } catch (error) {
         toast.error(
-          error instanceof Error ? error.message : "Could not create the key."
+          error instanceof Error ? error.message : "Could not generate a key."
         )
       }
     })
@@ -359,6 +386,7 @@ export function SettingsDialog({
 
   function handleRevokeToken() {
     if (!tokenToRevoke) return
+
     startTransition(async () => {
       try {
         await revokeMcpToken({
@@ -369,7 +397,6 @@ export function SettingsDialog({
           current.filter((token) => token.id !== tokenToRevoke.id)
         )
         setTokenToRevoke(null)
-        setLatestKey(null)
         toast.success("Agent key revoked.")
       } catch (error) {
         toast.error(
@@ -383,39 +410,50 @@ export function SettingsDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) closeSettings()
+        if (!next) actions.close()
       }}
     >
       <SettingsDialogContent finalFocus={finalFocus}>
-        <SettingsHeader
-          title={title}
-          isRoot={destination.kind === "root"}
-          onBack={() => navigate(settingsParent(destination))}
-          onClose={closeSettings}
+        <SettingsNavigation
+          groups={navCategories}
+          active={sidebarActive}
+          user={user}
+          workspaceName={workspace.name}
+          onChange={openCategory}
         />
-        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          <SettingsNavigation
-            groups={navCategories}
-            active={isLearning ? "exams" : activeSection}
-            onChange={openCategory}
+
+        <div className="unified-settings-main relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <SettingsHeader
+            title={mobileTitle}
+            desktopTitle={desktopTitle}
+            isRoot={destination.kind === "root"}
+            hasNestedBack={hasNestedBack}
+            trail={trail}
+            onBack={actions.back}
+            onClose={actions.close}
           />
-          <SettingsPanel ref={panelRef}>
+
+          <SettingsPanel
+            ref={panelRef}
+            hasDesktopFooter={Boolean(activeDraft?.dirty)}
+          >
             <div ref={contentRef}>
-              {activeDraft?.dirty && activeDraft.problem && (
+              {activeDraft?.dirty && activeDraft.problem ? (
                 <p
                   role="status"
                   className="mb-4 rounded-xl border border-border bg-muted/50 px-3 py-2 text-sm"
                 >
                   {activeDraft.problem}
                 </p>
-              )}
-              {destination.kind === "root" && (
-                <div className="mx-auto max-w-2xl space-y-5">
-                  <div className="unified-settings-index flex min-w-0 items-center gap-3">
+              ) : null}
+
+              {destination.kind === "root" ? (
+                <div className="unified-settings-index space-y-5">
+                  <div className="flex min-w-0 items-center gap-3">
                     <Avatar className="size-12">
-                      {user?.avatarUrl && (
+                      {user?.avatarUrl ? (
                         <AvatarImage src={user.avatarUrl} alt="" />
-                      )}
+                      ) : null}
                       <AvatarFallback>{user?.initials ?? "CA"}</AvatarFallback>
                     </Avatar>
                     <div className="min-w-0">
@@ -431,10 +469,7 @@ export function SettingsDialog({
                     </div>
                   </div>
                   {navCategories.map((group) => (
-                    <section
-                      className="unified-settings-index space-y-1.5"
-                      key={group.group}
-                    >
+                    <section className="space-y-1.5" key={group.group}>
                       <h2 className="px-1 text-xs font-semibold text-muted-foreground">
                         {group.group}
                       </h2>
@@ -451,22 +486,26 @@ export function SettingsDialog({
                     </section>
                   ))}
                 </div>
-              )}
-              {isLearning && !isLoading && !settingsUnavailable && (
+              ) : null}
+
+              {isLearning && !isLoading && !settingsUnavailable ? (
                 <SettingsLearning
                   destination={destination}
                   workspaceSlug={workspace.slug}
-                  navigate={navigate}
+                  navigate={(next) => actions.navigate(next)}
                   onTitle={setLearningTitle}
-                  onDraft={reportDraft}
+                  onContextMeta={setLearningMeta}
+                  onDraft={handleDraft}
                   onSaved={handleSaved}
                   onSaveFailure={handleSaveFailure}
                   viewerKey={user?.email ?? ""}
                 />
-              )}
-              {isLearning && isLoading && (
+              ) : null}
+
+              {isLearning && isLoading ? (
                 <p role="status">Loading workspace settings…</p>
-              )}
+              ) : null}
+
               {settingsUnavailable && activeSection !== "developer" ? (
                 <Alert className="mb-5">
                   <AlertTitle>Could not load settings</AlertTitle>
@@ -484,30 +523,26 @@ export function SettingsDialog({
                   </AlertDescription>
                 </Alert>
               ) : null}
-              {(activeSection === "profile" || destination.kind === "root") && (
+
+              {activeSection === "profile" || destination.kind === "root" ? (
                 <div
                   className={cn(
-                    "max-w-2xl space-y-6",
+                    "space-y-5",
                     destination.kind === "root" && "unified-settings-desktop"
                   )}
                 >
-                  <div>
-                    <h2 className="font-heading text-lg font-semibold text-foreground">
-                      Account & Identity
-                    </h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Your identity across Character Arc workspaces.
-                    </p>
-                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Your identity across Character Arc workspaces.
+                  </p>
 
                   <div className="flex items-center gap-4 rounded-2xl border border-border/60 bg-muted/20 p-5">
                     <Avatar
                       size="lg"
                       className="size-14 border border-border/60"
                     >
-                      {user?.avatarUrl && (
+                      {user?.avatarUrl ? (
                         <AvatarImage src={user.avatarUrl} alt="" />
-                      )}
+                      ) : null}
                       <AvatarFallback className="bg-primary/10 text-base font-semibold text-primary">
                         {user?.initials || "CA"}
                       </AvatarFallback>
@@ -552,18 +587,13 @@ export function SettingsDialog({
                     </div>
                   </div>
                 </div>
-              )}
+              ) : null}
 
-              {activeSection === "appearance" && (
-                <div className="max-w-2xl space-y-6">
-                  <div>
-                    <h2 className="font-heading text-lg font-semibold text-foreground">
-                      Appearance
-                    </h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Choose how Character Arc looks on this device.
-                    </p>
-                  </div>
+              {activeSection === "appearance" ? (
+                <div className="space-y-5">
+                  <p className="text-sm text-muted-foreground">
+                    Choose how Character Arc looks on this device.
+                  </p>
 
                   <div className="grid grid-cols-3 gap-3">
                     <button
@@ -584,7 +614,7 @@ export function SettingsDialog({
                           Light
                         </p>
                         <p className="text-[10px] text-muted-foreground">
-                          Clean & crisp
+                          Clean &amp; crisp
                         </p>
                       </div>
                     </button>
@@ -641,18 +671,13 @@ export function SettingsDialog({
                     browser.
                   </div>
                 </div>
-              )}
+              ) : null}
 
-              {activeSection === "workspace" && (
-                <div className="max-w-2xl space-y-6">
-                  <div>
-                    <h2 className="font-heading text-lg font-semibold text-foreground">
-                      Workspace Details
-                    </h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Information identifying this shared workspace.
-                    </p>
-                  </div>
+              {activeSection === "workspace" ? (
+                <div className="space-y-5">
+                  <p className="text-sm text-muted-foreground">
+                    Information identifying this workspace.
+                  </p>
 
                   <div className="divide-y divide-border/40 overflow-hidden rounded-2xl border border-border/60 bg-muted/20 text-sm">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 p-4">
@@ -723,18 +748,13 @@ export function SettingsDialog({
                     </Button>
                   </div>
                 </div>
-              )}
+              ) : null}
 
-              {activeSection === "members" && (
-                <div className="max-w-2xl space-y-6">
-                  <div>
-                    <h2 className="font-heading text-lg font-semibold text-foreground">
-                      People & Access
-                    </h2>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Everyone who can collaborate in this workspace.
-                    </p>
-                  </div>
+              {activeSection === "members" ? (
+                <div className="space-y-5">
+                  <p className="text-sm text-muted-foreground">
+                    Everyone who can collaborate in this workspace.
+                  </p>
 
                   <div className="divide-y divide-border/40 overflow-hidden rounded-2xl border border-border/60 bg-muted/20 text-sm">
                     {peopleQuery.isError ? (
@@ -764,9 +784,9 @@ export function SettingsDialog({
                       >
                         <div className="flex min-w-0 items-center gap-3">
                           <Avatar className="size-9">
-                            {member.avatarUrl && (
+                            {member.avatarUrl ? (
                               <AvatarImage src={member.avatarUrl} alt="" />
-                            )}
+                            ) : null}
                             <AvatarFallback className="bg-primary/10 text-xs font-semibold text-primary">
                               {(member.displayName || "U")
                                 .charAt(0)
@@ -803,9 +823,9 @@ export function SettingsDialog({
                     ))}
                   </div>
                 </div>
-              )}
+              ) : null}
 
-              {activeSection === "mcp" && (
+              {activeSection === "mcp" ? (
                 <AiConnections
                   workspaceId={workspace.id}
                   workspaceName={workspace.name}
@@ -816,8 +836,9 @@ export function SettingsDialog({
                   onDeveloper={() => openCategory("developer")}
                   active={!isLoading && !settingsUnavailable}
                 />
-              )}
-              {activeSection === "developer" && (
+              ) : null}
+
+              {activeSection === "developer" ? (
                 <McpSettingsPanel
                   endpoint={mcpEndpointUrl}
                   workspaceId={workspace.id}
@@ -844,8 +865,9 @@ export function SettingsDialog({
                   onCopy={copyToClipboard}
                   onDismissKey={() => setLatestKey(null)}
                 />
-              )}
-              {activeSection === "developer" && catalogItems.length > 0 && (
+              ) : null}
+
+              {activeSection === "developer" && catalogItems.length > 0 ? (
                 <details className="mt-6 rounded-2xl border border-border p-4">
                   <summary className="cursor-pointer font-medium">
                     Workspace tool inventory
@@ -864,17 +886,18 @@ export function SettingsDialog({
                     ))}
                   </ul>
                 </details>
-              )}
+              ) : null}
             </div>
           </SettingsPanel>
+
+          <SettingsFooter draft={activeDraft} onClose={actions.close} />
         </div>
-        <SettingsFooter draft={activeDraft} onClose={closeSettings} />
       </SettingsDialogContent>
 
       <AlertDialog
         open={Boolean(leave)}
         onOpenChange={(next) => {
-          if (!next) setLeave(null)
+          if (!next) actions.continueEditing()
         }}
       >
         <AlertDialogContent>
@@ -886,30 +909,29 @@ export function SettingsDialog({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Continue editing</AlertDialogCancel>
+            <AlertDialogCancel onClick={() => actions.continueEditing()}>
+              Continue editing
+            </AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
-              onClick={() => {
-                if (!leave) return
-                activeDraft?.reset()
-                go(leave.next)
-              }}
+              onClick={() => actions.discardAndContinue()}
             >
               Discard changes
             </AlertDialogAction>
             <Button
               type="button"
-              disabled={!activeDraft?.valid}
+              disabled={!activeDraft?.valid || activeDraft?.pending}
               onClick={() => {
                 if (!leave || !activeDraft) return
                 const form = document.getElementById(activeDraft.formId)
                 if (
                   !(form instanceof HTMLFormElement) ||
                   !form.reportValidity()
-                )
+                ) {
+                  actions.cancelSaveAndContinueValidation()
                   return
-                leaveAfterSave.current = leave
-                setLeave(null)
+                }
+                actions.beginSaveAndContinue()
                 form.requestSubmit()
               }}
             >

@@ -1,13 +1,19 @@
 "use client"
 
 import * as React from "react"
-import { useParams } from "next/navigation"
+import { useParams, usePathname } from "next/navigation"
 import dynamic from "next/dynamic"
 import { getSettingsModalData } from "@/lib/workspaces/settings-actions"
-import type {
-  SettingsDestination,
-  SettingsSectionKey,
+import {
+  type SettingsDestination,
+  type SettingsDraft,
+  type SettingsSectionKey,
 } from "./settings-destination"
+import {
+  createSettingsHistoryController,
+  type SettingsHistorySnapshot,
+  type SettingsLeaveRequest,
+} from "./settings-history"
 
 const SettingsDialog = dynamic(
   () => import("./settings-dialog").then((module) => module.SettingsDialog),
@@ -16,10 +22,21 @@ const SettingsDialog = dynamic(
 
 type SettingsData = Awaited<ReturnType<typeof getSettingsModalData>>
 type User = SettingsData["user"]
-type Entry = {
-  destination: SettingsDestination
-  workspaceSlug?: string
-  origin: string
+
+export type SettingsNavigationActions = {
+  navigate: (
+    next: SettingsDestination | null,
+    options?: { isDesktopViewport?: boolean }
+  ) => void
+  back: () => void
+  close: () => void
+  reportDraft: (draft: SettingsDraft) => void
+  continueEditing: () => void
+  discardAndContinue: () => void
+  beginSaveAndContinue: () => SettingsLeaveRequest | null
+  cancelSaveAndContinueValidation: () => void
+  completeSave: () => void
+  failSave: () => void
 }
 
 type SettingsContextType = {
@@ -32,7 +49,6 @@ type SettingsContextType = {
 }
 
 const SettingsContext = React.createContext<SettingsContextType | null>(null)
-const historyKey = "characterArcSettings"
 
 export function useSettings() {
   const context = React.useContext(SettingsContext)
@@ -56,17 +72,20 @@ export function SettingsProvider({
     role?: string
   }>
 }) {
-  const [entry, setEntry] = React.useState<Entry | null>(null)
+  const [snapshot, setSnapshot] =
+    React.useState<SettingsHistorySnapshot | null>(null)
   const [data, setData] = React.useState<SettingsData>()
   const [isLoading, setIsLoading] = React.useState(false)
   const [loadFailed, setLoadFailed] = React.useState(false)
   const generation = React.useRef(0)
   const opener = React.useRef<HTMLElement | null>(null)
-  const requestClose = React.useRef<(() => void) | null>(null)
+  const controllerRef = React.useRef<ReturnType<
+    typeof createSettingsHistoryController
+  > | null>(null)
   const params = useParams()
+  const pathname = usePathname()
   const currentSlug =
     typeof params?.workspaceSlug === "string" ? params.workspaceSlug : undefined
-  const currentEntry = React.useRef<Entry | null>(null)
 
   const loadData = React.useCallback(async (slug?: string) => {
     const request = ++generation.current
@@ -82,85 +101,115 @@ export function SettingsProvider({
     }
   }, [])
 
+  React.useEffect(() => {
+    const controller = createSettingsHistoryController(
+      {
+        getState: () => window.history.state,
+        getLocationHref: () => window.location.href,
+        getLocationPathnameWithSearch: () =>
+          `${window.location.pathname}${window.location.search}`,
+        pushState: (state, url) => window.history.pushState(state, "", url),
+        replaceState: (state, url) =>
+          window.history.replaceState(state, "", url),
+        back: () => window.history.back(),
+        go: (delta) => window.history.go(delta),
+        createId: () =>
+          typeof crypto !== "undefined" &&
+          typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `settings-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        onFocusReturn: () => {
+          generation.current += 1
+          window.requestAnimationFrame(() => {
+            if (opener.current?.isConnected) {
+              opener.current.focus({ preventScroll: true })
+            }
+          })
+        },
+      },
+      setSnapshot
+    )
+    controllerRef.current = controller
+    controller.clearStaleMarkerOnMount()
+
+    function handlePopState(event: PopStateEvent) {
+      controller.handlePopState(event.state)
+    }
+    window.addEventListener("popstate", handlePopState)
+    return () => {
+      window.removeEventListener("popstate", handlePopState)
+      controllerRef.current = null
+    }
+  }, [])
+
   const openSettings = React.useCallback(
     (
       target?: SettingsDestination | SettingsSectionKey,
       slug?: string,
       trigger?: HTMLElement | null
     ) => {
-      if (currentEntry.current) return
-      const next: Entry = {
-        destination:
-          typeof target === "string"
-            ? { kind: "section", section: target }
-            : (target ?? { kind: "root" }),
-        workspaceSlug: slug ?? currentSlug ?? initialWorkspaces?.[0]?.slug,
-        origin: window.location.href,
-      }
+      const controller = controllerRef.current
+      if (!controller || controller.getSnapshot()) return
+      const destination: SettingsDestination =
+        typeof target === "string"
+          ? { kind: "section", section: target }
+          : (target ?? { kind: "root" })
+      const resolvedSlug = slug ?? currentSlug ?? initialWorkspaces?.[0]?.slug
       const focused = trigger ?? document.activeElement
       opener.current = focused instanceof HTMLElement ? focused : null
-      currentEntry.current = next
-      history.pushState({ [historyKey]: true }, "", next.origin)
-      setData(undefined)
-      setEntry(next)
-      void loadData(next.workspaceSlug)
+      if (controller.open(destination, resolvedSlug)) {
+        setData(undefined)
+        void loadData(resolvedSlug)
+      }
     },
     [currentSlug, initialWorkspaces, loadData]
   )
-
-  const close = React.useCallback(() => {
-    const previous = currentEntry.current
-    currentEntry.current = null
-    generation.current += 1
-    setEntry(null)
-    if (
-      previous &&
-      window.location.href === previous.origin &&
-      history.state?.[historyKey]
-    )
-      history.back()
-    window.requestAnimationFrame(() => {
-      if (opener.current?.isConnected)
-        opener.current.focus({ preventScroll: true })
-    })
-  }, [])
 
   React.useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key === ",") {
         event.preventDefault()
-        if (currentEntry.current) (requestClose.current ?? close)()
+        const controller = controllerRef.current
+        if (!controller) return
+        if (controller.getSnapshot()) controller.close()
         else openSettings()
       }
     }
-    function handlePopState() {
-      const active = currentEntry.current
-      if (!active) return
-      if (window.location.href !== active.origin) {
-        close()
-        return
-      }
-      if (history.state?.[historyKey]) return
-      // Restore this single entry while the dialog decides whether an edit can be left.
-      history.pushState({ [historyKey]: true }, "", active.origin)
-      ;(requestClose.current ?? close)()
-    }
     window.addEventListener("keydown", handleKeyDown)
-    window.addEventListener("popstate", handlePopState)
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown)
-      window.removeEventListener("popstate", handlePopState)
-    }
-  }, [close, openSettings])
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [openSettings])
 
   React.useEffect(() => {
-    const active = currentEntry.current
-    if (active && new URL(active.origin).pathname !== window.location.pathname)
-      close()
-  }, [currentSlug, close])
+    const controller = controllerRef.current
+    const active = controller?.getSnapshot()
+    if (!controller || !active) return
+    const originPath = new URL(active.originHref).pathname
+    if (pathname !== originPath) {
+      controller.dismissOnRouteChange()
+    }
+  }, [pathname, currentSlug])
+
+  const actions = React.useMemo<SettingsNavigationActions>(
+    () => ({
+      navigate: (next, options) =>
+        controllerRef.current?.navigate(next, options),
+      back: () => controllerRef.current?.back(),
+      close: () => controllerRef.current?.close(),
+      reportDraft: (nextDraft) => controllerRef.current?.reportDraft(nextDraft),
+      continueEditing: () => controllerRef.current?.continueEditing(),
+      discardAndContinue: () => controllerRef.current?.discardAndContinue(),
+      beginSaveAndContinue: () =>
+        controllerRef.current?.beginSaveAndContinue() ?? null,
+      cancelSaveAndContinueValidation: () =>
+        controllerRef.current?.cancelSaveAndContinueValidation(),
+      completeSave: () => controllerRef.current?.completeSave(),
+      failSave: () => controllerRef.current?.failSave(),
+    }),
+    []
+  )
 
   const fallback = initialWorkspaces?.find(
-    (workspace) => workspace.slug === entry?.workspaceSlug
+    (workspace) => workspace.slug === snapshot?.workspaceSlug
   )
   const workspace =
     data?.workspace ??
@@ -168,21 +217,20 @@ export function SettingsProvider({
   const user = data?.user ?? initialUser
 
   return (
-    <SettingsContext.Provider value={{ isOpen: Boolean(entry), openSettings }}>
+    <SettingsContext.Provider
+      value={{ isOpen: Boolean(snapshot), openSettings }}
+    >
       {children}
-      {entry && workspace && (
+      {snapshot && workspace && (
         <SettingsDialog
           open
-          onOpenChange={(open) => {
-            if (!open) close()
-          }}
-          defaultDestination={entry.destination}
-          requestCloseRef={requestClose}
+          snapshot={snapshot}
+          actions={actions}
           finalFocus={opener}
           user={user}
           workspace={workspace}
           settingsUnavailable={loadFailed}
-          onReload={() => void loadData(entry.workspaceSlug)}
+          onReload={() => void loadData(snapshot.workspaceSlug)}
           origin={data?.origin ?? window.location.origin}
           isLoading={isLoading}
         />

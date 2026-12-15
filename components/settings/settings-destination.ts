@@ -44,6 +44,51 @@ export function settingsParent(
   }
 }
 
+export function sameSettingsDestination(
+  left: SettingsDestination | null | undefined,
+  right: SettingsDestination | null | undefined
+): boolean {
+  if (!left || !right || left.kind !== right.kind) return false
+  switch (left.kind) {
+    case "root":
+    case "exams":
+      return true
+    case "section":
+      return right.kind === "section" && left.section === right.section
+    case "exam":
+      return (
+        right.kind === "exam" &&
+        left.examId === right.examId &&
+        left.section === right.section
+      )
+    case "subjects":
+      return right.kind === "subjects" && left.examId === right.examId
+    case "subject":
+      return (
+        right.kind === "subject" &&
+        left.examId === right.examId &&
+        left.subjectId === right.subjectId &&
+        left.section === right.section
+      )
+  }
+}
+
+/**
+ * Returns the full logical Settings ancestry from root down to the target
+ * destination so contextual entry points support step-by-step Back navigation.
+ */
+export function settingsAncestry(
+  target: SettingsDestination
+): SettingsDestination[] {
+  const chain: SettingsDestination[] = []
+  let cursor: SettingsDestination | null = target
+  while (cursor) {
+    chain.unshift(cursor)
+    cursor = settingsParent(cursor)
+  }
+  return chain
+}
+
 export function settingsScope(destination: SettingsDestination) {
   if (destination.kind === "exam") return `exam:${destination.examId}`
   if (destination.kind === "subject")
