@@ -122,7 +122,7 @@ function EditExamDialogForm({
               id="edit-title"
               name="title"
               defaultValue={initialData.title}
-              placeholder="e.g., GATE CS 2027"
+              placeholder="Enter the name of your exam"
               maxLength={120}
               required
               aria-invalid={!!state.fieldErrors?.title}

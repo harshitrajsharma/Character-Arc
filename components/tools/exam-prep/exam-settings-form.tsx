@@ -1,4 +1,5 @@
 "use client"
+
 import {
   useActionState,
   useCallback,
@@ -24,6 +25,12 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -83,7 +90,21 @@ export const examSettingsSections = [
   { key: "access", label: "Agent & Privacy", icon: BotIcon },
 ] as const
 
-const sectionByField: Record<string, ExamSettingsSection> = {
+export const scheduleStatusLabels: Record<string, string> = {
+  EXPECTED: "Expected",
+  ANNOUNCED: "Announced",
+  CONFIRMED: "Confirmed",
+  POSTPONED: "Postponed",
+  CANCELLED: "Cancelled",
+}
+
+export const visibilityLabels: Record<string, string> = {
+  PRIVATE: "Private",
+  WORKSPACE: "Workspace",
+  PUBLIC: "Public",
+}
+
+const sectionByField: Record<keyof ExamSettingsDraft, ExamSettingsSection> = {
   title: "identity",
   summary: "identity",
   targetMarks: "preparation",
@@ -91,6 +112,7 @@ const sectionByField: Record<string, ExamSettingsSection> = {
   scheduleStatus: "preparation",
   expectedStartDate: "preparation",
   expectedEndDate: "preparation",
+  patternVersion: "pattern",
   durationMinutes: "pattern",
   totalMarks: "pattern",
   correctMarks: "pattern",
@@ -102,6 +124,59 @@ const sectionByField: Record<string, ExamSettingsSection> = {
   allowAgentAccess: "access",
   visibility: "access",
 }
+
+const focusIdByField: Record<keyof ExamSettingsDraft, string> = {
+  title: "exam-title",
+  summary: "exam-summary",
+  targetMarks: "target-marks",
+  targetRank: "target-rank",
+  scheduleStatus: "schedule-status",
+  expectedStartDate: "start-date",
+  expectedEndDate: "end-date",
+  patternVersion: "durationMinutes",
+  durationMinutes: "durationMinutes",
+  totalMarks: "totalMarks",
+  correctMarks: "correct-marks",
+  incorrectMarks: "incorrect-marks",
+  unansweredMarks: "unanswered-marks",
+  examCode: "exam-code",
+  conductingBody: "conducting-body",
+  officialUrl: "official-url",
+  allowAgentAccess: "agent-access",
+  visibility: "exam-visibility",
+}
+
+const fieldsBySection: Record<
+  ExamSettingsSection,
+  readonly (keyof ExamSettingsDraft)[]
+> = {
+  identity: ["title", "summary"],
+  preparation: [
+    "targetMarks",
+    "targetRank",
+    "scheduleStatus",
+    "expectedStartDate",
+    "expectedEndDate",
+  ],
+  pattern: [
+    "patternVersion",
+    "durationMinutes",
+    "totalMarks",
+    "correctMarks",
+    "incorrectMarks",
+    "unansweredMarks",
+  ],
+  reference: ["examCode", "conductingBody", "officialUrl"],
+  access: ["allowAgentAccess", "visibility"],
+}
+
+const trimmedFields = new Set<keyof ExamSettingsDraft>([
+  "title",
+  "summary",
+  "examCode",
+  "conductingBody",
+  "officialUrl",
+])
 
 const numericFields = new Set<keyof ExamSettingsDraft>([
   "targetMarks",
@@ -119,13 +194,14 @@ function comparableValue(
   value: string | boolean
 ) {
   if (typeof value === "boolean") return value
-  if (field === "title" || field === "summary") return value.trim()
+  if (trimmedFields.has(field)) return value.trim()
   if (
     numericFields.has(field) &&
     value.trim() &&
     Number.isFinite(Number(value))
-  )
+  ) {
     return Number(value)
+  }
   return value
 }
 
@@ -136,33 +212,43 @@ function toInputValue(value: unknown): string {
 }
 
 function toDraft(exam: ExamDetail): ExamSettingsDraft {
-  const details = exam
   return {
     title: exam.title,
     summary: exam.summary ?? "",
-    targetMarks: toInputValue(details.targetMarks),
-    targetRank: toInputValue(details.targetRank),
+    targetMarks: toInputValue(exam.targetMarks),
+    targetRank: toInputValue(exam.targetRank),
     scheduleStatus: exam.scheduleStatus.toUpperCase(),
     expectedStartDate: toInputValue(exam.expectedStartDate),
-    expectedEndDate: toInputValue(details.expectedEndDate),
-    patternVersion: toInputValue(details.patternVersion || 1),
-    durationMinutes: toInputValue(details.durationMinutes),
-    totalMarks: toInputValue(details.totalMarks),
-    correctMarks: toInputValue(details.scoringRules?.correctMarks),
-    incorrectMarks: toInputValue(details.scoringRules?.incorrectMarks),
-    unansweredMarks: toInputValue(details.scoringRules?.unansweredMarks),
-    examCode: toInputValue(details.examCode),
-    conductingBody: toInputValue(details.conductingBody),
-    officialUrl: toInputValue(details.officialUrl),
-    allowAgentAccess: details.allowAgentAccess ?? false,
-    visibility: details.visibility?.toUpperCase() || "PRIVATE",
+    expectedEndDate: toInputValue(exam.expectedEndDate),
+    patternVersion: toInputValue(exam.patternVersion || 1),
+    durationMinutes: toInputValue(exam.durationMinutes),
+    totalMarks: toInputValue(exam.totalMarks),
+    correctMarks: toInputValue(exam.scoringRules?.correctMarks),
+    incorrectMarks: toInputValue(exam.scoringRules?.incorrectMarks),
+    unansweredMarks: toInputValue(exam.scoringRules?.unansweredMarks),
+    examCode: toInputValue(exam.examCode),
+    conductingBody: toInputValue(exam.conductingBody),
+    officialUrl: toInputValue(exam.officialUrl),
+    allowAgentAccess: exam.allowAgentAccess ?? false,
+    visibility: exam.visibility?.toUpperCase() || "PRIVATE",
+  }
+}
+
+function normalizeSubmittedDraft(draft: ExamSettingsDraft): ExamSettingsDraft {
+  return {
+    ...draft,
+    title: draft.title.trim(),
+    summary: draft.summary.trim(),
+    examCode: draft.examCode.trim(),
+    conductingBody: draft.conductingBody.trim(),
+    officialUrl: draft.officialUrl.trim(),
   }
 }
 
 export function ExamSettingsForm({
   workspaceSlug,
   exam,
-  section,
+  initialSection,
   editable,
   scope,
   onDraft,
@@ -172,32 +258,41 @@ export function ExamSettingsForm({
 }: {
   workspaceSlug: string
   exam: ExamDetail
-  section?: ExamSettingsSection
+  initialSection?: ExamSettingsSection
   editable: boolean
   scope: string
   onDraft: (draft: SettingsDraft) => void
   onSaved: () => void
   onSaveFailure: () => void
-  onInvalid: (section: ExamSettingsSection) => void
+  onInvalid?: (section: ExamSettingsSection) => void
 }) {
   const router = useRouter()
   const [committed, setCommitted] = useState(() => toDraft(exam))
   const [draft, setDraft] = useState(() => toDraft(exam))
+  const [openSections, setOpenSections] = useState<ExamSettingsSection[]>(() =>
+    initialSection ? [initialSection] : []
+  )
+  const [prevInitialSection, setPrevInitialSection] = useState(initialSection)
+  if (prevInitialSection !== initialSection) {
+    setPrevInitialSection(initialSection)
+    if (initialSection && !openSections.includes(initialSection)) {
+      setOpenSections((current) => [...current, initialSection])
+    }
+  }
+
   const [formId] = useState(() => `exam-settings-${exam.id}`)
   const [isAgentAccessConfirmationOpen, setIsAgentAccessConfirmationOpen] =
     useState(false)
   const request = useRef<{ draft: string; key: string } | null>(null)
+  const pendingFocusId = useRef<string | null>(null)
+
   const [state, formAction, isPending] = useActionState(
     async (
       previous: UpdateExamSettingsState,
       data: FormData
     ): Promise<UpdateExamSettingsState> => {
       if (!editable) return previous
-      const submitted = {
-        ...draft,
-        title: draft.title.trim(),
-        summary: draft.summary.trim(),
-      }
+      const submitted = normalizeSubmittedDraft(draft)
       for (const [field, value] of Object.entries(submitted)) {
         data.set(
           field,
@@ -212,8 +307,8 @@ export function ExamSettingsForm({
       }
       data.set("idempotencyKey", request.current.key)
       const result = await updateExamSettingsAction(previous, data).catch(
-        () => ({
-          status: "error" as const,
+        (): UpdateExamSettingsState => ({
+          status: "error",
           message: "Could not save exam settings. Try again.",
         })
       )
@@ -221,6 +316,23 @@ export function ExamSettingsForm({
         request.current = null
         setCommitted(submitted)
         setDraft(submitted)
+      } else if (result.status === "error") {
+        const invalidField = (
+          Object.keys(result.fieldErrors ?? {}) as Array<keyof ExamSettingsDraft>
+        ).find((field) => result.fieldErrors?.[field]?.length)
+        const targetSection = invalidField
+          ? sectionByField[invalidField]
+          : undefined
+        if (targetSection) {
+          setOpenSections((current) =>
+            current.includes(targetSection)
+              ? current
+              : [...current, targetSection]
+          )
+        }
+        if (invalidField) {
+          pendingFocusId.current = focusIdByField[invalidField]
+        }
       }
       return result
     },
@@ -233,9 +345,18 @@ export function ExamSettingsForm({
       comparableValue(field, draft[field]) !==
       comparableValue(field, committed[field])
   )
-  const problem = draft.title.trim()
-    ? undefined
-    : "Enter an examination name in Core Identity."
+  const dateRangeError =
+    draft.expectedStartDate &&
+    draft.expectedEndDate &&
+    draft.expectedEndDate < draft.expectedStartDate
+      ? "Window end date cannot be earlier than the expected exam date."
+      : undefined
+  const problem = !draft.title.trim()
+    ? "Enter an examination name in Core Identity."
+    : dateRangeError
+      ? "Window end date cannot be earlier than the expected exam date in Goals & Timeline."
+      : undefined
+
   useEffect(() => {
     onDraft({
       scope,
@@ -248,27 +369,72 @@ export function ExamSettingsForm({
     })
   }, [scope, formId, dirty, isPending, editable, problem, reset, onDraft])
 
+  const handledState = useRef(state)
   useEffect(() => {
+    if (handledState.current === state) return
+    handledState.current = state
     if (state.status === "error") {
       onSaveFailure()
       toast.error(state.message)
-      const invalid = Object.keys(state.fieldErrors ?? {}).find(
-        (field) => state.fieldErrors?.[field]?.length
-      )
-      if (invalid && sectionByField[invalid]) onInvalid(sectionByField[invalid])
-    }
-    if (state.status === "success") {
+      const invalidField = (
+        Object.keys(state.fieldErrors ?? {}) as Array<keyof ExamSettingsDraft>
+      ).find((field) => state.fieldErrors?.[field]?.length)
+      const targetSection = invalidField
+        ? sectionByField[invalidField]
+        : undefined
+      if (targetSection) {
+        onInvalid?.(targetSection)
+      }
+    } else if (state.status === "success") {
+      pendingFocusId.current = null
       toast.success(state.message)
       router.refresh()
       onSaved()
     }
   }, [onInvalid, onSaved, onSaveFailure, router, state])
 
+  useEffect(() => {
+    const focusId = pendingFocusId.current
+    if (!focusId || isPending) return
+    let cancelled = false
+    let attempts = 0
+    const tryFocus = () => {
+      if (cancelled) return
+      const target = document.getElementById(focusId)
+      if (target instanceof HTMLElement && !target.matches(":disabled")) {
+        pendingFocusId.current = null
+        target.scrollIntoView({ block: "center", behavior: "smooth" })
+        target.focus({ preventScroll: true })
+        return
+      }
+      if (attempts < 12) {
+        attempts += 1
+        window.requestAnimationFrame(tryFocus)
+      }
+    }
+    const frame = window.requestAnimationFrame(tryFocus)
+    return () => {
+      cancelled = true
+      window.cancelAnimationFrame(frame)
+    }
+  }, [openSections, isPending, state])
+
+  function updateField<K extends keyof ExamSettingsDraft>(
+    field: K,
+    value: ExamSettingsDraft[K]
+  ) {
+    setDraft((current) => ({
+      ...current,
+      [field]: value,
+    }))
+  }
+
   function handleChange(field: keyof ExamSettingsDraft) {
     return (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const nextValue = event.currentTarget.value
       setDraft((current) => ({
         ...current,
-        [field]: event.currentTarget.value,
+        [field]: nextValue,
       }))
     }
   }
@@ -278,524 +444,641 @@ export function ExamSettingsForm({
       setIsAgentAccessConfirmationOpen(true)
       return
     }
-    setDraft((current) => ({ ...current, allowAgentAccess: checked }))
+    updateField("allowAgentAccess", checked)
   }
 
-  const errorFor = (field: keyof ExamSettingsDraft) =>
-    dirty ? state.fieldErrors?.[field]?.[0] : undefined
-  const visibleSection = section
+  const errorFor = (field: keyof ExamSettingsDraft) => {
+    if (field === "expectedEndDate" && dateRangeError) return dateRangeError
+    return dirty ? state.fieldErrors?.[field]?.[0] : undefined
+  }
+
+  const isSectionDirty = (sectionKey: ExamSettingsSection) =>
+    fieldsBySection[sectionKey].some(
+      (field) =>
+        comparableValue(field, draft[field]) !==
+        comparableValue(field, committed[field])
+    )
+
+  const hasSectionError = (sectionKey: ExamSettingsSection) =>
+    fieldsBySection[sectionKey].some((field) => Boolean(errorFor(field)))
+
   return (
     <>
-      <form
-        id={formId}
-        action={formAction}
-        hidden={!section}
-        aria-busy={isPending}
-      >
+      <form id={formId} action={formAction} aria-busy={isPending}>
         {dirty && state.status === "error" && (
           <p role="alert" className="mb-3 text-sm text-destructive">
             {state.message}
           </p>
         )}
-        <fieldset disabled={isPending || !editable} className="min-w-0">
-          {visibleSection === "identity" && (
-            <div className="max-w-2xl space-y-6">
-              <div>
-                <h2 className="font-heading text-lg font-semibold text-foreground">
-                  Core Identity
-                </h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Name and overview for this preparation roadmap.
-                </p>
-              </div>
 
-              <div className="space-y-4 rounded-2xl border border-border/60 bg-muted/20 p-5">
-                <Field data-invalid={Boolean(errorFor("title"))}>
-                  <FieldLabel
-                    htmlFor="exam-title"
-                    className="text-xs font-semibold"
+        <Accordion
+          multiple
+          value={openSections}
+          onValueChange={(next) =>
+            setOpenSections(next as ExamSettingsSection[])
+          }
+          className="rounded-2xl border border-border bg-muted/20"
+        >
+          {examSettingsSections.map((item) => {
+            const Icon = item.icon
+            const sectionError = hasSectionError(item.key)
+            const sectionDirty = isSectionDirty(item.key)
+            return (
+              <AccordionItem key={item.key} value={item.key}>
+                <AccordionTrigger className="cursor-pointer items-center gap-3 px-4 py-3 text-sm font-medium transition-colors hover:bg-muted/70 hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring min-h-12">
+                  <span className="flex min-w-0 flex-1 items-center gap-3">
+                    <Icon
+                      aria-hidden="true"
+                      className="size-4 shrink-0 text-muted-foreground"
+                    />
+                    <span className="min-w-0 truncate">{item.label}</span>
+                  </span>
+                  {sectionError ? (
+                    <span
+                      aria-hidden="true"
+                      className="size-2 shrink-0 rounded-full bg-destructive"
+                    />
+                  ) : sectionDirty ? (
+                    <span
+                      aria-hidden="true"
+                      className="size-2 shrink-0 rounded-full bg-brand-violet"
+                    />
+                  ) : null}
+                </AccordionTrigger>
+
+                <AccordionContent className="pt-1 pb-5">
+                  <fieldset
+                    disabled={isPending || !editable}
+                    className="min-w-0 space-y-4 border-t border-border/50 pt-4"
                   >
-                    Exam Name <span className="text-destructive">*</span>
-                  </FieldLabel>
-                  <Input
-                    id="exam-title"
-                    name="title"
-                    value={draft.title}
-                    onChange={handleChange("title")}
-                    maxLength={120}
-                    className="h-10 rounded-xl border-border/70 bg-background text-sm"
-                    aria-invalid={Boolean(errorFor("title"))}
-                    required
-                  />
-                  <FieldError>{errorFor("title")}</FieldError>
-                </Field>
+                    {item.key === "identity" && (
+                      <>
+                        <p className="text-xs text-muted-foreground">
+                          Name and overview for this preparation roadmap.
+                        </p>
+                        <div className="space-y-4">
+                          <Field data-invalid={Boolean(errorFor("title"))}>
+                            <FieldLabel
+                              htmlFor="exam-title"
+                              className="text-xs font-semibold"
+                            >
+                              Exam Name{" "}
+                              <span className="text-destructive">*</span>
+                            </FieldLabel>
+                            <Input
+                              id="exam-title"
+                              name="title"
+                              value={draft.title}
+                              onChange={handleChange("title")}
+                              placeholder="Enter the name of your exam"
+                              maxLength={120}
+                              className="h-10 rounded-xl border-border/70 bg-background text-sm"
+                              aria-invalid={Boolean(errorFor("title"))}
+                              required
+                            />
+                            <FieldError>{errorFor("title")}</FieldError>
+                          </Field>
 
-                <Field data-invalid={Boolean(errorFor("summary"))}>
-                  <FieldLabel
-                    htmlFor="exam-summary"
-                    className="text-xs font-semibold"
-                  >
-                    Notes & Context{" "}
-                    <span className="font-normal text-muted-foreground">
-                      (optional)
-                    </span>
-                  </FieldLabel>
-                  <Textarea
-                    id="exam-summary"
-                    name="summary"
-                    value={draft.summary}
-                    onChange={handleChange("summary")}
-                    maxLength={4000}
-                    placeholder="Brief notes or reminders for this exam..."
-                    className="min-h-[120px] resize-none rounded-xl border-border/70 bg-background text-sm"
-                    aria-invalid={Boolean(errorFor("summary"))}
-                  />
-                  <FieldError>{errorFor("summary")}</FieldError>
-                </Field>
-              </div>
-            </div>
-          )}
+                          <Field data-invalid={Boolean(errorFor("summary"))}>
+                            <FieldLabel
+                              htmlFor="exam-summary"
+                              className="text-xs font-semibold"
+                            >
+                              Notes &amp; Context{" "}
+                              <span className="font-normal text-muted-foreground">
+                                (optional)
+                              </span>
+                            </FieldLabel>
+                            <Textarea
+                              id="exam-summary"
+                              name="summary"
+                              value={draft.summary}
+                              onChange={handleChange("summary")}
+                              maxLength={4000}
+                              placeholder="Brief notes or reminders for this exam..."
+                              className="min-h-[112px] resize-none rounded-xl border-border/70 bg-background text-sm"
+                              aria-invalid={Boolean(errorFor("summary"))}
+                            />
+                            <FieldError>{errorFor("summary")}</FieldError>
+                          </Field>
+                        </div>
+                      </>
+                    )}
 
-          {visibleSection === "preparation" && (
-            <div className="max-w-2xl space-y-6">
-              <div>
-                <h2 className="font-heading text-lg font-semibold text-foreground">
-                  Target Score & Timeline
-                </h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Define the targets and timeline you are pacing toward.
-                </p>
-              </div>
+                    {item.key === "preparation" && (
+                      <>
+                        <p className="text-xs text-muted-foreground">
+                          Define the score targets and exam dates you are pacing
+                          toward.
+                        </p>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="rounded-2xl border border-border/60 bg-muted/20 p-5">
-                  <Field data-invalid={Boolean(errorFor("targetMarks"))}>
-                    <FieldLabel
-                      htmlFor="target-marks"
-                      className="text-xs font-semibold"
-                    >
-                      Target Score
-                    </FieldLabel>
-                    <Input
-                      id="target-marks"
-                      name="targetMarks"
-                      type="number"
-                      min="0"
-                      step="any"
-                      placeholder="e.g. 75"
-                      value={draft.targetMarks}
-                      onChange={handleChange("targetMarks")}
-                      className="mt-1 h-10 rounded-xl border-border/70 bg-background text-sm"
-                      aria-invalid={Boolean(errorFor("targetMarks"))}
-                    />
-                    <FieldError>{errorFor("targetMarks")}</FieldError>
-                  </Field>
-                </div>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field
+                            data-invalid={Boolean(errorFor("targetMarks"))}
+                          >
+                            <FieldLabel
+                              htmlFor="target-marks"
+                              className="text-xs font-semibold"
+                            >
+                              Target Score
+                            </FieldLabel>
+                            <Input
+                              id="target-marks"
+                              name="targetMarks"
+                              type="number"
+                              min="0"
+                              step="any"
+                              placeholder="e.g. 75"
+                              value={draft.targetMarks}
+                              onChange={handleChange("targetMarks")}
+                              className="h-10 rounded-xl border-border/70 bg-background text-sm"
+                              aria-invalid={Boolean(errorFor("targetMarks"))}
+                            />
+                            <FieldError>{errorFor("targetMarks")}</FieldError>
+                          </Field>
 
-                <div className="rounded-2xl border border-border/60 bg-muted/20 p-5">
-                  <Field data-invalid={Boolean(errorFor("targetRank"))}>
-                    <FieldLabel
-                      htmlFor="target-rank"
-                      className="text-xs font-semibold"
-                    >
-                      Target Rank
-                    </FieldLabel>
-                    <Input
-                      id="target-rank"
-                      name="targetRank"
-                      type="number"
-                      min="1"
-                      step="1"
-                      placeholder="e.g. 500"
-                      value={draft.targetRank}
-                      onChange={handleChange("targetRank")}
-                      className="mt-1 h-10 rounded-xl border-border/70 bg-background text-sm"
-                      aria-invalid={Boolean(errorFor("targetRank"))}
-                    />
-                    <FieldError>{errorFor("targetRank")}</FieldError>
-                  </Field>
-                </div>
-              </div>
+                          <Field data-invalid={Boolean(errorFor("targetRank"))}>
+                            <FieldLabel
+                              htmlFor="target-rank"
+                              className="text-xs font-semibold"
+                            >
+                              Target Rank
+                            </FieldLabel>
+                            <Input
+                              id="target-rank"
+                              name="targetRank"
+                              type="number"
+                              min="1"
+                              step="1"
+                              placeholder="e.g. 500"
+                              value={draft.targetRank}
+                              onChange={handleChange("targetRank")}
+                              className="h-10 rounded-xl border-border/70 bg-background text-sm"
+                              aria-invalid={Boolean(errorFor("targetRank"))}
+                            />
+                            <FieldError>{errorFor("targetRank")}</FieldError>
+                          </Field>
+                        </div>
 
-              <div className="space-y-4 rounded-2xl border border-border/60 bg-muted/20 p-5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <CalendarDaysIcon className="size-4 text-brand-amber-ink" />
-                  <span>Exam Timeline & Schedule</span>
-                </div>
+                        <div className="space-y-3 border-t border-border/50 pt-4">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                            <CalendarDaysIcon
+                              aria-hidden="true"
+                              className="size-4 text-brand-amber-ink"
+                            />
+                            <span>Exam Timeline &amp; Schedule</span>
+                          </div>
 
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <Field data-invalid={Boolean(errorFor("scheduleStatus"))}>
-                    <FieldLabel
-                      htmlFor="schedule-status"
-                      className="text-xs font-semibold"
-                    >
-                      Status
-                    </FieldLabel>
-                    <Select
-                      name="scheduleStatus"
-                      value={draft.scheduleStatus}
-                      onValueChange={(val) =>
-                        val &&
-                        setDraft((curr) => ({
-                          ...curr,
-                          scheduleStatus: val,
-                        }))
-                      }
-                    >
-                      <SelectTrigger
-                        id="schedule-status"
-                        className="h-10 w-full rounded-xl border-border/70 bg-background text-xs"
-                        aria-invalid={Boolean(errorFor("scheduleStatus"))}
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent align="start">
-                        <SelectGroup>
-                          <SelectItem value="EXPECTED">Expected</SelectItem>
-                          <SelectItem value="ANNOUNCED">Announced</SelectItem>
-                          <SelectItem value="CONFIRMED">Confirmed</SelectItem>
-                          <SelectItem value="POSTPONED">Postponed</SelectItem>
-                          <SelectItem value="CANCELLED">Cancelled</SelectItem>
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                    <FieldError>{errorFor("scheduleStatus")}</FieldError>
-                  </Field>
+                          <div className="space-y-4">
+                            <Field
+                              data-invalid={Boolean(errorFor("scheduleStatus"))}
+                              className="sm:max-w-xs"
+                            >
+                              <FieldLabel
+                                htmlFor="schedule-status"
+                                className="text-xs font-semibold"
+                              >
+                                Schedule Status
+                              </FieldLabel>
+                              <Select
+                                name="scheduleStatus"
+                                value={draft.scheduleStatus}
+                                onValueChange={(val) =>
+                                  val && updateField("scheduleStatus", val)
+                                }
+                              >
+                                <SelectTrigger
+                                  id="schedule-status"
+                                  className="h-10 w-full rounded-xl border-border/70 bg-background text-xs"
+                                  aria-invalid={Boolean(
+                                    errorFor("scheduleStatus")
+                                  )}
+                                >
+                                  <SelectValue>
+                                    {(value: string | null) =>
+                                      value
+                                        ? (scheduleStatusLabels[value] ?? value)
+                                        : "Expected"
+                                    }
+                                  </SelectValue>
+                                </SelectTrigger>
+                                <SelectContent align="start">
+                                  <SelectGroup>
+                                    <SelectItem value="EXPECTED">
+                                      Expected
+                                    </SelectItem>
+                                    <SelectItem value="ANNOUNCED">
+                                      Announced
+                                    </SelectItem>
+                                    <SelectItem value="CONFIRMED">
+                                      Confirmed
+                                    </SelectItem>
+                                    <SelectItem value="POSTPONED">
+                                      Postponed
+                                    </SelectItem>
+                                    <SelectItem value="CANCELLED">
+                                      Cancelled
+                                    </SelectItem>
+                                  </SelectGroup>
+                                </SelectContent>
+                              </Select>
+                              <FieldError>
+                                {errorFor("scheduleStatus")}
+                              </FieldError>
+                            </Field>
 
-                  <Field data-invalid={Boolean(errorFor("expectedStartDate"))}>
-                    <FieldLabel
-                      htmlFor="start-date"
-                      className="text-xs font-semibold"
-                    >
-                      Preparation Start
-                    </FieldLabel>
-                    <ExamDatePicker
-                      id="start-date"
-                      name="expectedStartDate"
-                      defaultValue={draft.expectedStartDate}
-                      hasError={Boolean(errorFor("expectedStartDate"))}
-                      className="h-10 rounded-xl border-border/70 bg-background"
-                    />
-                    <FieldError>{errorFor("expectedStartDate")}</FieldError>
-                  </Field>
+                            <div className="grid gap-4 sm:grid-cols-2">
+                              <Field
+                                data-invalid={Boolean(
+                                  errorFor("expectedStartDate")
+                                )}
+                              >
+                                <FieldLabel
+                                  htmlFor="start-date"
+                                  className="text-xs font-semibold"
+                                >
+                                  Expected Exam Date
+                                </FieldLabel>
+                                <ExamDatePicker
+                                  id="start-date"
+                                  name="expectedStartDate"
+                                  value={draft.expectedStartDate}
+                                  onValueChange={(next) =>
+                                    updateField("expectedStartDate", next)
+                                  }
+                                  placeholder="Select exam date"
+                                  hasError={Boolean(
+                                    errorFor("expectedStartDate")
+                                  )}
+                                  className="h-10 rounded-xl border-border/70 bg-background"
+                                />
+                                <FieldError>
+                                  {errorFor("expectedStartDate")}
+                                </FieldError>
+                              </Field>
 
-                  <Field data-invalid={Boolean(errorFor("expectedEndDate"))}>
-                    <FieldLabel
-                      htmlFor="end-date"
-                      className="text-xs font-semibold"
-                    >
-                      Expected Exam Date
-                    </FieldLabel>
-                    <ExamDatePicker
-                      id="end-date"
-                      name="expectedEndDate"
-                      defaultValue={draft.expectedEndDate}
-                      hasError={Boolean(errorFor("expectedEndDate"))}
-                      className="h-10 rounded-xl border-border/70 bg-background"
-                    />
-                    <FieldError>{errorFor("expectedEndDate")}</FieldError>
-                  </Field>
-                </div>
-              </div>
-            </div>
-          )}
+                              <Field
+                                data-invalid={Boolean(
+                                  errorFor("expectedEndDate")
+                                )}
+                              >
+                                <FieldLabel
+                                  htmlFor="end-date"
+                                  className="text-xs font-semibold"
+                                >
+                                  Exam Window End{" "}
+                                  <span className="font-normal text-muted-foreground">
+                                    (optional)
+                                  </span>
+                                </FieldLabel>
+                                <ExamDatePicker
+                                  id="end-date"
+                                  name="expectedEndDate"
+                                  value={draft.expectedEndDate}
+                                  onValueChange={(next) =>
+                                    updateField("expectedEndDate", next)
+                                  }
+                                  placeholder="Select end date"
+                                  hasError={Boolean(
+                                    errorFor("expectedEndDate")
+                                  )}
+                                  className="h-10 rounded-xl border-border/70 bg-background"
+                                />
+                                <FieldError>
+                                  {errorFor("expectedEndDate")}
+                                </FieldError>
+                              </Field>
+                            </div>
+                          </div>
+                        </div>
+                      </>
+                    )}
 
-          {visibleSection === "pattern" && (
-            <div className="max-w-2xl space-y-6">
-              <div>
-                <h2 className="font-heading text-lg font-semibold text-foreground">
-                  Paper Pattern & Marking Rules
-                </h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Structure and scoring scheme for automated evaluation.
-                </p>
-              </div>
+                    {item.key === "pattern" && (
+                      <>
+                        <p className="text-xs text-muted-foreground">
+                          Structure and scoring scheme for automated evaluation.
+                        </p>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="rounded-2xl border border-border/60 bg-muted/20 p-4">
-                  <Field data-invalid={Boolean(errorFor("durationMinutes"))}>
-                    <FieldLabel
-                      htmlFor="durationMinutes"
-                      className="text-xs font-semibold"
-                    >
-                      Duration (Minutes)
-                    </FieldLabel>
-                    <Input
-                      id="durationMinutes"
-                      name="durationMinutes"
-                      type="number"
-                      min="1"
-                      placeholder="e.g. 180"
-                      value={draft.durationMinutes}
-                      onChange={handleChange("durationMinutes")}
-                      className="mt-1 h-10 rounded-xl border-border/70 bg-background text-sm"
-                      aria-invalid={Boolean(errorFor("durationMinutes"))}
-                    />
-                    <FieldError>{errorFor("durationMinutes")}</FieldError>
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      Total paper duration in minutes.
-                    </p>
-                  </Field>
-                </div>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <Field
+                            data-invalid={Boolean(errorFor("durationMinutes"))}
+                          >
+                            <FieldLabel
+                              htmlFor="durationMinutes"
+                              className="text-xs font-semibold"
+                            >
+                              Duration (Minutes)
+                            </FieldLabel>
+                            <Input
+                              id="durationMinutes"
+                              name="durationMinutes"
+                              type="number"
+                              min="1"
+                              placeholder="e.g. 180"
+                              value={draft.durationMinutes}
+                              onChange={handleChange("durationMinutes")}
+                              className="h-10 rounded-xl border-border/70 bg-background text-sm"
+                              aria-invalid={Boolean(
+                                errorFor("durationMinutes")
+                              )}
+                            />
+                            <FieldError>
+                              {errorFor("durationMinutes")}
+                            </FieldError>
+                            <p className="text-[11px] text-muted-foreground">
+                              Total paper duration in minutes.
+                            </p>
+                          </Field>
 
-                <div className="rounded-2xl border border-border/60 bg-muted/20 p-4">
-                  <Field data-invalid={Boolean(errorFor("totalMarks"))}>
-                    <FieldLabel
-                      htmlFor="totalMarks"
-                      className="text-xs font-semibold"
-                    >
-                      Total Marks
-                    </FieldLabel>
-                    <Input
-                      id="totalMarks"
-                      name="totalMarks"
-                      type="number"
-                      min="1"
-                      placeholder="e.g. 100"
-                      value={draft.totalMarks}
-                      onChange={handleChange("totalMarks")}
-                      className="mt-1 h-10 rounded-xl border-border/70 bg-background text-sm"
-                      aria-invalid={Boolean(errorFor("totalMarks"))}
-                    />
-                    <FieldError>{errorFor("totalMarks")}</FieldError>
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      Total maximum marks of the entire exam.
-                    </p>
-                  </Field>
-                </div>
-              </div>
+                          <Field data-invalid={Boolean(errorFor("totalMarks"))}>
+                            <FieldLabel
+                              htmlFor="totalMarks"
+                              className="text-xs font-semibold"
+                            >
+                              Total Marks
+                            </FieldLabel>
+                            <Input
+                              id="totalMarks"
+                              name="totalMarks"
+                              type="number"
+                              min="1"
+                              step="any"
+                              placeholder="e.g. 100"
+                              value={draft.totalMarks}
+                              onChange={handleChange("totalMarks")}
+                              className="h-10 rounded-xl border-border/70 bg-background text-sm"
+                              aria-invalid={Boolean(errorFor("totalMarks"))}
+                            />
+                            <FieldError>{errorFor("totalMarks")}</FieldError>
+                            <p className="text-[11px] text-muted-foreground">
+                              Total maximum marks of the entire exam.
+                            </p>
+                          </Field>
+                        </div>
 
-              <div className="space-y-4 rounded-2xl border border-border/60 bg-muted/20 p-5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <FileTextIcon className="size-4 text-brand-violet-ink" />
-                  <span>Scoring & Marking Breakdown</span>
-                </div>
+                        <div className="space-y-3 border-t border-border/50 pt-4">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                            <FileTextIcon
+                              aria-hidden="true"
+                              className="size-4 text-brand-violet-ink"
+                            />
+                            <span>Scoring &amp; Marking Breakdown</span>
+                          </div>
 
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <Field data-invalid={Boolean(errorFor("correctMarks"))}>
-                    <FieldLabel
-                      htmlFor="correct-marks"
-                      className="text-xs font-semibold"
-                    >
-                      Correct Answer (+)
-                    </FieldLabel>
-                    <Input
-                      id="correct-marks"
-                      name="correctMarks"
-                      type="number"
-                      step="any"
-                      placeholder="e.g. 4"
-                      value={draft.correctMarks}
-                      onChange={handleChange("correctMarks")}
-                      className="h-10 rounded-xl border-border/70 bg-background text-sm"
-                      aria-invalid={Boolean(errorFor("correctMarks"))}
-                    />
-                    <FieldError>{errorFor("correctMarks")}</FieldError>
-                  </Field>
+                          <div className="grid gap-4 sm:grid-cols-3">
+                            <Field
+                              data-invalid={Boolean(errorFor("correctMarks"))}
+                            >
+                              <FieldLabel
+                                htmlFor="correct-marks"
+                                className="text-xs font-semibold"
+                              >
+                                Correct Answer (+)
+                              </FieldLabel>
+                              <Input
+                                id="correct-marks"
+                                name="correctMarks"
+                                type="number"
+                                step="any"
+                                placeholder="e.g. 4"
+                                value={draft.correctMarks}
+                                onChange={handleChange("correctMarks")}
+                                className="h-10 rounded-xl border-border/70 bg-background text-sm"
+                                aria-invalid={Boolean(errorFor("correctMarks"))}
+                              />
+                              <FieldError>
+                                {errorFor("correctMarks")}
+                              </FieldError>
+                            </Field>
 
-                  <Field data-invalid={Boolean(errorFor("incorrectMarks"))}>
-                    <FieldLabel
-                      htmlFor="incorrect-marks"
-                      className="text-xs font-semibold"
-                    >
-                      Incorrect Answer (-)
-                    </FieldLabel>
-                    <Input
-                      id="incorrect-marks"
-                      name="incorrectMarks"
-                      type="number"
-                      step="any"
-                      max="0"
-                      placeholder="e.g. -1"
-                      value={draft.incorrectMarks}
-                      onChange={handleChange("incorrectMarks")}
-                      className="h-10 rounded-xl border-border/70 bg-background text-sm"
-                      aria-invalid={Boolean(errorFor("incorrectMarks"))}
-                    />
-                    <FieldError>{errorFor("incorrectMarks")}</FieldError>
-                  </Field>
+                            <Field
+                              data-invalid={Boolean(errorFor("incorrectMarks"))}
+                            >
+                              <FieldLabel
+                                htmlFor="incorrect-marks"
+                                className="text-xs font-semibold"
+                              >
+                                Incorrect Answer (-)
+                              </FieldLabel>
+                              <Input
+                                id="incorrect-marks"
+                                name="incorrectMarks"
+                                type="number"
+                                step="any"
+                                max="0"
+                                placeholder="e.g. -1"
+                                value={draft.incorrectMarks}
+                                onChange={handleChange("incorrectMarks")}
+                                className="h-10 rounded-xl border-border/70 bg-background text-sm"
+                                aria-invalid={Boolean(
+                                  errorFor("incorrectMarks")
+                                )}
+                              />
+                              <FieldError>
+                                {errorFor("incorrectMarks")}
+                              </FieldError>
+                            </Field>
 
-                  <Field data-invalid={Boolean(errorFor("unansweredMarks"))}>
-                    <FieldLabel
-                      htmlFor="unanswered-marks"
-                      className="text-xs font-semibold"
-                    >
-                      Unanswered
-                    </FieldLabel>
-                    <Input
-                      id="unanswered-marks"
-                      name="unansweredMarks"
-                      type="number"
-                      step="any"
-                      placeholder="e.g. 0"
-                      value={draft.unansweredMarks}
-                      onChange={handleChange("unansweredMarks")}
-                      className="h-10 rounded-xl border-border/70 bg-background text-sm"
-                      aria-invalid={Boolean(errorFor("unansweredMarks"))}
-                    />
-                    <FieldError>{errorFor("unansweredMarks")}</FieldError>
-                  </Field>
-                </div>
-              </div>
-            </div>
-          )}
+                            <Field
+                              data-invalid={Boolean(
+                                errorFor("unansweredMarks")
+                              )}
+                            >
+                              <FieldLabel
+                                htmlFor="unanswered-marks"
+                                className="text-xs font-semibold"
+                              >
+                                Unanswered
+                              </FieldLabel>
+                              <Input
+                                id="unanswered-marks"
+                                name="unansweredMarks"
+                                type="number"
+                                step="any"
+                                placeholder="e.g. 0"
+                                value={draft.unansweredMarks}
+                                onChange={handleChange("unansweredMarks")}
+                                className="h-10 rounded-xl border-border/70 bg-background text-sm"
+                                aria-invalid={Boolean(
+                                  errorFor("unansweredMarks")
+                                )}
+                              />
+                              <FieldError>
+                                {errorFor("unansweredMarks")}
+                              </FieldError>
+                            </Field>
+                          </div>
+                        </div>
+                      </>
+                    )}
 
-          {visibleSection === "reference" && (
-            <div className="max-w-2xl space-y-6">
-              <div>
-                <h2 className="font-heading text-lg font-semibold text-foreground">
-                  Official Reference & Authority
-                </h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Authority links and verification details.
-                </p>
-              </div>
+                    {item.key === "reference" && (
+                      <>
+                        <p className="text-xs text-muted-foreground">
+                          Authority links and verification details.
+                        </p>
 
-              <div className="space-y-4 rounded-2xl border border-border/60 bg-muted/20 p-5">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel
-                      htmlFor="exam-code"
-                      className="text-xs font-semibold"
-                    >
-                      Exam Code{" "}
-                      <span className="font-normal text-muted-foreground">
-                        (optional)
-                      </span>
-                    </FieldLabel>
-                    <Input
-                      id="exam-code"
-                      name="examCode"
-                      value={draft.examCode}
-                      onChange={handleChange("examCode")}
-                      maxLength={80}
-                      placeholder="e.g. GATE-CS-2027"
-                      className="h-10 rounded-xl border-border/70 bg-background text-sm"
-                    />
-                  </Field>
+                        <div className="space-y-4">
+                          <div className="grid gap-4 sm:grid-cols-2">
+                            <Field>
+                              <FieldLabel
+                                htmlFor="exam-code"
+                                className="text-xs font-semibold"
+                              >
+                                Exam Code{" "}
+                                <span className="font-normal text-muted-foreground">
+                                  (optional)
+                                </span>
+                              </FieldLabel>
+                              <Input
+                                id="exam-code"
+                                name="examCode"
+                                value={draft.examCode}
+                                onChange={handleChange("examCode")}
+                                maxLength={80}
+                                placeholder="Enter official exam code or paper ID"
+                                className="h-10 rounded-xl border-border/70 bg-background text-sm"
+                              />
+                            </Field>
 
-                  <Field>
-                    <FieldLabel
-                      htmlFor="conducting-body"
-                      className="text-xs font-semibold"
-                    >
-                      Conducting Body{" "}
-                      <span className="font-normal text-muted-foreground">
-                        (optional)
-                      </span>
-                    </FieldLabel>
-                    <Input
-                      id="conducting-body"
-                      name="conductingBody"
-                      value={draft.conductingBody}
-                      onChange={handleChange("conductingBody")}
-                      maxLength={120}
-                      placeholder="e.g. IIT Roorkee / NTA"
-                      className="h-10 rounded-xl border-border/70 bg-background text-sm"
-                    />
-                  </Field>
-                </div>
+                            <Field>
+                              <FieldLabel
+                                htmlFor="conducting-body"
+                                className="text-xs font-semibold"
+                              >
+                                Conducting Body{" "}
+                                <span className="font-normal text-muted-foreground">
+                                  (optional)
+                                </span>
+                              </FieldLabel>
+                              <Input
+                                id="conducting-body"
+                                name="conductingBody"
+                                value={draft.conductingBody}
+                                onChange={handleChange("conductingBody")}
+                                maxLength={120}
+                                placeholder="Enter conducting body or exam board"
+                                className="h-10 rounded-xl border-border/70 bg-background text-sm"
+                              />
+                            </Field>
+                          </div>
 
-                <Field data-invalid={Boolean(errorFor("officialUrl"))}>
-                  <FieldLabel
-                    htmlFor="official-url"
-                    className="text-xs font-semibold"
-                  >
-                    Official Portal URL
-                  </FieldLabel>
-                  <Input
-                    id="official-url"
-                    name="officialUrl"
-                    type="url"
-                    value={draft.officialUrl}
-                    onChange={handleChange("officialUrl")}
-                    maxLength={512}
-                    placeholder="https://gate2027.iitr.ac.in"
-                    className="h-10 rounded-xl border-border/70 bg-background text-sm"
-                    aria-invalid={Boolean(errorFor("officialUrl"))}
-                  />
-                  <FieldError>{errorFor("officialUrl")}</FieldError>
-                </Field>
-              </div>
-            </div>
-          )}
+                          <Field data-invalid={Boolean(errorFor("officialUrl"))}>
+                            <FieldLabel
+                              htmlFor="official-url"
+                              className="text-xs font-semibold"
+                            >
+                              Official Portal URL
+                            </FieldLabel>
+                            <Input
+                              id="official-url"
+                              name="officialUrl"
+                              type="url"
+                              value={draft.officialUrl}
+                              onChange={handleChange("officialUrl")}
+                              maxLength={512}
+                              placeholder="Enter official portal URL (https://...)"
+                              className="h-10 rounded-xl border-border/70 bg-background text-sm"
+                              aria-invalid={Boolean(errorFor("officialUrl"))}
+                            />
+                            <FieldError>{errorFor("officialUrl")}</FieldError>
+                          </Field>
+                        </div>
+                      </>
+                    )}
 
-          {visibleSection === "access" && (
-            <div className="max-w-2xl space-y-6">
-              <div>
-                <h2 className="font-heading text-lg font-semibold text-foreground">
-                  Agent Access & Privacy
-                </h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Control how connected AI assistants and workspace members
-                  interact with this roadmap.
-                </p>
-              </div>
+                    {item.key === "access" && (
+                      <>
+                        <p className="text-xs text-muted-foreground">
+                          Control how connected AI assistants and workspace
+                          members interact with this roadmap.
+                        </p>
 
-              <div className="divide-y divide-border/40 overflow-hidden rounded-2xl border border-border/60 bg-muted/20">
-                <div className="flex items-start justify-between gap-4 p-5">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-2">
-                      <BotIcon className="size-4 text-brand-cyan-ink" />
-                      <p className="text-sm font-semibold text-foreground">
-                        MCP Agent Access
-                      </p>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Allow connected AI assistants (Claude, Cursor, ChatGPT) to
-                      read topics and log study progress.
-                    </p>
-                  </div>
-                  <Switch
-                    id="agent-access"
-                    checked={draft.allowAgentAccess}
-                    onCheckedChange={handleAgentAccessChange}
-                  />
-                  <input
-                    type="hidden"
-                    name="allowAgentAccess"
-                    value={draft.allowAgentAccess ? "on" : "off"}
-                  />
-                </div>
+                        <div className="divide-y divide-border/50">
+                          <div className="flex items-start justify-between gap-4 pb-4">
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-2">
+                                <BotIcon
+                                  aria-hidden="true"
+                                  className="size-4 text-brand-cyan-ink"
+                                />
+                                <p className="text-sm font-semibold text-foreground">
+                                  MCP Agent Access
+                                </p>
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                Allow connected AI assistants (Claude, Cursor,
+                                ChatGPT) to read topics and log study progress.
+                              </p>
+                            </div>
+                            <Switch
+                              id="agent-access"
+                              checked={draft.allowAgentAccess}
+                              onCheckedChange={handleAgentAccessChange}
+                            />
+                            <input
+                              type="hidden"
+                              name="allowAgentAccess"
+                              value={draft.allowAgentAccess ? "on" : "off"}
+                            />
+                          </div>
 
-                <div className="flex items-center justify-between gap-4 p-5">
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-2">
-                      <EyeIcon className="size-4 text-muted-foreground" />
-                      <p className="text-sm font-semibold text-foreground">
-                        Workspace Visibility
-                      </p>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Who in this workspace can view this exam roadmap.
-                    </p>
-                  </div>
-                  <Select
-                    name="visibility"
-                    value={draft.visibility}
-                    onValueChange={(val) =>
-                      val && setDraft((curr) => ({ ...curr, visibility: val }))
-                    }
-                  >
-                    <SelectTrigger
-                      id="exam-visibility"
-                      className="h-9 w-36 rounded-xl border-border/70 bg-background text-xs"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent align="end">
-                      <SelectGroup>
-                        <SelectItem value="PRIVATE">Private</SelectItem>
-                        <SelectItem value="WORKSPACE">Workspace</SelectItem>
-                        <SelectItem value="PUBLIC">Public</SelectItem>
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </div>
-          )}
-        </fieldset>
+                          <div className="flex flex-wrap items-center justify-between gap-4 pt-4">
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-2">
+                                <EyeIcon
+                                  aria-hidden="true"
+                                  className="size-4 text-muted-foreground"
+                                />
+                                <p className="text-sm font-semibold text-foreground">
+                                  Workspace Visibility
+                                </p>
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                Who in this workspace can view this exam
+                                roadmap.
+                              </p>
+                            </div>
+                            <Select
+                              name="visibility"
+                              value={draft.visibility}
+                              onValueChange={(val) =>
+                                val && updateField("visibility", val)
+                              }
+                            >
+                              <SelectTrigger
+                                id="exam-visibility"
+                                className="h-9 w-36 rounded-xl border-border/70 bg-background text-xs"
+                              >
+                                <SelectValue>
+                                  {(value: string | null) =>
+                                    value
+                                      ? (visibilityLabels[value] ?? value)
+                                      : "Private"
+                                  }
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent align="end">
+                                <SelectGroup>
+                                  <SelectItem value="PRIVATE">Private</SelectItem>
+                                  <SelectItem value="WORKSPACE">
+                                    Workspace
+                                  </SelectItem>
+                                  <SelectItem value="PUBLIC">Public</SelectItem>
+                                </SelectGroup>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </fieldset>
+                </AccordionContent>
+              </AccordionItem>
+            )
+          })}
+        </Accordion>
       </form>
 
       {/* Agent Access Confirmation */}
@@ -818,7 +1101,7 @@ export function ExamSettingsForm({
             <AlertDialogAction
               className="rounded-full"
               onClick={() => {
-                setDraft((curr) => ({ ...curr, allowAgentAccess: true }))
+                updateField("allowAgentAccess", true)
                 setIsAgentAccessConfirmationOpen(false)
               }}
             >

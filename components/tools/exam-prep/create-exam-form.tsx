@@ -139,7 +139,7 @@ export function CreateExamForm({
           <Input
             id="title"
             name="title"
-            placeholder="e.g., GATE 2027 Computer Science"
+            placeholder="Enter the name of your exam"
             required
             maxLength={120}
             defaultValue={state.inputs?.title ?? ""}
