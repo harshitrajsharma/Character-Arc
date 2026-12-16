@@ -793,9 +793,9 @@ try {
   const scopedSecret = `mcp_sec_${randomBytes(32).toString("hex")}`
   const scopedGrants = [
     { id: "study.context.read", major: 1 },
-    { id: "assessment.context.read", major: 1 },
+    { id: "assessment.inventory.read", major: 1 },
   ] as const
-  const scopedToken = await prisma.mcpToken.create({
+  await prisma.mcpToken.create({
     data: {
       workspaceId,
       createdById: userId,
@@ -833,6 +833,8 @@ try {
     return names
   })()
   assert.equal(scopedListedNames.length, expectedScopedTools)
+  assert.ok(scopedListedNames.includes("core_exam_prep__exam_list"))
+  assert.ok(scopedListedNames.includes("core_mock_tests__assessment_list"))
   assert.ok(!scopedListedNames.includes("core_exam_prep__exam_create"))
 
   const deniedCreate = await rpc(
@@ -846,22 +848,56 @@ try {
   assert.equal(deniedCreate.isError, true)
   assert.equal(deniedCreate.structuredContent?.code, "FORBIDDEN")
 
-  const readKey = "scoped-read-check"
   const allowedRead = await rpc(
     "tools/call",
     {
       name: "core_exam_prep__exam_list",
-      arguments: { _idempotencyKey: readKey },
+      arguments: { _idempotencyKey: "scoped-read-check" },
     },
     scopedSecret
   )
   assert.ok(!allowedRead.isError)
 
-  // Atomic rotation: revoke predecessor, issue successor with rotatedFromId, reject cross-credential replay.
+  // Atomic rotation + cross-credential replay protection on a scoped write key.
+  const scopedWriteSecret = `mcp_sec_${randomBytes(32).toString("hex")}`
+  const scopedWriteGrants = [
+    { id: "study.context.read", major: 1 },
+    { id: "study.create", major: 1 },
+  ] as const
+  const scopedWriteToken = await prisma.mcpToken.create({
+    data: {
+      workspaceId,
+      createdById: userId,
+      name: "Scoped write fixture key",
+      purpose: "CI scoped rotation verification",
+      profileKey: "custom",
+      grantModel: "CAPABILITY_GRANTS",
+      capabilityGrants: scopedWriteGrants.map(({ id, major }) => ({
+        id,
+        major,
+      })) as Prisma.InputJsonValue,
+      grantVersion: randomUUID(),
+      minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      keyHash: createHash("sha256").update(scopedWriteSecret).digest("hex"),
+      keyPrefix: "fixture-write",
+    },
+  })
+  const writeKey = "scoped-write-check"
+  const createdScopedExam = await rpc(
+    "tools/call",
+    {
+      name: "core_exam_prep__exam_create",
+      arguments: { title: "Scoped rotation exam", _idempotencyKey: writeKey },
+    },
+    scopedWriteSecret
+  )
+  assert.ok(!createdScopedExam.isError)
+
   const rotatedSecret = `mcp_sec_${randomBytes(32).toString("hex")}`
   await transaction(async (tx) => {
     const rev = await tx.mcpToken.updateMany({
-      where: { id: scopedToken.id, revokedAt: null },
+      where: { id: scopedWriteToken.id, revokedAt: null },
       data: { revokedAt: new Date() },
     })
     assert.equal(rev.count, 1)
@@ -869,17 +905,17 @@ try {
       data: {
         workspaceId,
         createdById: userId,
-        name: "Scoped fixture key",
-        purpose: "CI scoped verification",
-        profileKey: "read_only",
+        name: "Scoped write fixture key",
+        purpose: "CI scoped rotation verification",
+        profileKey: "custom",
         grantModel: "CAPABILITY_GRANTS",
-        capabilityGrants: scopedGrants.map(({ id, major }) => ({
+        capabilityGrants: scopedWriteGrants.map(({ id, major }) => ({
           id,
           major,
         })) as Prisma.InputJsonValue,
         grantVersion: randomUUID(),
         minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
-        rotatedFromId: scopedToken.id,
+        rotatedFromId: scopedWriteToken.id,
         keyHash: createHash("sha256").update(rotatedSecret).digest("hex"),
         keyPrefix: "fixture-rotated",
       },
@@ -888,7 +924,7 @@ try {
   const revokedStatus = await fetch(new URL("/api/mcp", origin), {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${scopedSecret}`,
+      Authorization: `Bearer ${scopedWriteSecret}`,
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
       "MCP-Protocol-Version": "2025-11-25",
@@ -900,8 +936,8 @@ try {
   const crossRotatedReplay = await rpc(
     "tools/call",
     {
-      name: "core_exam_prep__exam_list",
-      arguments: { _idempotencyKey: readKey },
+      name: "core_exam_prep__exam_create",
+      arguments: { title: "Scoped rotation exam", _idempotencyKey: writeKey },
     },
     rotatedSecret
   )
