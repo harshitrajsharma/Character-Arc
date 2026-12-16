@@ -254,12 +254,18 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
     const loaded = await loadMcpOAuthConsent("authz_phase2a_1", deps)
     expect(loaded.status).toBe("ready")
     if (loaded.status === "ready") {
-      expect(loaded.consent.availableCapabilities?.length).toBeGreaterThanOrEqual(7)
-      expect(
-        loaded.consent.availableCapabilities?.some(
-          (cap) => cap.id === "assessment.draft.compose"
-        )
-      ).toBe(true)
+      expect(loaded.consent.availableCapabilities?.length).toBe(17)
+      for (const expectedId of [
+        "assessment.draft.compose",
+        "study.syllabus.apply",
+        "study.progress.apply",
+      ]) {
+        expect(
+          loaded.consent.availableCapabilities?.some(
+            (cap) => cap.id === expectedId
+          )
+        ).toBe(true)
+      }
       expect(loaded.consent.existingConnection?.grantModel).toBe("LEGACY_COMPAT")
     }
 

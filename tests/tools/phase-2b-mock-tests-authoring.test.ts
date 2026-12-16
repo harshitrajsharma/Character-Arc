@@ -682,6 +682,9 @@ describe("Phase 2B Mock Tests authoring capabilities, bounds, and domain invaria
             : getLegacyDeveloperKeyGrants()
       let total = 0
       for (const { manifest } of allReleases) {
+        if (manifest.tool.key === "core.exam-prep" && manifest.release.version !== "1.12.0") {
+          continue
+        }
         if (manifest.tool.key === "core.mock-tests" && manifest.release.version !== version) {
           continue
         }

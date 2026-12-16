@@ -38,8 +38,11 @@ const { backfillLegacyCapabilityGrants } =
 const {
   SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
   countToolsForCapabilityGrants,
+  getLegacyDeveloperKeyGrants,
   getLegacyOAuthReadGrants,
+  getLegacyOAuthWriteGrants,
 } = await import("@/lib/tools/capability-catalog")
+const { listMcpToolsForWorkspace } = await import("@/lib/mcp/server")
 const { saveNativeExamSettings } =
   await import("@/lib/tools/exam-prep/native-exam-settings")
 
@@ -1427,8 +1430,801 @@ try {
     (err: { code?: string }) => err.code === "FORBIDDEN"
   )
 
+  // ── Phase 2C: core.exam-prep@1.13.0 staging, cutover boundary, opt-in capabilities & concurrency ──
+  const examPrep112 = getTrustedToolRelease("core.exam-prep", "1.12.0")!.manifest
+  const examPrep113 = getTrustedToolRelease("core.exam-prep", "1.13.0")!.manifest
+
+  // Stage 1.13.0 via publishTrustedReleases; verify 1.12.0 stays intact and unbridged cutover rejects.
+  const stage113 = await Promise.allSettled([
+    transaction((tx) => publishTrustedReleases(tx, [examPrep113])),
+    transaction((tx) => publishTrustedReleases(tx, [examPrep113])),
+  ])
+  assert.ok(stage113.some((result) => result.status === "fulfilled"))
+
+  const released113 = await prisma.toolRelease.findUniqueOrThrow({
+    where: {
+      toolDefinitionId_version: {
+        toolDefinitionId: examPrep.toolDefinitionId,
+        version: "1.13.0",
+      },
+    },
+  })
+  assert.equal(released113.status, "PUBLISHED")
+
+  const intact112 = await prisma.toolInstallation.findUniqueOrThrow({
+    where: { id: examPrep.id },
+    include: { toolRelease: true },
+  })
+  assert.equal(intact112.toolRelease.version, "1.12.0")
+
+  await assert.rejects(
+    transaction((tx) =>
+      changeInstalledRelease(tx, {
+        workspaceId,
+        installationId: examPrep.id,
+        expectedVersion: "1.12.0",
+        version: "1.13.0",
+      })
+    ),
+    /exact reviewed compatible artifacts/
+  )
+
+  // Verify 1.12.0 preserves LEGACY_COMPAT 12/20/63 and denies Phase 2C opt-in OAuth calls.
+  const legacyOAuthReadCount112 = (
+    await listMcpToolsForWorkspace({
+      userId,
+      workspaceId,
+      role: "OWNER",
+      credential: { id: connection.id, source: "oauth" },
+      oauthCanWrite: false,
+      oauthGrantVersion: epoch,
+      credentialGrantModel: "LEGACY_COMPAT",
+      capabilityGrants: getLegacyOAuthReadGrants(),
+    })
+  ).length
+  const legacyOAuthWriteCount112 = (
+    await listMcpToolsForWorkspace({
+      userId,
+      workspaceId,
+      role: "OWNER",
+      credential: { id: connection.id, source: "oauth" },
+      oauthCanWrite: true,
+      oauthGrantVersion: epoch,
+      credentialGrantModel: "LEGACY_COMPAT",
+      capabilityGrants: getLegacyOAuthWriteGrants(),
+    })
+  ).length
+  const legacyDevCount112 = (
+    await listMcpToolsForWorkspace({
+      userId,
+      workspaceId,
+      role: "OWNER",
+      credential: { id: developerToken.id, source: "developer-key" },
+      credentialGrantModel: "LEGACY_COMPAT",
+      capabilityGrants: getLegacyDeveloperKeyGrants(),
+    })
+  ).length
+  assert.equal(legacyOAuthReadCount112, 12)
+  assert.equal(legacyOAuthWriteCount112, 20)
+  assert.equal(legacyDevCount112, 63)
+
+  const phase2cOptInGrants = [
+    ...getLegacyOAuthWriteGrants().map(({ id, major }) => ({ id, major })),
+    { id: "study.syllabus.edit", major: 1 },
+    { id: "study.syllabus.apply", major: 1 },
+    { id: "study.progress.record", major: 1 },
+    { id: "study.progress.apply", major: 1 },
+    { id: "study.schedule.edit", major: 1 },
+  ]
+  const optIn112Epoch = randomUUID()
+  const optIn112Conn = await prisma.mcpConnection.create({
+    data: {
+      userId,
+      workspaceId,
+      clientId: randomUUID(),
+      clientName: "Phase 2C 1.12.0 Check",
+      redirectOrigin: "https://fixture-112.invalid",
+      grantVersion: optIn112Epoch,
+      canWrite: true,
+      grantModel: "CAPABILITY_GRANTS",
+      minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+      capabilityGrants: phase2cOptInGrants as Prisma.InputJsonValue,
+      approvedAt: new Date(),
+    },
+  })
+  const optIn112Principal: ToolExecutionPrincipal = {
+    actorId: userId,
+    workspaceId,
+    invocationSource: "mcp",
+    credential: { id: optIn112Conn.id, source: "oauth" },
+    oauthGrantVersion: optIn112Epoch,
+  }
+  await assert.rejects(
+    executeToolActionForPrincipal(
+      {
+        workspaceId,
+        installationId: examPrep.id,
+        toolKey: "core.exam-prep",
+        actionKey: "syllabus.apply",
+        idempotencyKey: randomUUID(),
+        input: {
+          examId: atomicExamId,
+          operations: [{ op: "create-chapter", title: "Blocked on 1.12" }],
+        },
+      },
+      optIn112Principal
+    ),
+    (err: { code?: string }) => err.code === "FORBIDDEN"
+  )
+  await assert.rejects(
+    executeToolActionForPrincipal(
+      {
+        workspaceId,
+        installationId: examPrep.id,
+        toolKey: "core.exam-prep",
+        actionKey: "chapter.create",
+        idempotencyKey: randomUUID(),
+        input: {
+          subjectId: randomUUID(),
+          title: "Blocked on 1.12",
+          important: false,
+        },
+      },
+      optIn112Principal
+    ),
+    (err: { code?: string }) => err.code === "FORBIDDEN"
+  )
+  assert.equal(examPrep112.release.version, "1.12.0")
+
+  // Dedicated Phase 2C fixture workspace bound directly to published core.exam-prep@1.13.0.
+  const ws2cId = randomUUID()
+  const viewer2cId = randomUUID()
+  const ws2cLegacyDevSecret = `mcp_sec_${randomBytes(32).toString("hex")}`
+  const ws2cScopedDevSecret = `mcp_sec_${randomBytes(32).toString("hex")}`
+  const ws2cOAuthEpoch = randomUUID()
+  const ws2cOtherOAuthEpoch = randomUUID()
+  const ws2cViewerOAuthEpoch = randomUUID()
+
+  await transaction(async (tx) => {
+    await tx.profile.create({
+      data: { id: viewer2cId, displayName: "Phase 2C Viewer" },
+    })
+    await tx.workspace.create({
+      data: {
+        id: ws2cId,
+        slug: `phase-2c-${ws2cId}`,
+        name: "Phase 2C Fixture",
+        kind: "PERSONAL",
+        createdById: userId,
+        members: {
+          create: [
+            { userId, role: "OWNER" },
+            { userId: viewer2cId, role: "VIEWER" },
+          ],
+        },
+      },
+    })
+    assert.equal(await provisionDefaultCoreTools(tx, ws2cId, userId), true)
+    const ws2cExamPrepInst = await tx.toolInstallation.findFirstOrThrow({
+      where: { workspaceId: ws2cId, toolDefinition: { key: "core.exam-prep" } },
+    })
+    await tx.toolInstallation.update({
+      where: { id: ws2cExamPrepInst.id },
+      data: { toolReleaseId: released113.id },
+    })
+    await tx.mcpToken.create({
+      data: {
+        workspaceId: ws2cId,
+        createdById: userId,
+        name: "Phase 2C Legacy Key",
+        keyHash: createHash("sha256").update(ws2cLegacyDevSecret).digest("hex"),
+        keyPrefix: "fixture-2c-leg",
+      },
+    })
+    await tx.mcpToken.create({
+      data: {
+        workspaceId: ws2cId,
+        createdById: userId,
+        name: "Phase 2C Scoped Authoring Key",
+        purpose: "CI Phase 2C verification",
+        profileKey: "custom",
+        grantModel: "CAPABILITY_GRANTS",
+        capabilityGrants: phase2cOptInGrants as Prisma.InputJsonValue,
+        grantVersion: randomUUID(),
+        minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+        expiresAt: new Date(Date.now() + 86_400_000),
+        keyHash: createHash("sha256").update(ws2cScopedDevSecret).digest("hex"),
+        keyPrefix: "fixture-2c-opt",
+      },
+    })
+  })
+
+  const ws2cExamPrepInst = await prisma.toolInstallation.findFirstOrThrow({
+    where: { workspaceId: ws2cId, toolDefinition: { key: "core.exam-prep" } },
+    include: { toolRelease: true },
+  })
+  assert.equal(ws2cExamPrepInst.toolRelease.version, "1.13.0")
+
+  const ws2cOptInConn = await prisma.mcpConnection.create({
+    data: {
+      userId,
+      workspaceId: ws2cId,
+      clientId: randomUUID(),
+      clientName: "Phase 2C Opt-in OAuth",
+      redirectOrigin: "https://fixture-2c.invalid",
+      grantVersion: ws2cOAuthEpoch,
+      canWrite: true,
+      grantModel: "CAPABILITY_GRANTS",
+      minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+      capabilityGrants: phase2cOptInGrants as Prisma.InputJsonValue,
+      approvedAt: new Date(),
+    },
+  })
+  const ws2cOtherOAuthConn = await prisma.mcpConnection.create({
+    data: {
+      userId,
+      workspaceId: ws2cId,
+      clientId: randomUUID(),
+      clientName: "Phase 2C Secondary OAuth",
+      redirectOrigin: "https://fixture-2c-other.invalid",
+      grantVersion: ws2cOtherOAuthEpoch,
+      canWrite: true,
+      grantModel: "CAPABILITY_GRANTS",
+      minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+      capabilityGrants: phase2cOptInGrants as Prisma.InputJsonValue,
+      approvedAt: new Date(),
+    },
+  })
+  const ws2cViewerOAuthConn = await prisma.mcpConnection.create({
+    data: {
+      userId: viewer2cId,
+      workspaceId: ws2cId,
+      clientId: randomUUID(),
+      clientName: "Phase 2C Viewer OAuth",
+      redirectOrigin: "https://fixture-2c-viewer.invalid",
+      grantVersion: ws2cViewerOAuthEpoch,
+      canWrite: true,
+      grantModel: "CAPABILITY_GRANTS",
+      minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+      capabilityGrants: phase2cOptInGrants as Prisma.InputJsonValue,
+      approvedAt: new Date(),
+    },
+  })
+
+  // Verify LEGACY_COMPAT remains 12/20/63 even on 1.13.0.
+  const ws2cLegacyDevTools = await (async () => {
+    let cursor: string | undefined
+    const names: string[] = []
+    do {
+      const result = await rpc(
+        "tools/list",
+        cursor ? { cursor } : {},
+        ws2cLegacyDevSecret
+      )
+      names.push(...result.tools.map(({ name }: { name: string }) => name))
+      cursor = result.nextCursor
+    } while (cursor)
+    return names
+  })()
+  assert.equal(ws2cLegacyDevTools.length, 63)
+  assert.ok(!ws2cLegacyDevTools.includes("core_exam_prep__syllabus_apply"))
+  assert.ok(!ws2cLegacyDevTools.includes("core_exam_prep__progress_apply"))
+
+  const ws2cLegacyOAuthRead = await listMcpToolsForWorkspace({
+    userId,
+    workspaceId: ws2cId,
+    role: "OWNER",
+    credential: { id: ws2cOptInConn.id, source: "oauth" },
+    oauthCanWrite: false,
+    oauthGrantVersion: ws2cOAuthEpoch,
+    credentialGrantModel: "LEGACY_COMPAT",
+    capabilityGrants: getLegacyOAuthReadGrants(),
+  })
+  const ws2cLegacyOAuthWrite = await listMcpToolsForWorkspace({
+    userId,
+    workspaceId: ws2cId,
+    role: "OWNER",
+    credential: { id: ws2cOptInConn.id, source: "oauth" },
+    oauthCanWrite: true,
+    oauthGrantVersion: ws2cOAuthEpoch,
+    credentialGrantModel: "LEGACY_COMPAT",
+    capabilityGrants: getLegacyOAuthWriteGrants(),
+  })
+  assert.equal(ws2cLegacyOAuthRead.length, 12)
+  assert.equal(ws2cLegacyOAuthWrite.length, 20)
+
+  // Verify opt-in OAuth discovery on 1.13.0 exposes Phase 2C tools and excludes deletions.
+  const ws2cOptInOAuthTools = (
+    await listMcpToolsForWorkspace({
+      userId,
+      workspaceId: ws2cId,
+      role: "OWNER",
+      credential: { id: ws2cOptInConn.id, source: "oauth" },
+      oauthCanWrite: true,
+      oauthGrantVersion: ws2cOAuthEpoch,
+      credentialGrantModel: "CAPABILITY_GRANTS",
+      credentialRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+      capabilityGrants: phase2cOptInGrants,
+    })
+  ).map((t) => t.name)
+  for (const expectedTool of [
+    "core_exam_prep__chapter_create",
+    "core_exam_prep__topic_create",
+    "core_exam_prep__syllabus_apply",
+    "core_exam_prep__progress_apply",
+    "core_exam_prep__scheduled_test_create",
+    "core_exam_prep__scheduled_test_update",
+    "core_exam_prep__scheduled_test_cancel",
+    "core_exam_prep__scheduled_test_restore",
+    "core_exam_prep__scheduled_test_complete",
+    "core_exam_prep__scheduled_test_reopen",
+  ]) {
+    assert.ok(ws2cOptInOAuthTools.includes(expectedTool), expectedTool)
+  }
+  assert.ok(!ws2cOptInOAuthTools.includes("core_exam_prep__scheduled_test_delete"))
+  assert.ok(!ws2cOptInOAuthTools.includes("core_exam_prep__exam_delete"))
+
+  const ws2cOAuthPrincipal: ToolExecutionPrincipal = {
+    actorId: userId,
+    workspaceId: ws2cId,
+    invocationSource: "mcp",
+    credential: { id: ws2cOptInConn.id, source: "oauth" },
+    oauthGrantVersion: ws2cOAuthEpoch,
+  }
+  const ws2cOtherOAuthPrincipal: ToolExecutionPrincipal = {
+    actorId: userId,
+    workspaceId: ws2cId,
+    invocationSource: "mcp",
+    credential: { id: ws2cOtherOAuthConn.id, source: "oauth" },
+    oauthGrantVersion: ws2cOtherOAuthEpoch,
+  }
+  const ws2cViewerPrincipal: ToolExecutionPrincipal = {
+    actorId: viewer2cId,
+    workspaceId: ws2cId,
+    invocationSource: "mcp",
+    credential: { id: ws2cViewerOAuthConn.id, source: "oauth" },
+    oauthGrantVersion: ws2cViewerOAuthEpoch,
+  }
+
+  const call2cOAuth = (
+    actionKey: string,
+    input: unknown,
+    idempotencyKey: string = randomUUID(),
+    principal: ToolExecutionPrincipal = ws2cOAuthPrincipal
+  ) =>
+    executeToolActionForPrincipal(
+      {
+        workspaceId: ws2cId,
+        installationId: ws2cExamPrepInst.id,
+        toolKey: "core.exam-prep",
+        actionKey,
+        idempotencyKey,
+        input,
+      },
+      principal
+    )
+
+  const call2cScopedRpc = async (
+    toolName: string,
+    args: object,
+    key: string = randomUUID()
+  ) => {
+    const result: McpToolCallResult = await rpc(
+      "tools/call",
+      {
+        name: `core_exam_prep__${toolName}`,
+        arguments: { ...args, _idempotencyKey: key },
+      },
+      ws2cScopedDevSecret
+    )
+    assert.ok(
+      !result.isError,
+      `Phase 2C RPC failed: ${toolName} (${result.structuredContent?.code ?? "unknown"})`
+    )
+    return result.structuredContent as {
+      runId: string
+      rootBlockId: string
+      createdBlockIds?: string[]
+      data: Record<string, unknown>
+    }
+  }
+
+  // Exercise exam.create, subject.create, detach, chapter.create, topic.create, syllabus.apply, progress.apply, scheduled-test.*
+  const exam2c = await call2cOAuth("exam.create", { title: "Phase 2C Exam" })
+  const exam2cId = exam2c.rootBlockId!
+  const subj2c = await call2cOAuth("subject.create", {
+    examId: exam2cId,
+    title: "Algorithms",
+    weightage: 50,
+  })
+  const subj2cId = subj2c.rootBlockId!
+  const detachedSubj2c = await call2cOAuth("subject.create", {
+    examId: exam2cId,
+    title: "Databases",
+    weightage: 25,
+  })
+  const detachedSubj2cId = detachedSubj2c.rootBlockId!
+  await call2cOAuth("exam.detach-subject", {
+    examId: exam2cId,
+    subjectId: detachedSubj2cId,
+  })
+
+  // chapter.create via opt-in OAuth + topic.create via scoped Developer-key RPC
+  const createdChap = await call2cOAuth("chapter.create", {
+    subjectId: subj2cId,
+    title: "  Graph Algorithms  ",
+    summary: "Shortest paths",
+    important: true,
+  })
+  const chap2cId = createdChap.rootBlockId!
+  const createdTop = await call2cScopedRpc("topic_create", {
+    chapterId: chap2cId,
+    title: "  Dijkstra  ",
+    summary: "  Non-negative weights  ",
+    important: true,
+  })
+  const top2cId = createdTop.rootBlockId
+  const persistedTop = await prisma.block.findUniqueOrThrow({
+    where: { id: top2cId },
+    select: { title: true, summary: true },
+  })
+  assert.equal(persistedTop.title, "Dijkstra")
+  assert.equal(persistedTop.summary, "Non-negative weights")
+
+  // syllabus.apply via opt-in OAuth (with stable idempotencyKey for replay/credential isolation tests)
+  const syllabusKey = "phase-2c-syllabus-replay"
+  const syllabusPayload = {
+    examId: exam2cId,
+    operations: [
+      { op: "attach-subject", subjectId: detachedSubj2cId, weightage: 30 },
+      {
+        op: "create-chapter",
+        clientKey: "db-chap-1",
+        subjectId: detachedSubj2cId,
+        title: "Indexing & B+ Trees",
+        important: true,
+      },
+      {
+        op: "create-topic",
+        clientKey: "db-top-1",
+        chapterKey: "db-chap-1",
+        title: "B+ Tree Splits",
+        summary: "Leaf node splitting",
+        important: true,
+      },
+      {
+        op: "reorder-subjects",
+        subjectIds: [detachedSubj2cId, subj2cId],
+      },
+    ],
+  }
+  const syllabusRes = await call2cOAuth(
+    "syllabus.apply",
+    syllabusPayload,
+    syllabusKey
+  )
+  assert.equal(syllabusRes.createdBlockIds.length, 2)
+  const dbChapId = syllabusRes.createdBlockIds[0]!
+  const dbTopId = syllabusRes.createdBlockIds[1]!
+
+  // progress.apply via scoped Developer-key RPC (with stable idempotencyKey for replay test)
+  const progressKey = "phase-2c-progress-replay"
+  const progressPayload = {
+    updates: [
+      {
+        itemKey: "step-1",
+        topicId: top2cId,
+        mode: "set-learning",
+        learned: true,
+        expectedRevision: 1,
+      },
+      {
+        itemKey: "step-2",
+        topicId: top2cId,
+        mode: "set-progress",
+        stage: "revision",
+        count: 6,
+        expectedRevision: 1,
+      },
+      {
+        itemKey: "step-3",
+        topicId: top2cId,
+        mode: "record-revision",
+        note: "Preserves count >= 5",
+      },
+      {
+        itemKey: "step-4",
+        topicId: top2cId,
+        mode: "record-practice",
+      },
+      {
+        itemKey: "step-5",
+        topicId: top2cId,
+        mode: "record-test",
+      },
+    ],
+  }
+  const progressRes = await call2cScopedRpc(
+    "progress_apply",
+    progressPayload,
+    progressKey
+  )
+  assert.equal(progressRes.data.appliedCount, 5)
+  const updatedTop2c = await prisma.block.findUniqueOrThrow({
+    where: { id: top2cId },
+    select: { revision: true, properties: true },
+  })
+  assert.equal(Number(updatedTop2c.revision), 2)
+  assert.equal(
+    (updatedTop2c.properties as Record<string, unknown>).revisionCount,
+    6
+  )
+
+  // scheduled-test.create + full non-destructive lifecycle via opt-in OAuth
+  const schedCreate = await call2cOAuth("scheduled-test.create", {
+    examId: exam2cId,
+    subjectId: subj2cId,
+    title: "Algorithms Quiz 1",
+    scope: "chapter",
+    targetChapterIds: [chap2cId],
+    scheduledFor: "2027-01-10",
+    durationMinutes: 60,
+    totalMarks: 50,
+  })
+  const schedData = schedCreate.data?.scheduledTest as {
+    id: string
+    revision: number
+  }
+  assert.ok(schedData.id)
+
+  const schedUpdate = await call2cOAuth("scheduled-test.update", {
+    scheduledTestId: schedData.id,
+    expectedRevision: schedData.revision,
+    title: "Algorithms Quiz 1 Updated",
+    scope: "chapter",
+    targetChapterIds: [chap2cId],
+    scheduledFor: "2027-01-12",
+    durationMinutes: 75,
+    totalMarks: 60,
+  })
+  const schedUpdateRev = (schedUpdate.data?.scheduledTest as { revision: number })
+    .revision
+
+  const schedCancel = await call2cOAuth("scheduled-test.cancel", {
+    scheduledTestId: schedData.id,
+    expectedRevision: schedUpdateRev,
+    reason: "Rescheduling",
+  })
+  const schedCancelRev = (schedCancel.data?.scheduledTest as { revision: number })
+    .revision
+
+  const schedRestore = await call2cOAuth("scheduled-test.restore", {
+    scheduledTestId: schedData.id,
+    expectedRevision: schedCancelRev,
+  })
+  const schedRestoreRev = (
+    schedRestore.data?.scheduledTest as { revision: number }
+  ).revision
+
+  const schedComplete = await call2cOAuth("scheduled-test.complete", {
+    scheduledTestId: schedData.id,
+    expectedRevision: schedRestoreRev,
+    marksObtained: 54.5,
+    totalMarks: 60,
+    summary: "Strong run",
+  })
+  const schedCompleteRev = (
+    schedComplete.data?.scheduledTest as { revision: number }
+  ).revision
+
+  const schedReopen = await call2cOAuth("scheduled-test.reopen", {
+    scheduledTestId: schedData.id,
+    expectedRevision: schedCompleteRev,
+  })
+  const schedReopenRev = (schedReopen.data?.scheduledTest as { revision: number })
+    .revision
+
+  await assert.rejects(
+    call2cOAuth("scheduled-test.delete", {
+      scheduledTestId: schedData.id,
+      expectedRevision: schedReopenRev,
+    }),
+    (err: { code?: string }) => err.code === "FORBIDDEN"
+  )
+
+  // Verify native-exam-settings works on 1.13.0
+  await saveNativeExamSettings({
+    workspaceId: ws2cId,
+    installationId: ws2cExamPrepInst.id,
+    actorId: userId,
+    idempotencyKey: randomUUID(),
+    settings: {
+      examId: exam2cId,
+      examCode: "GATE-27-2C",
+      conductingBody: null,
+      targetMarks: null,
+      targetRank: null,
+      scheduleStatus: "EXPECTED",
+      expectedStartDate: null,
+      expectedEndDate: "2027-02-14",
+      patternVersion: 1,
+      durationMinutes: 180,
+      totalMarks: 100,
+      officialUrl: null,
+      scoringRules: { correctMarks: 1, incorrectMarks: -0.33, unansweredMarks: 0 },
+    },
+    governance: {
+      title: "Phase 2C Exam Native",
+      summary: "Native parity on 1.13.0",
+      allowAgentAccess: true,
+      visibility: "WORKSPACE",
+    },
+  })
+
+  // VIEWER rejection on 1.13.0
+  for (const [actionKey, payload] of [
+    [
+      "syllabus.apply",
+      {
+        subjectId: subj2cId,
+        operations: [{ op: "create-chapter", title: "Viewer Denied" }],
+      },
+    ],
+    [
+      "progress.apply",
+      {
+        updates: [
+          {
+            itemKey: "v-1",
+            topicId: top2cId,
+            mode: "set-learning",
+            learned: false,
+          },
+        ],
+      },
+    ],
+  ] as const) {
+    await assert.rejects(
+      call2cOAuth(actionKey, payload, randomUUID(), ws2cViewerPrincipal),
+      (err: { code?: string }) => err.code === "FORBIDDEN"
+    )
+  }
+
+  // assertRunCredential cross-credential replay rejection
+  await assert.rejects(
+    call2cOAuth(
+      "syllabus.apply",
+      syllabusPayload,
+      syllabusKey,
+      ws2cOtherOAuthPrincipal
+    ),
+    (err: { code?: string }) => err.code === "INVALID_INPUT"
+  )
+
+  // allowAgentAccess: false rejection + assertAgentResultBlockAccess replay denial (syllabus.apply & progress.apply)
+  await prisma.block.update({
+    where: { id: dbTopId },
+    data: { allowAgentAccess: false },
+  })
+  await assert.rejects(
+    call2cOAuth(
+      "progress.apply",
+      {
+        updates: [
+          {
+            itemKey: "hid-1",
+            topicId: dbTopId,
+            mode: "set-learning",
+            learned: true,
+          },
+        ],
+      },
+      randomUUID()
+    ),
+    (err: { code?: string }) => err.code === "FORBIDDEN"
+  )
+  await assert.rejects(
+    call2cOAuth("syllabus.apply", syllabusPayload, syllabusKey),
+    (err: { code?: string }) => err.code === "FORBIDDEN"
+  )
+  await prisma.block.update({
+    where: { id: dbTopId },
+    data: { allowAgentAccess: true },
+  })
+  const replayedSyllabus = await call2cOAuth(
+    "syllabus.apply",
+    syllabusPayload,
+    syllabusKey
+  )
+  assert.equal(replayedSyllabus.runId, syllabusRes.runId)
+  assert.ok(dbChapId)
+
+  await prisma.block.update({
+    where: { id: top2cId },
+    data: { allowAgentAccess: false },
+  })
+  const deniedProgressReplay = await rpc(
+    "tools/call",
+    {
+      name: "core_exam_prep__progress_apply",
+      arguments: { ...progressPayload, _idempotencyKey: progressKey },
+    },
+    ws2cScopedDevSecret
+  )
+  assert.equal(deniedProgressReplay.isError, true)
+  assert.equal(deniedProgressReplay.structuredContent?.code, "FORBIDDEN")
+  await prisma.block.update({
+    where: { id: top2cId },
+    data: { allowAgentAccess: true },
+  })
+  const replayedProgress = await call2cScopedRpc(
+    "progress_apply",
+    progressPayload,
+    progressKey
+  )
+  assert.equal(replayedProgress.runId, progressRes.runId)
+
+  // Serializable + FOR SHARE policy contention on 1.13.0 syllabus.apply
+  {
+    const ready = Promise.withResolvers<number>()
+    const finish = Promise.withResolvers<void>()
+    const blockerTx = transaction(async (tx) => {
+      await tx.mcpConnection.update({
+        where: { id: ws2cOptInConn.id },
+        data: {
+          capabilityGrants: getLegacyOAuthReadGrants().map(({ id, major }) => ({
+            id,
+            major,
+          })) as Prisma.InputJsonValue,
+        },
+      })
+      const [backend] = await tx.$queryRaw<
+        { pid: number }[]
+      >`SELECT pg_backend_pid() AS pid`
+      ready.resolve(backend.pid)
+      await finish.promise
+    })
+    const blockerPid = await Promise.race([
+      ready.promise,
+      blockerTx.then(() => {
+        throw new Error("Missing Phase 2C fixture blocker")
+      }),
+    ])
+    const contentionOutcome = call2cOAuth("syllabus.apply", {
+      subjectId: subj2cId,
+      operations: [{ op: "create-chapter", title: "Contention Denied" }],
+    }).then(
+      () => "COMMITTED",
+      (err: { code?: string }) => err.code
+    )
+    try {
+      let waited = false
+      for (let poll = 0; poll < 100 && !waited; poll++) {
+        const [result] = await prisma.$queryRaw<{ waiting: boolean }[]>`
+          SELECT EXISTS (SELECT FROM pg_stat_activity WHERE ${blockerPid} = ANY(pg_blocking_pids(pid))) AS waiting
+        `
+        waited = result.waiting
+        if (!waited) await new Promise((resolve) => setTimeout(resolve, 30))
+      }
+      assert.ok(waited, "No transaction blocked at Phase 2C policy contention")
+    } finally {
+      finish.resolve()
+      await blockerTx
+    }
+    try {
+      assert.equal(await contentionOutcome, "FORBIDDEN")
+    } finally {
+      await prisma.mcpConnection.update({
+        where: { id: ws2cOptInConn.id },
+        data: {
+          capabilityGrants: phase2cOptInGrants as Prisma.InputJsonValue,
+        },
+      })
+    }
+  }
+
   console.log(
-    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, and Phase 2A/2B capability/authoring checks."
+    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, Phase 2A capability/parity, Phase 2B mock-tests@1.5.0, and Phase 2C exam-prep@1.13.0 authoring checks."
   )
 } finally {
   await prisma.$disconnect()

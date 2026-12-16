@@ -24,6 +24,15 @@ import {
   failToolRunAndThrow,
   reserveToolRun,
 } from "./exam-prep-scheduled-test-handlers"
+import { assertAgentResultBlockAccess } from "./agent-action-access"
+import {
+  applyExamPrepProgressInTransaction,
+  parseProgressApplyInput,
+} from "./exam-prep/progress-authoring"
+import {
+  applyExamPrepSyllabusInTransaction,
+  parseSyllabusApplyInput,
+} from "./exam-prep/syllabus-authoring"
 import { getExamDashboardData } from "@/lib/tools/definitions/exam-prep/dashboard-queries"
 import { generateExamSubjectRecommendations } from "@/lib/tools/exam-prep/recommendations"
 import { filterAgentVisibleSubjects } from "@/lib/tools/agent-visible-study"
@@ -45,7 +54,7 @@ function toDate(value: unknown): Date | null {
 
 const SERIALIZABLE_TRANSACTION_ATTEMPTS = 3
 
-async function withExamPrepSerializableTransaction<T>(
+export async function withExamPrepSerializableTransaction<T>(
   input: ExecuteToolActionInput,
   operation: (tx: Prisma.TransactionClient) => Promise<T>
 ): Promise<T> {
@@ -635,6 +644,7 @@ export async function executeExamPrepCreateSubject(
       evidenceIds: [],
     }
   } catch (error: any) {
+    if (error instanceof ToolActionExecutionError) throw error
     throw new ToolActionExecutionError(error.message || "Failed", "RUN_FAILED")
   }
 }
@@ -745,6 +755,7 @@ export async function executeExamPrepUpdateExam(
       evidenceIds: [],
     }
   } catch (error: any) {
+    if (error instanceof ToolActionExecutionError) throw error
     throw new ToolActionExecutionError(error.message || "Failed", "RUN_FAILED")
   }
 }
@@ -864,6 +875,7 @@ export async function executeExamPrepExamUpdateSettings(
       evidenceIds: [],
     }
   } catch (error: any) {
+    if (error instanceof ToolActionExecutionError) throw error
     throw new ToolActionExecutionError(error.message || "Failed", "RUN_FAILED")
   }
 }
@@ -1104,6 +1116,18 @@ export async function executeExamPrepCreateChapter(
   const runId = crypto.randomUUID()
   const actionInput = input.input as any
   const parentSubjectId = actionInput.subjectId
+  const title =
+    typeof actionInput.title === "string" ? actionInput.title.trim() : ""
+  if (!title) {
+    throw new ToolActionExecutionError(
+      "Chapter title is required.",
+      "INVALID_INPUT"
+    )
+  }
+  const summary =
+    typeof actionInput.summary === "string"
+      ? actionInput.summary.trim() || null
+      : null
 
   try {
     const result = await withExamPrepSerializableTransaction(input, async (tx) => {
@@ -1121,16 +1145,24 @@ export async function executeExamPrepCreateChapter(
         where: { key: "exam-prep.subject-has-chapter" },
       })
 
-      const parent = await tx.block.findFirstOrThrow({
+      const parent = await tx.block.findFirst({
         where: {
           id: parentSubjectId,
           workspaceId: input.workspaceId,
           originToolInstallationId: input.installationId,
+          status: BlockStatus.ACTIVE,
           archivedAt: null,
           blockType: { key: "exam-prep.subject" },
+          subjectDetails: { isNot: null },
         },
         select: { id: true },
       })
+      if (!parent) {
+        throw new ToolActionExecutionError(
+          "The selected subject is unavailable.",
+          "NOT_AVAILABLE"
+        )
+      }
       const lastRelation = await tx.blockRelation.findFirst({
         where: {
           workspaceId: input.workspaceId,
@@ -1177,9 +1209,9 @@ export async function executeExamPrepCreateChapter(
           status: BlockStatus.ACTIVE,
           visibility: BlockVisibility.WORKSPACE,
           allowAgentAccess: true,
-          title: actionInput.title,
+          title,
           slug: `chapter-${blockId.replace(/-/g, "")}`,
-          summary: actionInput.summary,
+          summary,
           properties: {},
           schemaVersion: 1,
           revision: 1,
@@ -1231,6 +1263,7 @@ export async function executeExamPrepCreateChapter(
       evidenceIds: [],
     }
   } catch (error: any) {
+    if (error instanceof ToolActionExecutionError) throw error
     throw new ToolActionExecutionError(error.message || "Failed", "RUN_FAILED")
   }
 }
@@ -1251,6 +1284,18 @@ export async function executeExamPrepCreateTopic(
   const runId = crypto.randomUUID()
   const actionInput = input.input as any
   const parentChapterId = actionInput.chapterId
+  const title =
+    typeof actionInput.title === "string" ? actionInput.title.trim() : ""
+  if (!title) {
+    throw new ToolActionExecutionError(
+      "Topic title is required.",
+      "INVALID_INPUT"
+    )
+  }
+  const summary =
+    typeof actionInput.summary === "string"
+      ? actionInput.summary.trim() || null
+      : null
 
   try {
     const result = await withExamPrepSerializableTransaction(input, async (tx) => {
@@ -1268,16 +1313,24 @@ export async function executeExamPrepCreateTopic(
         where: { key: "exam-prep.chapter-has-topic" },
       })
 
-      const parent = await tx.block.findFirstOrThrow({
+      const parent = await tx.block.findFirst({
         where: {
           id: parentChapterId,
           workspaceId: input.workspaceId,
           originToolInstallationId: input.installationId,
+          status: BlockStatus.ACTIVE,
           archivedAt: null,
           blockType: { key: "exam-prep.chapter" },
+          chapterDetails: { isNot: null },
         },
         select: { id: true },
       })
+      if (!parent) {
+        throw new ToolActionExecutionError(
+          "The selected chapter is unavailable.",
+          "NOT_AVAILABLE"
+        )
+      }
       const lastRelation = await tx.blockRelation.findFirst({
         where: {
           workspaceId: input.workspaceId,
@@ -1324,8 +1377,9 @@ export async function executeExamPrepCreateTopic(
           status: BlockStatus.ACTIVE,
           visibility: BlockVisibility.WORKSPACE,
           allowAgentAccess: true,
-          title: actionInput.title,
+          title,
           slug: `topic-${blockId.replace(/-/g, "")}`,
+          summary,
           properties: {
             learningStatus: false,
             revisionCount: 0,
@@ -1382,6 +1436,7 @@ export async function executeExamPrepCreateTopic(
       evidenceIds: [],
     }
   } catch (error: any) {
+    if (error instanceof ToolActionExecutionError) throw error
     throw new ToolActionExecutionError(error.message || "Failed", "RUN_FAILED")
   }
 }
@@ -1504,6 +1559,7 @@ export async function executeExamPrepTopicSetLearning(
         : {}),
     }
   } catch (error: any) {
+    if (error instanceof ToolActionExecutionError) throw error
     throw new ToolActionExecutionError(error.message || "Failed", "RUN_FAILED")
   }
 }
@@ -1648,6 +1704,7 @@ export async function executeExamPrepTopicSetProgress(
         : {}),
     }
   } catch (error) {
+    if (error instanceof ToolActionExecutionError) throw error
     throw new ToolActionExecutionError(
       error instanceof Error
         ? error.message
@@ -1780,6 +1837,7 @@ export function createExamPrepTopicRecordEventExecutor(
           : {}),
       }
     } catch (error: any) {
+      if (error instanceof ToolActionExecutionError) throw error
       throw new ToolActionExecutionError(
         error.message || "Failed",
         "RUN_FAILED"
@@ -1872,6 +1930,13 @@ export function createExamPrepSyllabusItemExecutor(
         })
 
         if (operation === "update") {
+          const nextTitle = String(actionInput.title ?? "").trim()
+          if (!nextTitle) {
+            throw new ToolActionExecutionError(
+              `${kind === "chapter" ? "Chapter" : "Topic"} title is required.`,
+              "INVALID_INPUT"
+            )
+          }
           const properties = (block.properties as Record<string, unknown>) ?? {}
           const important = actionInput.important === true
           const nextProperties =
@@ -1893,7 +1958,7 @@ export function createExamPrepSyllabusItemExecutor(
           await tx.block.update({
             where: { id: block.id },
             data: {
-              title: String(actionInput.title).trim(),
+              title: nextTitle,
               properties: nextProperties,
               revision: { increment: 1 },
             },
@@ -2032,6 +2097,7 @@ export function createExamPrepSyllabusItemExecutor(
         evidenceIds: [],
       }
     } catch (error) {
+      if (error instanceof ToolActionExecutionError) throw error
       throw new ToolActionExecutionError(
         error instanceof Error
           ? error.message
@@ -2199,6 +2265,7 @@ function createExamPrepReorderExecutor(
         evidenceIds: [],
       }
     } catch (error) {
+      if (error instanceof ToolActionExecutionError) throw error
       throw new ToolActionExecutionError(
         error instanceof Error
           ? error.message
@@ -2936,6 +3003,168 @@ export async function executeExamPrepGetSubjectRecommendations(
     throw new ToolActionExecutionError(
       getErrorMessage(error, "Failed to generate exam recommendations"),
       "RUN_FAILED"
+    )
+  }
+}
+
+export async function executeExamPrepSyllabusApply(
+  input: ExecuteToolActionInput,
+  principal: ToolExecutionPrincipal,
+  handlerVersion: string
+): Promise<ToolActionResult> {
+  const actorId = principal.actorId
+  if (!actorId) {
+    throw new ToolActionExecutionError(
+      "Workspace write access is required.",
+      "FORBIDDEN"
+    )
+  }
+
+  const parsed = parseSyllabusApplyInput(input.input)
+  const rawInput = input.input as object
+  const reservation = await reserveToolRun(
+    input,
+    principal,
+    handlerVersion,
+    "syllabus.apply",
+    rawInput
+  )
+  if (reservation.replay) {
+    if (principal.invocationSource !== "web") {
+      const replay = reservation.replay
+      const replayData = replay.data as
+        | { touchedBlockIds?: unknown }
+        | undefined
+      const touchedBlockIds = Array.isArray(replayData?.touchedBlockIds)
+        ? replayData.touchedBlockIds.filter(
+            (id): id is string => typeof id === "string"
+          )
+        : []
+      const resultBlockIds = Array.from(
+        new Set([
+          ...(replay.rootBlockId ? [replay.rootBlockId] : []),
+          ...replay.createdBlockIds,
+          ...touchedBlockIds,
+        ])
+      )
+      if (resultBlockIds.length > 0) {
+        await withExamPrepSerializableTransaction(input, async (tx) => {
+          await assertAgentResultBlockAccess(tx, input, resultBlockIds)
+        })
+      }
+    }
+    return reservation.replay
+  }
+
+  try {
+    const output = await withExamPrepSerializableTransaction(
+      input,
+      async (tx) => {
+        const result = await applyExamPrepSyllabusInTransaction(
+          tx,
+          input,
+          principal,
+          reservation.runId,
+          parsed
+        )
+        await completeToolRun(tx, reservation.runId, result)
+        return result
+      }
+    )
+
+    return {
+      runId: reservation.runId,
+      status: "succeeded",
+      rootBlockId: output.rootBlockId,
+      createdBlockIds: output.createdBlockIds,
+      evidenceIds: output.evidenceIds,
+      data: output.data,
+    }
+  } catch (error) {
+    return failToolRunAndThrow(
+      reservation.runId,
+      error,
+      "Failed to apply syllabus changes."
+    )
+  }
+}
+
+export async function executeExamPrepProgressApply(
+  input: ExecuteToolActionInput,
+  principal: ToolExecutionPrincipal,
+  handlerVersion: string
+): Promise<ToolActionResult> {
+  const actorId = principal.actorId
+  if (!actorId) {
+    throw new ToolActionExecutionError(
+      "Workspace write access is required.",
+      "FORBIDDEN"
+    )
+  }
+
+  const parsed = parseProgressApplyInput(input.input)
+  const rawInput = input.input as object
+  const reservation = await reserveToolRun(
+    input,
+    principal,
+    handlerVersion,
+    "progress.apply",
+    rawInput
+  )
+  if (reservation.replay) {
+    if (principal.invocationSource !== "web") {
+      const replay = reservation.replay
+      const replayData = replay.data as
+        | { results?: Array<{ topicId?: unknown }> }
+        | undefined
+      const touchedTopicIds = Array.isArray(replayData?.results)
+        ? replayData.results
+            .map((item) => item?.topicId)
+            .filter((id): id is string => typeof id === "string")
+        : []
+      const resultBlockIds = Array.from(
+        new Set([
+          ...(replay.rootBlockId ? [replay.rootBlockId] : []),
+          ...touchedTopicIds,
+        ])
+      )
+      if (resultBlockIds.length > 0) {
+        await withExamPrepSerializableTransaction(input, async (tx) => {
+          await assertAgentResultBlockAccess(tx, input, resultBlockIds)
+        })
+      }
+    }
+    return reservation.replay
+  }
+
+  try {
+    const output = await withExamPrepSerializableTransaction(
+      input,
+      async (tx) => {
+        const result = await applyExamPrepProgressInTransaction(
+          tx,
+          input,
+          principal,
+          parsed
+        )
+        await completeToolRun(tx, reservation.runId, result)
+        return result
+      }
+    )
+
+    return {
+      runId: reservation.runId,
+      status: "succeeded",
+      rootBlockId: output.rootBlockId,
+      createdBlockIds: output.createdBlockIds,
+      evidenceIds: output.evidenceIds,
+      data: output.data,
+    }
+  } catch (error) {
+    return failToolRunAndThrow(
+      reservation.runId,
+      error,
+      "Failed to apply progress updates."
     )
   }
 }

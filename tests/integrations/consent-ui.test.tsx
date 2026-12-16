@@ -155,6 +155,11 @@ describe("Standalone MCP OAuth consent UI components", () => {
       "assessment.draft.author@1",
       "assessment.draft.compose@1",
       "assessment.readiness.read@1",
+      "study.syllabus.edit@1",
+      "study.syllabus.apply@1",
+      "study.progress.record@1",
+      "study.progress.apply@1",
+      "study.schedule.edit@1",
     ]) {
       expect(backToWrite).not.toContain(optInKey)
     }

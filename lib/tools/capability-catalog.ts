@@ -113,6 +113,12 @@ const CAPABILITY_UI_DESCRIPTIONS: Record<string, CapabilityUiDescription> = {
       "Update exam details, chapters, topics, ordering, and subject settings on accessible items.",
     categoryLabel: "Exam Prep",
   },
+  "study.syllabus.apply": {
+    title: "Apply bulk syllabus edits",
+    description:
+      "Create, update, attach, and reorder chapters, topics, and subjects in one bounded transaction.",
+    categoryLabel: "Exam Prep",
+  },
   "study.progress.set": {
     title: "Update topic progress",
     description:
@@ -123,6 +129,12 @@ const CAPABILITY_UI_DESCRIPTIONS: Record<string, CapabilityUiDescription> = {
     title: "Record revision & practice counts",
     description:
       "Increment revision, practice, and test counters on accessible syllabus topics.",
+    categoryLabel: "Exam Prep",
+  },
+  "study.progress.apply": {
+    title: "Apply bulk topic progress",
+    description:
+      "Apply multiple topic learning, count, and session progress updates in one bounded transaction.",
     categoryLabel: "Exam Prep",
   },
   "study.schedule.edit": {
@@ -528,10 +540,7 @@ export function parseCapabilityGrants(
       if (!catalogEntry.oauthEligible) {
         return { valid: false, reason: "capability_not_oauth_eligible" }
       }
-      if (
-        options.oauthMode === "read" &&
-        catalogEntry.effect !== "read"
-      ) {
+      if (options.oauthMode === "read" && catalogEntry.effect !== "read") {
         return { valid: false, reason: "write_capability_on_read_grant" }
       }
     } else if (!catalogEntry.developerKeyEligible) {
@@ -606,15 +615,15 @@ export function countToolsForCapabilityGrants(
 export function listDeveloperKeyProfiles(
   catalog: readonly CapabilityCatalogEntry[] = buildActiveCapabilityCatalog()
 ): DeveloperKeyProfileDescriptor[] {
-  const keyEligible = catalog.filter((entry) => entry.legacyDeveloperKey)
+  const legacyKeyEligible = catalog.filter((entry) => entry.legacyDeveloperKey)
   const readOnlyGrants = normalizeCapabilityGrantRefs(
-    keyEligible
+    legacyKeyEligible
       .filter((entry) => entry.effect === "read")
       .map(({ id, major }) => ({ id, major }))
   )
   const oauthEquivalentGrants = getLegacyOAuthWriteGrants(catalog)
   const nonDestructiveAuthoringGrants = normalizeCapabilityGrantRefs(
-    keyEligible
+    legacyKeyEligible
       .filter((entry) => entry.boundary !== "destructive")
       .map(({ id, major }) => ({ id, major }))
   )

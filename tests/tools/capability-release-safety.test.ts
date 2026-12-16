@@ -44,12 +44,15 @@ describe("Phase 1 capability and release integrity", () => {
     ).toEqual([
       ["1.0.0", 5],
       ["1.12.0", 39],
+      ["1.13.0", 41],
       ["1.4.0", 24],
       ["1.4.1", 24],
       ["1.5.0", 28],
     ])
     const caps = artifacts
-      .slice(1, 3)
+      .filter(({ manifest }) =>
+        ["1.12.0", "1.4.0"].includes(manifest.release.version)
+      )
       .flatMap(({ capabilities }) => Object.values(capabilities))
     expect(caps.filter((action) => action.legacyOAuth === "read")).toHaveLength(
       12
@@ -58,9 +61,15 @@ describe("Phase 1 capability and release integrity", () => {
       caps.filter((action) => action.legacyOAuth === "write")
     ).toHaveLength(8)
     expect(caps.filter((action) => action.legacyDeveloperKey)).toHaveLength(63)
-    const stagedCaps = [artifacts[1]!, artifacts[4]!].flatMap(
-      ({ capabilities }) => Object.values(capabilities)
-    )
+    const stagedCaps = artifacts
+      .filter(
+        ({ manifest }) =>
+          (manifest.tool.key === "core.exam-prep" &&
+            manifest.release.version === "1.12.0") ||
+          (manifest.tool.key === "core.mock-tests" &&
+            manifest.release.version === "1.5.0")
+      )
+      .flatMap(({ capabilities }) => Object.values(capabilities))
     expect(
       stagedCaps.filter((action) => action.legacyOAuth === "read")
     ).toHaveLength(12)
@@ -70,6 +79,28 @@ describe("Phase 1 capability and release integrity", () => {
     expect(
       stagedCaps.filter((action) => action.legacyDeveloperKey)
     ).toHaveLength(63)
+
+    const examPrep113 = artifacts.find(
+      ({ manifest }) =>
+        manifest.tool.key === "core.exam-prep" &&
+        manifest.release.version === "1.13.0"
+    )!
+    const examPrep113Caps = Object.values(examPrep113.capabilities)
+    expect(
+      examPrep113Caps.filter((action) => action.legacyOAuth === "read")
+    ).toHaveLength(6)
+    expect(
+      examPrep113Caps.filter((action) => action.legacyOAuth === "write")
+    ).toHaveLength(3)
+    expect(
+      examPrep113Caps.filter((action) => action.legacyDeveloperKey)
+    ).toHaveLength(39)
+    expect(
+      examPrep113Caps.filter((action) => action.oauthEligible)
+    ).toHaveLength(33)
+    expect(
+      examPrep113Caps.filter((action) => action.developerKeyEligible)
+    ).toHaveLength(41)
   })
 
   test("rejects the pre-b328bf8 publish contract at the identical version", () => {

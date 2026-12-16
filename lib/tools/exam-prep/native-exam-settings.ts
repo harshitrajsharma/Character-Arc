@@ -7,6 +7,7 @@ import { validateToolActionInput } from "@/lib/tools/action-contract"
 import { examPrepManifest } from "@/lib/tools/definitions/exam-prep/manifest"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { canonicalJson, matchesTrustedManifest } from "@/lib/tools/manifest-identity"
+import { getTrustedToolRelease } from "@/lib/tools/registry"
 import {
   BlockVisibility,
   Prisma,
@@ -116,14 +117,21 @@ export async function saveNativeExamSettings(params: {
             },
             include: { toolRelease: true },
           })
+          const trustedRelease = installation
+            ? getTrustedToolRelease(
+                "core.exam-prep",
+                installation.toolRelease.version
+              )
+            : undefined
           if (
             !installation ||
             installation.toolRelease.status !== "PUBLISHED" ||
-            installation.toolRelease.version !==
-              examPrepManifest.release.version ||
+            !trustedRelease ||
+            installation.toolRelease.schemaVersion !==
+              trustedRelease.manifest.release.schemaVersion ||
             !matchesTrustedManifest(
               installation.toolRelease.manifest,
-              examPrepManifest
+              trustedRelease.manifest
             )
           ) {
             throw new ToolActionExecutionError(
