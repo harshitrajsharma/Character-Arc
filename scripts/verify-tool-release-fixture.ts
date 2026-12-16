@@ -967,6 +967,23 @@ try {
   // Phase 2A native exam.update-settings parity + agent escalation rejection.
   const atomicExamId = resumed.rootBlockId
   assert.ok(atomicExamId)
+  // OAuth principal cannot invoke exam.update-settings (`study.syllabus.edit`, dev-key only).
+  await assert.rejects(
+    executeToolActionForPrincipal(
+      {
+        ...requestExam,
+        actionKey: "exam.update-settings",
+        idempotencyKey: randomUUID(),
+        input: {
+          examId: atomicExamId,
+          expectedEndDate: "2027-02-14",
+        },
+      },
+      oauth
+    ),
+    (err: { code?: string }) => err.code === "FORBIDDEN"
+  )
+  // Developer key holding `study.syllabus.edit` still cannot inject governance fields (`INVALID_INPUT`).
   await assert.rejects(
     executeToolActionForPrincipal(
       {
@@ -979,7 +996,7 @@ try {
           allowAgentAccess: false,
         },
       },
-      oauth
+      developer
     ),
     (err: { code?: string }) => err.code === "INVALID_INPUT"
   )
@@ -1001,7 +1018,7 @@ try {
       durationMinutes: 180,
       totalMarks: 100,
       officialUrl: null,
-      scoringRules: { correctMarks: 1, incorrectMarks: 0.33, unansweredMarks: 0 },
+      scoringRules: { correctMarks: 1, incorrectMarks: -0.33, unansweredMarks: 0 },
     },
     governance: {
       title: "Atomic authorization updated",
