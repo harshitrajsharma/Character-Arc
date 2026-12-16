@@ -67,6 +67,7 @@ export async function getAssessmentOverviewAction(input: {
               title: true,
               summary: true,
               revision: true,
+              allowAgentAccess: true,
               properties: true,
               createdAt: true,
               updatedAt: true,
@@ -351,6 +352,7 @@ export async function getAssessmentOverviewAction(input: {
             ? (blueprint.visibility as AssessmentVisibility)
             : "private",
           allowCloning: blueprint.allowCloning !== false,
+          allowAgentAccess: paper.block.allowAgentAccess,
           authorName: paper.block.createdBy?.displayName ?? null,
           coverage: {
             items: targets.map((target) => {

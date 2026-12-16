@@ -2,9 +2,9 @@
 
 **Status: provisionally accepted direction. Revised design for final review.** The [product and architecture standards](./product-and-architecture.md) are normative. This design proposes how to implement them. The [discovery audit](./mcp-capability-audit.md) and the current portion of the [action matrix](./mcp-capability-matrix.md) describe existing behavior. Independent production investigation and release operations are outside this proposal.
 
-## Phase 1 implementation status
+## Phase 1 & Phase 2A implementation status
 
-The shared effective evaluator, exact bridge artifacts and staged release operations are implemented for review. The frozen compatibility profile preserves the approved legacy scope. New consent, private publication grants and expanded authoring remain later phases. The Mock Tests bridge accepts an exact compatible 1.4.0/1.4.1 pair. It cannot activate from 1.2.0, 1.3.0 or a pre-change 1.4.0 artifact. The controlled cutover and historical drift recovery are separate reviewed operations. [Release safety contract](./tool-architecture-rules.md#3-database-publication-and-activation)
+Phase 1 (shared effective evaluator, exact bridge artifacts, staged release operations, and frozen compatibility profiles) and **Phase 2A (capability-major grants, plain-language OAuth consent customization/narrowing, scoped developer key profiles/rotation, and native `exam.update-settings` & draft `allowAgentAccess` parity)** are implemented in source. Active trusted releases remain `core.exam-prep@1.12.0` and `core.mock-tests@1.4.0` (`core.goals-paths@1.0.0` paused; `1.4.1` staged only). Phase 2B/2C authoring actions and Phase 3 publication actions remain unapproved and out of scope.
 
 ### Phase 1 enforcement changes for separate review
 

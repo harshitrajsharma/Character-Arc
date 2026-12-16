@@ -45,9 +45,18 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
   createMcpToken,
+  getDeveloperKeyCatalog,
   listMcpTokens,
   revokeMcpToken,
+  rotateMcpToken,
 } from "@/lib/mcp/token-actions"
+import {
+  countToolsForCapabilityGrants,
+  formatCapabilityKey,
+  listDeveloperKeyCapabilities,
+  listDeveloperKeyProfiles,
+  type DeveloperKeyProfileKey,
+} from "@/lib/tools/capability-catalog"
 import {
   getSettingsMembers,
   getSettingsToolInventory,
@@ -186,6 +195,11 @@ export function SettingsDialog({
     enabled: sectionReady && activeSection === "developer",
     queryFn: () => listMcpTokens(workspace.id),
   })
+  const keyCatalogQuery = useQuery({
+    queryKey: ["settings-developer-key-catalog", user?.email, workspace.id],
+    enabled: sectionReady && activeSection === "developer",
+    queryFn: () => getDeveloperKeyCatalog(workspace.id),
+  })
   const inventory = useQuery({
     queryKey: ["settings-tool-inventory", user?.email, workspace.slug],
     enabled: sectionReady && activeSection === "developer",
@@ -195,6 +209,13 @@ export function SettingsDialog({
   const members = peopleQuery.data ?? []
   const initialTokens = keyQuery.data ?? noTokens
   const catalogItems = inventory.data ?? []
+  const availableKeyProfiles =
+    keyCatalogQuery.data?.profiles ?? listDeveloperKeyProfiles()
+  const availableKeyCapabilities =
+    keyCatalogQuery.data?.capabilities ?? listDeveloperKeyCapabilities()
+  const keyIssuanceAllowed =
+    keyCatalogQuery.data?.issuanceFloorAllowed !== false
+
   const [tokens, setTokens] = React.useState<TokenItem[]>(initialTokens)
   const [prevInitialTokens, setPrevInitialTokens] =
     React.useState(initialTokens)
@@ -207,8 +228,19 @@ export function SettingsDialog({
   const confirmationTrigger = React.useRef<HTMLButtonElement>(null)
   const keyLabelInput = React.useRef<HTMLInputElement>(null)
   const [keyName, setKeyName] = React.useState("")
+  const [keyPurpose, setKeyPurpose] = React.useState("")
+  const [keyProfile, setKeyProfile] =
+    React.useState<DeveloperKeyProfileKey>("oauth_workspace")
+  const [keyCustomCaps, setKeyCustomCaps] = React.useState<string[]>(() =>
+    availableKeyProfiles[1]?.grants.map(formatCapabilityKey) ?? []
+  )
+  const [keyExpiryDays, setKeyExpiryDays] = React.useState<string>("90")
   const [latestKey, setLatestKey] = React.useState<string | null>(null)
   const [copiedField, setCopiedField] = React.useState<string | null>(null)
+  const [tokenToRotate, setTokenToRotate] = React.useState<TokenItem | null>(
+    null
+  )
+  const [rotateExpiryDays, setRotateExpiryDays] = React.useState<string>("90")
   const [tokenToRevoke, setTokenToRevoke] = React.useState<TokenItem | null>(
     null
   )
@@ -352,33 +384,77 @@ export function SettingsDialog({
     }
   }
 
+  const keyCapByKey = new Map(
+    availableKeyCapabilities.map((cap) => [cap.key, cap])
+  )
+  const selectedKeyGrants =
+    keyProfile === "custom"
+      ? keyCustomCaps
+          .map((key) => keyCapByKey.get(key))
+          .filter((cap): cap is NonNullable<typeof cap> => Boolean(cap))
+          .map((cap) => ({ id: cap.id, major: cap.major }))
+      : [...(availableKeyProfiles.find((p) => p.key === keyProfile)?.grants ?? [])]
+  const selectedKeyToolCount = countToolsForCapabilityGrants(
+    selectedKeyGrants,
+    { surface: "developer-key" }
+  )
+
   function handleCreateToken() {
     const name = keyName.trim()
     if (!name) {
       toast.error("Name this key so you can recognize it later.")
       return
     }
+    if (keyProfile === "custom" && keyCustomCaps.length === 0) {
+      toast.error("Select at least one capability for a custom key.")
+      return
+    }
+    const expiresInDays =
+      keyExpiryDays === "never" ? null : Number(keyExpiryDays)
 
     startTransition(async () => {
       try {
-        const token = await createMcpToken({ workspaceId: workspace.id, name })
-        setTokens((current) => [
-          {
-            id: token.id,
-            name: token.name,
-            keyPrefix: token.keyPrefix,
-            createdAt: token.createdAt,
-            lastUsedAt: null,
-          },
-          ...current,
-        ])
+        const token = await createMcpToken({
+          workspaceId: workspace.id,
+          name,
+          purpose: keyPurpose.trim() || null,
+          profileKey: keyProfile,
+          ...(keyProfile === "custom" ? { capabilityKeys: keyCustomCaps } : {}),
+          expiresInDays,
+        })
+        await keyQuery.refetch()
         setLatestKey(token.rawSecret)
         setKeyName("")
+        setKeyPurpose("")
         setIsCreateKeyOpen(false)
-        toast.success("Agent key created. Store it somewhere safe now.")
+        toast.success("Scoped agent key created. Store it somewhere safe now.")
       } catch (error) {
         toast.error(
           error instanceof Error ? error.message : "Could not generate a key."
+        )
+      }
+    })
+  }
+
+  function handleRotateToken() {
+    if (!tokenToRotate) return
+    const expiresInDays =
+      rotateExpiryDays === "never" ? null : Number(rotateExpiryDays)
+    startTransition(async () => {
+      try {
+        const replacement = await rotateMcpToken({
+          workspaceId: workspace.id,
+          tokenId: tokenToRotate.id,
+          expiresInDays,
+        })
+        await keyQuery.refetch()
+        setLatestKey(replacement.rawSecret)
+        setTokenToRotate(null)
+        setRotateExpiryDays("90")
+        toast.success("Key rotated. Update your client with the new secret.")
+      } catch (error) {
+        toast.error(
+          error instanceof Error ? error.message : "Could not rotate the key."
         )
       }
     })
@@ -858,6 +934,11 @@ export function SettingsDialog({
                     confirmationTrigger.current = trigger
                     setIsCreateKeyOpen(true)
                   }}
+                  onRotate={(token, trigger) => {
+                    confirmationTrigger.current = trigger
+                    setRotateExpiryDays("90")
+                    setTokenToRotate(token)
+                  }}
                   onRevoke={(token, trigger) => {
                     confirmationTrigger.current = trigger
                     setTokenToRevoke(token)
@@ -946,13 +1027,13 @@ export function SettingsDialog({
         <DialogContent
           initialFocus={keyLabelInput}
           finalFocus={confirmationTrigger}
-          className="rounded-3xl sm:max-w-md"
+          className="max-h-[90svh] overflow-y-auto rounded-3xl sm:max-w-lg"
         >
           <DialogHeader>
-            <DialogTitle>Generate Agent Key</DialogTitle>
+            <DialogTitle>Generate Scoped Agent Key</DialogTitle>
             <DialogDescription>
-              Name this key to identify which AI tool or assistant is
-              connecting.
+              Choose a least-privilege profile, purpose, and expiration window.
+              New keys never auto-inherit future capabilities.
             </DialogDescription>
           </DialogHeader>
 
@@ -968,7 +1049,7 @@ export function SettingsDialog({
                 <FieldLabel htmlFor="agent-key-input">Key Label</FieldLabel>
                 <Input
                   id="agent-key-input"
-                  placeholder="e.g. Cursor Workstation, Claude Desktop, LibreChat"
+                  placeholder="e.g. Cursor Workstation, Question Bank Script"
                   value={keyName}
                   maxLength={80}
                   onChange={(e) => setKeyName(e.target.value)}
@@ -976,6 +1057,141 @@ export function SettingsDialog({
                   ref={keyLabelInput}
                 />
               </Field>
+              <Field>
+                <FieldLabel htmlFor="agent-key-purpose">
+                  Purpose (optional)
+                </FieldLabel>
+                <Input
+                  id="agent-key-purpose"
+                  placeholder={
+                    availableKeyProfiles.find((p) => p.key === keyProfile)
+                      ?.defaultPurposePlaceholder ??
+                    "e.g. Daily syllabus planning and analytics review"
+                  }
+                  value={keyPurpose}
+                  maxLength={200}
+                  onChange={(e) => setKeyPurpose(e.target.value)}
+                  className="h-10 rounded-xl"
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="agent-key-profile">
+                  Capability Profile ({selectedKeyGrants.length} groups ·{" "}
+                  {selectedKeyToolCount} tools)
+                </FieldLabel>
+                <div className="space-y-2">
+                  {availableKeyProfiles.map((profile) => (
+                    <label
+                      key={profile.key}
+                      className={cn(
+                        "flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs transition-colors",
+                        keyProfile === profile.key
+                          ? "border-primary bg-primary/5"
+                          : "border-border hover:bg-muted/40"
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="keyProfile"
+                        value={profile.key}
+                        checked={keyProfile === profile.key}
+                        onChange={() => setKeyProfile(profile.key)}
+                        className="mt-0.5 accent-primary"
+                      />
+                      <span className="min-w-0 flex-1 space-y-0.5">
+                        <span className="flex flex-wrap items-center gap-2 font-semibold text-foreground">
+                          <span>{profile.label}</span>
+                          <Badge variant="outline" className="text-[10px]">
+                            {profile.toolCount} tools
+                          </Badge>
+                        </span>
+                        <span className="block text-muted-foreground">
+                          {profile.summary}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                  <label
+                    className={cn(
+                      "flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs transition-colors",
+                      keyProfile === "custom"
+                        ? "border-primary bg-primary/5"
+                        : "border-border hover:bg-muted/40"
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name="keyProfile"
+                      value="custom"
+                      checked={keyProfile === "custom"}
+                      onChange={() => setKeyProfile("custom")}
+                      className="mt-0.5 accent-primary"
+                    />
+                    <span className="min-w-0 flex-1 space-y-0.5">
+                      <span className="font-semibold text-foreground">
+                        Custom Capabilities
+                      </span>
+                      <span className="block text-muted-foreground">
+                        Pick individual Exam Prep and Mock Tests capabilities.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </Field>
+              {keyProfile === "custom" ? (
+                <div className="max-h-52 space-y-1.5 overflow-y-auto rounded-xl border border-border p-3 text-xs">
+                  {availableKeyCapabilities.map((cap) => {
+                    const checked = keyCustomCaps.includes(cap.key)
+                    return (
+                      <label
+                        key={cap.key}
+                        className="flex cursor-pointer items-start gap-2 rounded-lg p-1.5 hover:bg-muted/40"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setKeyCustomCaps((current) =>
+                              current.includes(cap.key)
+                                ? current.filter((item) => item !== cap.key)
+                                : [...current, cap.key]
+                            )
+                          }
+                          className="mt-0.5 size-4 rounded border-input accent-primary"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="font-medium text-foreground">
+                            {cap.title}
+                          </span>{" "}
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            ({cap.key} · {cap.toolCount} tools)
+                          </span>
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              ) : null}
+              <Field>
+                <FieldLabel htmlFor="agent-key-expiry">Expiration</FieldLabel>
+                <select
+                  id="agent-key-expiry"
+                  value={keyExpiryDays}
+                  onChange={(e) => setKeyExpiryDays(e.target.value)}
+                  className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                  <option value="30">30 days</option>
+                  <option value="90">90 days (Recommended)</option>
+                  <option value="180">180 days</option>
+                  <option value="365">1 year</option>
+                  <option value="never">No expiration</option>
+                </select>
+              </Field>
+              {!keyIssuanceAllowed ? (
+                <p role="alert" className="text-xs text-destructive">
+                  Issuing scoped keys is paused by the deployment runtime floor.
+                </p>
+              ) : null}
             </FieldGroup>
             <DialogFooter>
               <Button
@@ -988,7 +1204,12 @@ export function SettingsDialog({
               </Button>
               <Button
                 type="submit"
-                disabled={isPending || !canManageKeys}
+                disabled={
+                  isPending ||
+                  !canManageKeys ||
+                  !keyIssuanceAllowed ||
+                  (keyProfile === "custom" && keyCustomCaps.length === 0)
+                }
                 className="rounded-full"
               >
                 {isPending ? "Generating..." : "Generate Key"}
@@ -997,6 +1218,63 @@ export function SettingsDialog({
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Rotate Key Confirmation */}
+      <AlertDialog
+        open={Boolean(tokenToRotate)}
+        onOpenChange={(next) => {
+          if (!next) {
+            setTokenToRotate(null)
+            setRotateExpiryDays("90")
+          }
+        }}
+      >
+        <AlertDialogContent
+          finalFocus={confirmationTrigger}
+          className="rounded-3xl"
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>Rotate Agent Key?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Rotating &quot;{tokenToRotate?.name}&quot; immediately revokes the
+              current secret and issues a replacement secret preserving its
+              capabilities.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2 py-1">
+            <label
+              htmlFor="rotate-key-expiry"
+              className="text-xs font-medium text-foreground"
+            >
+              Replacement expiration
+            </label>
+            <select
+              id="rotate-key-expiry"
+              value={rotateExpiryDays}
+              onChange={(e) => setRotateExpiryDays(e.target.value)}
+              className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+            >
+              <option value="30">30 days</option>
+              <option value="90">90 days (Recommended)</option>
+              <option value="180">180 days</option>
+              <option value="365">1 year</option>
+              <option value="never">No expiration</option>
+            </select>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isPending} className="rounded-full">
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleRotateToken}
+              disabled={isPending || !keyIssuanceAllowed}
+              className="rounded-full"
+            >
+              {isPending ? "Rotating..." : "Rotate Key"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Revoke Confirmation */}
       <AlertDialog

@@ -991,6 +991,19 @@ export const executeMockTestsAssessmentCreate = {
           title?: string
           durationMinutes?: number | null
           totalMarks?: number | null
+          allowAgentAccess?: unknown
+          visibility?: unknown
+        }
+        if (
+          principal.invocationSource !== "web" &&
+          actionInput &&
+          typeof actionInput === "object" &&
+          ("allowAgentAccess" in actionInput || "visibility" in actionInput)
+        ) {
+          throw new ToolActionExecutionError(
+            "Agent access and visibility permissions cannot be changed through agent updates.",
+            "FORBIDDEN"
+          )
         }
         if (!actionInput.title?.trim()) {
           throw new ToolActionExecutionError(
@@ -1184,6 +1197,19 @@ export const executeMockTestsAssessmentUpdate = {
           title?: string
           durationMinutes?: number | null
           totalMarks?: number | null
+          allowAgentAccess?: unknown
+          visibility?: unknown
+        }
+        if (
+          principal.invocationSource !== "web" &&
+          actionInput &&
+          typeof actionInput === "object" &&
+          ("allowAgentAccess" in actionInput || "visibility" in actionInput)
+        ) {
+          throw new ToolActionExecutionError(
+            "Agent access and visibility permissions cannot be changed through agent updates.",
+            "FORBIDDEN"
+          )
         }
         if (!actionInput.title?.trim()) {
           throw new ToolActionExecutionError(

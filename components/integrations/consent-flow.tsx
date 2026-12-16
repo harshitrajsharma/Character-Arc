@@ -46,6 +46,15 @@ import {
   switchConsentAccount,
 } from "@/lib/mcp/oauth/connection-actions"
 import {
+  areCapabilityGrantSetsEqual,
+  countToolsForCapabilityGrants,
+  diffCapabilityGrants,
+  formatCapabilityKey,
+  listOAuthConsentCapabilities,
+  type CapabilityGrantRef,
+} from "@/lib/tools/capability-catalog"
+import { Input } from "@/components/ui/input"
+import {
   consentReturnPath,
   type ConsentMembershipOption,
   type McpConsentActionState,
@@ -71,10 +80,29 @@ const initialActionState: McpConsentActionState = { status: "idle" }
 
 export function ConsentFlow({
   consent,
+  defaultOptionsOpen = false,
 }: {
   consent: McpOAuthConsentDetails
+  defaultOptionsOpen?: boolean
 }) {
+  const availableCapabilities =
+    consent.availableCapabilities && consent.availableCapabilities.length > 0
+      ? consent.availableCapabilities
+      : listOAuthConsentCapabilities()
+  const readCapabilities = availableCapabilities.filter(
+    (entry) => entry.effect === "read"
+  )
+  const writeCapabilities = availableCapabilities.filter(
+    (entry) => entry.effect === "mutate"
+  )
+  const capabilityByKey = new Map(
+    availableCapabilities.map((entry) => [entry.key, entry])
+  )
+
   const existing = consent.existingConnection
+  const hasOriginConflict = Boolean(
+    existing?.state === "active" && existing.redirectOrigin !== consent.origin
+  )
   const matchingExistingWorkspace =
     existing?.state === "active" &&
     existing.redirectOrigin === consent.origin &&
@@ -109,11 +137,61 @@ export function ConsentFlow({
       ? "write"
       : "read"
 
+  function defaultKeysForMode(targetMode: "read" | "write"): string[] {
+    return availableCapabilities
+      .filter((entry) =>
+        targetMode === "write"
+          ? entry.defaultSelectedForWrite
+          : entry.defaultSelectedForRead
+      )
+      .map((entry) => entry.key)
+  }
+
+  function initialExistingKeys(): string[] | null {
+    if (!matchingExistingWorkspace) return null
+    if (
+      matchingExistingWorkspace.capabilityGrants &&
+      matchingExistingWorkspace.capabilityGrants.length > 0
+    ) {
+      return matchingExistingWorkspace.capabilityGrants.map(
+        formatCapabilityKey
+      )
+    }
+    return defaultKeysForMode(
+      matchingExistingWorkspace.canWrite ? "write" : "read"
+    )
+  }
+
   const [mode, setMode] = useState<"read" | "write">(defaultMode)
+  const [selectedCapabilityKeys, setSelectedCapabilityKeys] = useState<
+    string[]
+  >(() => {
+    const existingKeys = initialExistingKeys()
+    if (existingKeys) {
+      return existingKeys.filter((key) => {
+        const cap = capabilityByKey.get(key)
+        return cap && (workspaceAllowsWrite || cap.effect === "read")
+      })
+    }
+    return defaultKeysForMode(defaultMode)
+  })
   const [preferredReadOnly, setPreferredReadOnly] = useState<boolean>(
     defaultMode === "read" && workspaceAllowsWrite
   )
+  const existingIsExpired = Boolean(existing?.isExpired)
+  const existingHasFutureExpiry = Boolean(
+    existing?.state === "active" && existing.expiresAt && !existingIsExpired
+  )
+  const initialExpiresOption = existingHasFutureExpiry ? "keep" : "never"
+
+  const [purpose, setPurpose] = useState<string>(existing?.purpose ?? "")
+  const [expiresInDays, setExpiresInDays] = useState<string>(
+    initialExpiresOption
+  )
+  const [customizeOpen, setCustomizeOpen] = useState(false)
+  const [optionsOpen, setOptionsOpen] = useState(defaultOptionsOpen)
   const [scopesOpen, setScopesOpen] = useState(false)
+  const [expansionConfirmed, setExpansionConfirmed] = useState(false)
   const [pendingDecision, setPendingDecision] = useState<
     "approve" | "deny" | null
   >(null)
@@ -124,22 +202,71 @@ export function ConsentFlow({
     initialActionState
   )
 
+  const selectedGrantRefs: CapabilityGrantRef[] = selectedCapabilityKeys
+    .map((key) => capabilityByKey.get(key))
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
+    .filter((entry) => mode === "write" || entry.effect === "read")
+    .map((entry) => ({ id: entry.id, major: entry.major }))
+
+  const selectedKeySet = new Set(selectedGrantRefs.map(formatCapabilityKey))
+  const effectiveToolCount = countToolsForCapabilityGrants(selectedGrantRefs, {
+    surface: "oauth",
+    role: selectedMembership?.role ?? "VIEWER",
+  })
+
+  const existingGrantRefs: CapabilityGrantRef[] = (() => {
+    if (!existing || existing.state !== "active") return []
+    if (existing.capabilityGrants && existing.capabilityGrants.length > 0) {
+      return [...existing.capabilityGrants]
+    }
+    return defaultKeysForMode(existing.canWrite ? "write" : "read").map(
+      (key) => {
+        const cap = capabilityByKey.get(key)!
+        return { id: cap.id, major: cap.major }
+      }
+    )
+  })()
+
+  const grantDiff =
+    existing?.state === "active" && !hasOriginConflict
+      ? diffCapabilityGrants(existingGrantRefs, selectedGrantRefs, {
+          previousWorkspaceId: existing.workspaceId,
+          nextWorkspaceId: selectedWorkspaceId,
+        })
+      : null
+
+  const hasAuthorityChange = Boolean(
+    existing?.state === "active" &&
+      !hasOriginConflict &&
+      (existing.workspaceId !== selectedWorkspaceId ||
+        !areCapabilityGrantSetsEqual(existingGrantRefs, selectedGrantRefs))
+  )
+  const hasMetadataChange = Boolean(
+    existing?.state === "active" &&
+      !hasOriginConflict &&
+      ((purpose.trim() || null) !== (existing.purpose ?? null) ||
+        (expiresInDays !== "keep" &&
+          !(expiresInDays === "never" && !existing.expiresAt)))
+  )
+  const needsConfirmGrantChange = Boolean(
+    hasAuthorityChange || hasMetadataChange || existingIsExpired
+  )
+  const needsExpansionConfirmation = Boolean(
+    hasAuthorityChange && grantDiff?.isMaterialExpansion
+  )
+
   const hasMemberships = consent.memberships.length > 0
   const hasPendingDisconnect =
     existing?.state === "pending_provider_disconnect"
-  const hasUnrecoverableConflict =
-    existing?.state === "active" && !matchingExistingWorkspace
-  const hasSelectedActiveMismatch = Boolean(
-    matchingExistingWorkspace &&
-      (matchingExistingWorkspace.workspaceId !== selectedWorkspaceId ||
-        matchingExistingWorkspace.canWrite !== (mode === "write"))
-  )
+  const issuancePaused = consent.issuanceFloorAllowed === false
 
   const canSubmitApprove =
     hasMemberships &&
     !hasPendingDisconnect &&
-    !hasUnrecoverableConflict &&
-    !hasSelectedActiveMismatch
+    !hasOriginConflict &&
+    !issuancePaused &&
+    selectedGrantRefs.length > 0 &&
+    (!needsExpansionConfirmation || expansionConfirmed)
 
   const workspaceSelectItems = consent.memberships.map((membership) => ({
     value: membership.workspace.id,
@@ -152,6 +279,7 @@ export function ConsentFlow({
   function handleWorkspaceChange(nextWorkspaceId: string | null) {
     if (!nextWorkspaceId) return
     setSelectedWorkspaceId(nextWorkspaceId)
+    setExpansionConfirmed(false)
     const nextMembership = consent.memberships.find(
       (item) => item.workspace.id === nextWorkspaceId
     )
@@ -165,16 +293,73 @@ export function ConsentFlow({
         ? existing
         : null
     if (existingForWorkspace) {
-      setMode(
+      const nextMode =
         existingForWorkspace.canWrite && nextAllowsWrite ? "write" : "read"
-      )
+      setMode(nextMode)
+      const nextKeys =
+        existingForWorkspace.capabilityGrants &&
+        existingForWorkspace.capabilityGrants.length > 0
+          ? existingForWorkspace.capabilityGrants
+              .map(formatCapabilityKey)
+              .filter((key) => {
+                const cap = capabilityByKey.get(key)
+                return cap && (nextMode === "write" || cap.effect === "read")
+              })
+          : defaultKeysForMode(nextMode)
+      setSelectedCapabilityKeys(nextKeys)
       return
     }
     if (!nextAllowsWrite) {
       setMode("read")
+      setSelectedCapabilityKeys(defaultKeysForMode("read"))
       return
     }
-    setMode(preferredReadOnly ? "read" : "write")
+    const nextMode = preferredReadOnly ? "read" : "write"
+    setMode(nextMode)
+    setSelectedCapabilityKeys(defaultKeysForMode(nextMode))
+  }
+
+  function handleModeChange(nextMode: "read" | "write") {
+    if (nextMode === "write" && !workspaceAllowsWrite) return
+    setMode(nextMode)
+    setExpansionConfirmed(false)
+    if (nextMode === "read") {
+      if (workspaceAllowsWrite) setPreferredReadOnly(true)
+      const keptRead = selectedCapabilityKeys.filter(
+        (key) => capabilityByKey.get(key)?.effect === "read"
+      )
+      setSelectedCapabilityKeys(
+        keptRead.length > 0 ? keptRead : defaultKeysForMode("read")
+      )
+      return
+    }
+    setPreferredReadOnly(false)
+    const currentReads = selectedCapabilityKeys.filter(
+      (key) => capabilityByKey.get(key)?.effect === "read"
+    )
+    const currentWrites = selectedCapabilityKeys.filter(
+      (key) => capabilityByKey.get(key)?.effect === "mutate"
+    )
+    setSelectedCapabilityKeys([
+      ...(currentReads.length > 0 ? currentReads : defaultKeysForMode("read")),
+      ...(currentWrites.length > 0
+        ? currentWrites
+        : writeCapabilities.map((entry) => entry.key)),
+    ])
+  }
+
+  function toggleCapabilityKey(key: string) {
+    const cap = capabilityByKey.get(key)
+    if (!cap) return
+    if (cap.effect === "mutate" && (mode !== "write" || !workspaceAllowsWrite)) {
+      return
+    }
+    setExpansionConfirmed(false)
+    setSelectedCapabilityKeys((current) =>
+      current.includes(key)
+        ? current.filter((item) => item !== key)
+        : [...current, key]
+    )
   }
 
   return (
@@ -332,16 +517,16 @@ export function ConsentFlow({
           </Alert>
         ) : null}
 
-        {hasUnrecoverableConflict ? (
+        {hasOriginConflict ? (
           <Alert variant="destructive">
             <CircleAlertIcon aria-hidden="true" />
-            <AlertTitle>Existing connection conflict</AlertTitle>
+            <AlertTitle>Existing callback origin conflict</AlertTitle>
             <AlertDescription className="space-y-3">
               <p>
-                This client is already connected to another workspace or
+                This client is already connected under a different verified
                 callback origin ({existing?.redirectOrigin}). Revoke the
                 existing connection in Settings → AI Connections before
-                approving new access.
+                connecting from {consent.origin}.
               </p>
               <Link
                 href="/workspace"
@@ -356,28 +541,76 @@ export function ConsentFlow({
           </Alert>
         ) : null}
 
-        {matchingExistingWorkspace ? (
+        {existing?.state === "active" && !hasOriginConflict ? (
           <Alert
-            variant={hasSelectedActiveMismatch ? "destructive" : "default"}
+            variant={needsExpansionConfirmation ? "destructive" : "default"}
           >
             <CircleAlertIcon aria-hidden="true" />
-            <AlertTitle>
-              {hasSelectedActiveMismatch
-                ? "Revoke existing connection to change access"
-                : "Already connected to this workspace"}
+            <AlertTitle className="flex flex-wrap items-center gap-2">
+              <span>
+                {needsExpansionConfirmation
+                  ? "Review expanded workspace permissions"
+                  : existingIsExpired
+                    ? "Previous connection expired"
+                    : hasAuthorityChange
+                      ? "Reducing existing connection access"
+                      : hasMetadataChange
+                        ? "Updating connection details"
+                        : "Already connected to this workspace"}
+              </span>
+              {existingIsExpired ? (
+                <Badge variant="destructive">Expired</Badge>
+              ) : null}
+              {existing.grantModel === "LEGACY_COMPAT" ? (
+                <Badge variant="outline">Legacy connection</Badge>
+              ) : null}
             </AlertTitle>
-            <AlertDescription>
-              {matchingExistingWorkspace.workspaceName ?? "This workspace"} is
-              currently authorized with{" "}
-              <strong>
-                {matchingExistingWorkspace.canWrite
-                  ? "Read & Write access"
-                  : "Read-only access"}
-              </strong>
-              .{" "}
-              {hasSelectedActiveMismatch
-                ? "Open Settings → AI Connections to revoke the active connection before switching workspaces or permissions."
-                : "Approving with these same settings preserves your active connection."}
+            <AlertDescription className="space-y-2">
+              <p>
+                {existingIsExpired ? "Previously" : "Currently"} authorized on{" "}
+                <strong>{existing.workspaceName ?? "this workspace"}</strong>{" "}
+                with{" "}
+                <strong>
+                  {existing.canWrite ? "Read & Write access" : "Read-only access"}
+                </strong>
+                .{" "}
+                {needsExpansionConfirmation
+                  ? "This change grants additional capabilities or switches workspaces. Confirm below to apply, or click Deny to preserve your current grant."
+                  : existingIsExpired
+                    ? "Your previous authorization expired. Approving renews access with the permissions selected below."
+                    : hasAuthorityChange
+                      ? "Approving narrows this application's capabilities while keeping its workspace connection active."
+                      : hasMetadataChange
+                        ? "Approving updates this connection's note or expiration while keeping your selected permissions active."
+                        : "Approving with these same settings preserves your active connection."}
+              </p>
+              {needsExpansionConfirmation && grantDiff ? (
+                <div className="space-y-1 text-xs">
+                  {grantDiff.workspaceChanged ? (
+                    <p>
+                      Workspace change:{" "}
+                      <strong>{existing.workspaceName ?? "Previous"}</strong> →{" "}
+                      <strong>
+                        {selectedMembership?.workspace.name ?? "Selected"}
+                      </strong>
+                    </p>
+                  ) : null}
+                  {grantDiff.added.length > 0 ? (
+                    <p>
+                      Newly requested:{" "}
+                      <strong>
+                        {grantDiff.added
+                          .map(
+                            (ref) =>
+                              capabilityByKey.get(formatCapabilityKey(ref))
+                                ?.title ?? formatCapabilityKey(ref)
+                          )
+                          .join(", ")}
+                      </strong>
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -503,12 +736,7 @@ export function ConsentFlow({
                       value="write"
                       checked={mode === "write"}
                       disabled={!workspaceAllowsWrite}
-                      onChange={() => {
-                        if (workspaceAllowsWrite) {
-                          setMode("write")
-                          setPreferredReadOnly(false)
-                        }
-                      }}
+                      onChange={() => handleModeChange("write")}
                       className="sr-only"
                     />
                     <span
@@ -576,10 +804,7 @@ export function ConsentFlow({
                       name="mode"
                       value="read"
                       checked={mode === "read"}
-                      onChange={() => {
-                        setMode("read")
-                        if (workspaceAllowsWrite) setPreferredReadOnly(true)
-                      }}
+                      onChange={() => handleModeChange("read")}
                       className="sr-only"
                     />
                     <span
@@ -628,6 +853,215 @@ export function ConsentFlow({
                     </span>
                   </label>
                 </div>
+
+                {/* Scoped capability inputs submitted atomically with decision */}
+                <input type="hidden" name="capabilitiesScoped" value="1" />
+                {selectedGrantRefs.map((ref) => {
+                  const key = formatCapabilityKey(ref)
+                  return (
+                    <input key={key} type="hidden" name="capability" value={key} />
+                  )
+                })}
+                {needsConfirmGrantChange ? (
+                  <input type="hidden" name="confirmGrantChange" value="on" />
+                ) : null}
+
+                {/* Reviewed Capability Groups & Optional Label/Expiry */}
+                <Collapsible
+                  open={customizeOpen}
+                  onOpenChange={setCustomizeOpen}
+                >
+                  <div className="rounded-2xl border border-border/80 bg-background/40">
+                    <CollapsibleTrigger className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-left text-sm font-medium text-foreground outline-none hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/30">
+                      <span className="min-w-0 flex-1">
+                        Included capabilities ({selectedGrantRefs.length}{" "}
+                        {selectedGrantRefs.length === 1 ? "group" : "groups"} ·{" "}
+                        {effectiveToolCount}{" "}
+                        {effectiveToolCount === 1 ? "tool" : "tools"})
+                      </span>
+                      <ChevronDownIcon
+                        aria-hidden="true"
+                        className={cn(
+                          "size-4 shrink-0 text-muted-foreground transition-transform duration-150",
+                          customizeOpen && "rotate-180"
+                        )}
+                      />
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <div className="space-y-4 border-t border-border/70 px-4 py-3.5 text-xs">
+                        <div className="space-y-2">
+                          <p className="font-semibold text-foreground">
+                            Read permissions
+                          </p>
+                          <div className="space-y-2">
+                            {readCapabilities.map((entry) => {
+                              const checked = selectedKeySet.has(entry.key)
+                              return (
+                                <label
+                                  key={entry.key}
+                                  className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border/60 bg-background/60 p-2.5 hover:bg-muted/40"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() =>
+                                      toggleCapabilityKey(entry.key)
+                                    }
+                                    className="mt-0.5 size-4 rounded border-input accent-primary"
+                                  />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
+                                      <span>{entry.title}</span>
+                                      <span className="font-mono text-[10px] text-muted-foreground">
+                                        {entry.toolCount} tools
+                                      </span>
+                                    </span>
+                                    <span className="mt-0.5 block text-muted-foreground">
+                                      {entry.description}
+                                    </span>
+                                  </span>
+                                </label>
+                              )
+                            })}
+                          </div>
+                        </div>
+
+                        {mode === "write" && workspaceAllowsWrite ? (
+                          <div className="space-y-2">
+                            <p className="font-semibold text-foreground">
+                              Write permissions
+                            </p>
+                            <div className="space-y-2">
+                              {writeCapabilities.map((entry) => {
+                                const checked = selectedKeySet.has(entry.key)
+                                return (
+                                  <label
+                                    key={entry.key}
+                                    className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border/60 bg-background/60 p-2.5 hover:bg-muted/40"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() =>
+                                        toggleCapabilityKey(entry.key)
+                                      }
+                                      className="mt-0.5 size-4 rounded border-input accent-primary"
+                                    />
+                                    <span className="min-w-0 flex-1">
+                                      <span className="flex flex-wrap items-center gap-1.5 font-medium text-foreground">
+                                        <span>{entry.title}</span>
+                                        <span className="font-mono text-[10px] text-muted-foreground">
+                                          {entry.toolCount}{" "}
+                                          {entry.toolCount === 1
+                                            ? "tool"
+                                            : "tools"}
+                                        </span>
+                                      </span>
+                                      <span className="mt-0.5 block text-muted-foreground">
+                                        {entry.description}
+                                      </span>
+                                    </span>
+                                  </label>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        {selectedGrantRefs.length === 0 ? (
+                          <p role="alert" className="text-destructive">
+                            Select at least one capability or deny access.
+                          </p>
+                        ) : null}
+                      </div>
+                    </CollapsibleContent>
+                  </div>
+                </Collapsible>
+
+                <Collapsible open={optionsOpen} onOpenChange={setOptionsOpen}>
+                  <div className="rounded-2xl border border-border/80 bg-background/40">
+                    <CollapsibleTrigger className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl px-4 py-2.5 text-left text-sm font-medium text-foreground outline-none hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/30">
+                      <span>Connection note &amp; expiry (optional)</span>
+                      <ChevronDownIcon
+                        aria-hidden="true"
+                        className={cn(
+                          "size-4 shrink-0 text-muted-foreground transition-transform duration-150",
+                          optionsOpen && "rotate-180"
+                        )}
+                      />
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <div className="grid gap-3 border-t border-border/70 px-4 py-3.5 sm:grid-cols-2">
+                        <Field>
+                          <FieldLabel
+                            htmlFor="consent-purpose"
+                            className="text-xs"
+                          >
+                            Purpose note
+                          </FieldLabel>
+                          <Input
+                            id="consent-purpose"
+                            name="purpose"
+                            maxLength={200}
+                            value={purpose}
+                            onChange={(event) =>
+                              setPurpose(event.currentTarget.value)
+                            }
+                            placeholder="e.g. GATE 2027 daily planning"
+                            className="h-10 rounded-xl text-xs"
+                          />
+                        </Field>
+                        <Field>
+                          <FieldLabel
+                            htmlFor="consent-expiry"
+                            className="text-xs"
+                          >
+                            Access duration
+                          </FieldLabel>
+                          <select
+                            id="consent-expiry"
+                            name="expiresInDays"
+                            value={expiresInDays}
+                            onChange={(event) =>
+                              setExpiresInDays(event.currentTarget.value)
+                            }
+                            className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs text-foreground"
+                          >
+                            {existingHasFutureExpiry ? (
+                              <option value="keep">
+                                Keep current expiration
+                              </option>
+                            ) : null}
+                            <option value="never">Until revoked</option>
+                            <option value="30">30 days</option>
+                            <option value="90">90 days</option>
+                            <option value="365">1 year</option>
+                          </select>
+                        </Field>
+                      </div>
+                    </CollapsibleContent>
+                  </div>
+                </Collapsible>
+
+                {needsExpansionConfirmation ? (
+                  <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-brand-amber-line bg-brand-amber-soft p-3.5 text-xs text-foreground">
+                    <input
+                      type="checkbox"
+                      name="confirmExpansion"
+                      value="on"
+                      checked={expansionConfirmed}
+                      onChange={(event) =>
+                        setExpansionConfirmed(event.currentTarget.checked)
+                      }
+                      className="mt-0.5 size-4 rounded border-input accent-primary"
+                    />
+                    <span className="leading-relaxed">
+                      I confirm expanding{" "}
+                      <strong>{consent.clientName}</strong> to the new
+                      workspace or permissions above.
+                    </span>
+                  </label>
+                ) : null}
               </fieldset>
             </FieldGroup>
           ) : null}

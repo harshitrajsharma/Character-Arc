@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma"
+import { evaluateStoredOAuthPolicy } from "@/lib/mcp/credential-policy"
 import { getMcpOAuthConfig } from "@/lib/mcp/oauth/config"
 import {
   MAX_TOKEN_HOOK_BODY_BYTES,
@@ -45,11 +46,22 @@ export async function POST(request: Request) {
           userId_clientId: { userId, clientId },
           approvedAt: { not: null },
           revokedAt: null,
+          providerRevokedAt: null,
           workspace: { archivedAt: null, members: { some: { userId } } },
         },
-        select: { grantVersion: true },
+        select: {
+          grantVersion: true,
+          canWrite: true,
+          approvedAt: true,
+          revokedAt: true,
+          providerRevokedAt: true,
+          grantModel: true,
+          capabilityGrants: true,
+          minRuntimeFloor: true,
+          expiresAt: true,
+        },
       })
-      if (grant) {
+      if (grant && evaluateStoredOAuthPolicy(grant, { requireApprovedAt: true }).valid) {
         claims.aud = config.resource
         claims.character_arc_mcp_grant = grant.grantVersion
       }

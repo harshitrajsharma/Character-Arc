@@ -23,6 +23,7 @@ export async function getMockTestsActionContext(workspaceSlug: string) {
   )
 
   return {
+    userId: workspace.userId,
     workspaceId: workspace.id,
     workspaceSlug: workspace.slug,
     installationId: installation.id,

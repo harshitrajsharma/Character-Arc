@@ -7,8 +7,10 @@ import { createIdempotencyKey } from "@/lib/forms/idempotency-key"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { executeToolAction } from "@/lib/tools/execute-tool-action"
 import { prisma } from "@/lib/prisma"
+import { Prisma } from "@/generated/prisma/client"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { getMockTestsWriteContext } from "@/lib/tools/definitions/mock-tests/action-context"
+import { REVISION_CONFLICT_MESSAGE } from "@/lib/tools/mock-tests/revision-conflict"
 import {
   decimal82Schema,
   idempotencyKeySchema,
@@ -440,6 +442,108 @@ export async function updateAssessmentSharingAction(
       1,
     runId: result.runId,
   }
+}
+
+const updateAssessmentAgentAccessSchema = z.object({
+  workspaceSlug: workspaceSlugSchema,
+  assessmentId: z.string().uuid(),
+  expectedRevision: z.number().int().min(1),
+  allowAgentAccess: z.boolean(),
+})
+
+/**
+ * Authorized native control for workspace owners/editors to allow or restrict
+ * AI agent access on drafts/assessments independently of community visibility
+ * and cloning permissions. Agents cannot invoke this control.
+ */
+export async function updateAssessmentAgentAccessAction(
+  input: z.input<typeof updateAssessmentAgentAccessSchema>
+): Promise<{
+  assessmentId: string
+  allowAgentAccess: boolean
+  revision: number
+}> {
+  const parsed = updateAssessmentAgentAccessSchema.parse(input)
+  const context = await getMockTestsWriteContext(parsed.workspaceSlug)
+
+  const updated = await prisma.$transaction(
+    async (tx) => {
+      const member = await tx.workspaceMember.findFirst({
+        where: {
+          workspaceId: context.workspaceId,
+          userId: context.userId,
+          workspace: { archivedAt: null },
+        },
+        select: { role: true },
+      })
+      if (!member || member.role === "VIEWER") {
+        throw new Error(
+          "You do not have permission to change agent access for this assessment."
+        )
+      }
+
+      const existing = await tx.assessment.findFirst({
+        where: {
+          blockId: parsed.assessmentId,
+          workspaceId: context.workspaceId,
+          status: { not: "ARCHIVED" },
+          block: {
+            workspaceId: context.workspaceId,
+            status: "ACTIVE",
+            archivedAt: null,
+            originToolInstallationId: context.installationId,
+            blockType: { key: "mock-tests.assessment" },
+          },
+        },
+        select: {
+          blockId: true,
+          block: { select: { revision: true } },
+        },
+      })
+      if (!existing) {
+        throw new Error(
+          "This assessment is no longer editable in this workspace."
+        )
+      }
+      if (Number(existing.block.revision) !== parsed.expectedRevision) {
+        throw new Error(REVISION_CONFLICT_MESSAGE)
+      }
+
+      const changed = await tx.block.updateMany({
+        where: {
+          id: parsed.assessmentId,
+          workspaceId: context.workspaceId,
+          status: "ACTIVE",
+          archivedAt: null,
+          originToolInstallationId: context.installationId,
+          revision: BigInt(parsed.expectedRevision),
+        },
+        data: {
+          allowAgentAccess: parsed.allowAgentAccess,
+          revision: { increment: 1 },
+        },
+      })
+      if (changed.count !== 1) {
+        throw new Error(REVISION_CONFLICT_MESSAGE)
+      }
+
+      return {
+        assessmentId: parsed.assessmentId,
+        allowAgentAccess: parsed.allowAgentAccess,
+        revision: parsed.expectedRevision + 1,
+      }
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+  )
+
+  revalidateMockTests(parsed.workspaceSlug)
+  revalidatePath(
+    workspaceRoutes.mockTests.detail(parsed.workspaceSlug, parsed.assessmentId)
+  )
+  revalidatePath(
+    workspaceRoutes.mockTests.edit(parsed.workspaceSlug, parsed.assessmentId)
+  )
+  return updated
 }
 
 const manageAssessmentSchema = revisionActionSchema.extend({

@@ -4,8 +4,13 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
-import { getExamPrepActionContext } from "@/lib/tools/definitions/exam-prep/action-context"
+import {
+  ExamPrepActionContextError,
+  getExamPrepActionContext,
+  getExamPrepWriteContext,
+} from "@/lib/tools/definitions/exam-prep/action-context"
 import { getExamDetail } from "@/lib/tools/definitions/exam-prep/repository"
+import { saveNativeExamSettings } from "@/lib/tools/exam-prep/native-exam-settings"
 import { executeToolAction } from "@/lib/tools/execute-tool-action"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { workspaceSlugSchema } from "@/lib/tools/exam-prep/actions/common"
@@ -506,20 +511,18 @@ export async function updateExamSettingsAction(
   )
 
   try {
-    const context = await getExamPrepActionContext(parsed.data.workspaceSlug)
-    await executeToolAction({
-      toolKey: "core.exam-prep",
-      actionKey: "exam.update-settings",
+    const context = await getExamPrepWriteContext(parsed.data.workspaceSlug)
+    await saveNativeExamSettings({
       workspaceId: context.workspaceId,
       installationId: context.installationId,
-      input: {
+      actorId: context.userId,
+      idempotencyKey: parsed.data.idempotencyKey,
+      settings: {
         examId: parsed.data.examId,
-        title: parsed.data.title,
-        summary: parsed.data.summary,
         examCode: parsed.data.examCode || null,
         conductingBody: parsed.data.conductingBody || null,
-        targetMarks: parsed.data.targetMarks,
-        targetRank: parsed.data.targetRank,
+        targetMarks: parsed.data.targetMarks ?? null,
+        targetRank: parsed.data.targetRank ?? null,
         scheduleStatus: parsed.data.scheduleStatus,
         expectedStartDate: parsed.data.expectedStartDate || null,
         expectedEndDate: parsed.data.expectedEndDate || null,
@@ -528,11 +531,13 @@ export async function updateExamSettingsAction(
         totalMarks: parsed.data.totalMarks || null,
         officialUrl: parsed.data.officialUrl || null,
         scoringRules,
-        allowAgentAccess: parsed.data.allowAgentAccess,
-        visibility: parsed.data.visibility as
-          "PRIVATE" | "WORKSPACE" | "PUBLIC",
       },
-      idempotencyKey: parsed.data.idempotencyKey,
+      governance: {
+        title: parsed.data.title,
+        summary: parsed.data.summary,
+        allowAgentAccess: parsed.data.allowAgentAccess,
+        visibility: parsed.data.visibility,
+      },
     })
 
     revalidatePath("/dashboard")
@@ -553,7 +558,10 @@ export async function updateExamSettingsAction(
       message: "Exam settings updated.",
     }
   } catch (error) {
-    if (error instanceof ToolActionExecutionError) {
+    if (
+      error instanceof ToolActionExecutionError ||
+      error instanceof ExamPrepActionContextError
+    ) {
       return { status: "error", message: error.message }
     }
     return {

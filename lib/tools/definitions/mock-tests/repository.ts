@@ -44,6 +44,7 @@ export type MockTestListItem = {
   taxonomy?: AssessmentTaxonomy
   visibility?: AssessmentVisibility
   allowCloning?: boolean
+  allowAgentAccess?: boolean
   authorName?: string | null
   authorAvatarUrl?: string | null
 }
@@ -185,6 +186,7 @@ export type AssessmentDetail = {
   taxonomy?: AssessmentTaxonomy
   visibility?: AssessmentVisibility
   allowCloning?: boolean
+  allowAgentAccess?: boolean
   authorName?: string | null
   authorAvatarUrl?: string | null
   questions: AssessmentQuestionView[]
@@ -325,6 +327,7 @@ export async function getMockTestsOverview(
             id: true,
             title: true,
             revision: true,
+            allowAgentAccess: true,
             createdAt: true,
             updatedAt: true,
             createdBy: {
@@ -426,6 +429,7 @@ export async function getMockTestsOverview(
       taxonomy,
       visibility,
       allowCloning,
+      allowAgentAccess: block.allowAgentAccess,
       authorName: block.createdBy?.displayName ?? null,
       authorAvatarUrl: block.createdBy?.avatarUrl ?? null,
     }
@@ -491,6 +495,7 @@ export const getAssessmentDetail = cache(
             summary: true,
             properties: true,
             revision: true,
+            allowAgentAccess: true,
             createdAt: true,
             updatedAt: true,
             createdBy: {
@@ -694,6 +699,7 @@ export const getAssessmentDetail = cache(
         typeof blueprintObj.allowCloning === "boolean"
           ? blueprintObj.allowCloning
           : true,
+      allowAgentAccess: assessment.block.allowAgentAccess,
       authorName: assessment.block.createdBy?.displayName ?? null,
       authorAvatarUrl: assessment.block.createdBy?.avatarUrl ?? null,
       questions: assessment.questions.map((row) => ({

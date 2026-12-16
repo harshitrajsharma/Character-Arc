@@ -4,6 +4,7 @@ import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
 import { assessmentAnalysisHint } from "@/components/navigation/breadcrumb-model"
 import {
   ArchiveIcon,
+  BotIcon,
   CheckCircle2Icon,
   FilePenLineIcon,
   GlobeIcon,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
 import { formatAttemptDate, formatAttemptTime } from "@/lib/dates/attempt-date"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { formatNumber } from "@/lib/tools/mock-tests/kind-labels"
@@ -36,6 +38,8 @@ export function AssessmentOverviewCard({
   canWrite,
   workspaceSlug,
   onOpenShare,
+  onToggleAgentAccess,
+  agentAccessPending = false,
   subjectReturnHref,
 }: {
   assessment: AssessmentOverview
@@ -43,6 +47,8 @@ export function AssessmentOverviewCard({
   canWrite: boolean
   workspaceSlug: string
   onOpenShare: () => void
+  onToggleAgentAccess?: (nextAllowed: boolean) => void
+  agentAccessPending?: boolean
   subjectReturnHref?: string | null
 }) {
   const capabilities = assessmentCapabilities({
@@ -157,6 +163,12 @@ export function AssessmentOverviewCard({
               <VisibilityIcon className="size-3.5" aria-hidden="true" />
               {visibility}
             </span>
+            {assessment.allowAgentAccess !== undefined ? (
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <BotIcon className="size-3.5" aria-hidden="true" />
+                {assessment.allowAgentAccess ? "AI enabled" : "AI restricted"}
+              </span>
+            ) : null}
           </div>
         </div>
       </div>
@@ -250,6 +262,31 @@ export function AssessmentOverviewCard({
         <p className="text-xs leading-relaxed text-muted-foreground">
           {stateNote}
         </p>
+        {capabilities.edit &&
+        assessment.allowAgentAccess !== undefined &&
+        onToggleAgentAccess ? (
+          <div className="flex items-center justify-between gap-4 rounded-xl border border-border/70 bg-muted/20 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <label
+                htmlFor="assessment-agent-access"
+                className="flex items-center gap-1.5 text-xs font-medium text-foreground"
+              >
+                <BotIcon className="size-3.5 text-brand-cyan-ink" aria-hidden="true" />
+                Allow AI agent access
+              </label>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                Controls connected MCP assistants separately from community
+                visibility and copy permissions.
+              </p>
+            </div>
+            <Switch
+              id="assessment-agent-access"
+              checked={assessment.allowAgentAccess}
+              disabled={agentAccessPending}
+              onCheckedChange={onToggleAgentAccess}
+            />
+          </div>
+        ) : null}
       </div>
       {activity.active ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-brand-amber-soft p-4 sm:px-6">

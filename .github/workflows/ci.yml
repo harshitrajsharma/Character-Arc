@@ -71,6 +71,8 @@ jobs:
           E2E_BASE_URL: http://127.0.0.1:3000
         run: |
           npm run db:migrate:deploy
+          npm run db:secure-isolation
+          npm run db:check-isolation
           npm run db:sync-registry
           ./node_modules/.bin/next start --hostname 127.0.0.1 --port 3000 > "$RUNNER_TEMP/character-arc.log" 2>&1 &
           server=$!
@@ -120,6 +122,8 @@ jobs:
           export NEXT_PUBLIC_SITE_URL="http://127.0.0.1:3001"
           export ASSESSMENT_WORKER_SECRET="ci-worker-optimization-fixture-secret-32c"
           npm run db:migrate:deploy
+          npm run db:secure-isolation
+          npm run db:check-isolation
           npm run db:sync-registry
           ./node_modules/.bin/next start --hostname 127.0.0.1 --port 3001 > "$RUNNER_TEMP/character-arc-worker.log" 2>&1 &
           server=$!

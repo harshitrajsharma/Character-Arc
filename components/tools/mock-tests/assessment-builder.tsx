@@ -62,6 +62,7 @@ import { createIdempotencyKey } from "@/lib/forms/idempotency-key"
 import {
   saveQuestionsAction,
   updateAssessmentAction,
+  updateAssessmentAgentAccessAction,
   publishAssessmentAction,
 } from "@/lib/tools/mock-tests/actions/assessment-actions"
 import { formatNumber } from "@/lib/tools/mock-tests/kind-labels"
@@ -119,6 +120,7 @@ type SavedSnapshot = {
   passingBenchmark: number
   distinctionBenchmark: number
   calculatorAllowed: boolean
+  allowAgentAccess: boolean
   paperType: PaperType
   examTag: string
   subjectsText: string
@@ -143,6 +145,7 @@ function createSnapshot(
     passingBenchmark: number
     distinctionBenchmark: number
     calculatorAllowed: boolean
+    allowAgentAccess: boolean
     paperType: PaperType
     examTag: string
     subjectsText: string
@@ -158,6 +161,7 @@ function createSnapshot(
     passingBenchmark: fields.passingBenchmark,
     distinctionBenchmark: fields.distinctionBenchmark,
     calculatorAllowed: fields.calculatorAllowed,
+    allowAgentAccess: fields.allowAgentAccess,
     paperType: fields.paperType,
     examTag: fields.examTag,
     subjectsText: fields.subjectsText,
@@ -471,6 +475,9 @@ export function AssessmentBuilder({
   const [calculatorAllowed, setCalculatorAllowed] = useState(
     Boolean(assessment.calculatorAllowed)
   )
+  const [allowAgentAccess, setAllowAgentAccess] = useState(
+    assessment.allowAgentAccess ?? true
+  )
   const [paperType, setPaperType] = useState<PaperType>(
     assessment.taxonomy?.paperType ?? "full_length"
   )
@@ -517,6 +524,7 @@ export function AssessmentBuilder({
         passingBenchmark: assessment.passingBenchmark ?? 33,
         distinctionBenchmark: assessment.distinctionBenchmark ?? 70,
         calculatorAllowed: Boolean(assessment.calculatorAllowed),
+        allowAgentAccess: assessment.allowAgentAccess ?? true,
         paperType: assessment.taxonomy?.paperType ?? "full_length",
         examTag: assessment.taxonomy?.examTag ?? "",
         subjectsText: (assessment.taxonomy?.subjects ?? []).join(", "),
@@ -574,6 +582,7 @@ export function AssessmentBuilder({
           passingBenchmark,
           distinctionBenchmark,
           calculatorAllowed,
+          allowAgentAccess,
           paperType,
           examTag,
           subjectsText,
@@ -590,6 +599,7 @@ export function AssessmentBuilder({
       passingBenchmark,
       distinctionBenchmark,
       calculatorAllowed,
+      allowAgentAccess,
       paperType,
       examTag,
       subjectsText,
@@ -956,63 +966,88 @@ export function AssessmentBuilder({
     let stage = "details"
     try {
       if (isDirty) {
-        const metadata = normalizeAssessmentMetadata({
-          title,
-          instructions,
-          paperType,
-          examTag,
-          subjects: subjectsText,
-          durationMinutes: duration,
-          totalMarks,
-          calculatorAllowed,
-          passingBenchmark: String(passingBenchmark),
-          distinctionBenchmark: String(distinctionBenchmark),
-        })
-        const detailsResult = await updateAssessmentAction({
-          workspaceSlug,
-          assessmentId: assessment.id,
-          expectedRevision: revisionRef.current,
-          title: metadata.title,
-          instructions: instructions.trim() || null,
-          durationMinutes: metadata.durationMinutes,
-          totalMarks: metadata.totalMarks,
-          blueprint: {
-            sections,
-            calculatorAllowed,
-            taxonomy: {
-              paperType,
-              subjectScope:
-                metadata.subjects.length > 1 || paperType === "multi_subject"
-                  ? "multi_subject"
-                  : "single_subject",
-              subjects: metadata.subjects,
-              examTag: metadata.examTag,
-            },
+        const paperChanged = !snapshotsEqual(
+          {
+            ...savedSnapshot,
+            allowAgentAccess: currentSnapshot.allowAgentAccess,
           },
-          passingBenchmark,
-          distinctionBenchmark,
-          idempotencyKey: detailsKey,
-        })
-        revisionRef.current = detailsResult.revision
-        setRevision(detailsResult.revision)
-        setDetailsKey(createIdempotencyKey())
-        stage = "questions"
-        const questionResult = await saveQuestionsAction({
-          workspaceSlug,
-          assessmentId: assessment.id,
-          expectedRevision: revisionRef.current,
-          questions: entries.map((entry) => ({
-            questionId: entry.id,
-            section: entry.section?.trim() || null,
-            position: entry.position,
-            marks: entry.marks,
-            negativeMarks: entry.negativeMarks,
-          })),
-          idempotencyKey: questionsKey,
-        })
-        revisionRef.current = questionResult.revision
-        setRevision(questionResult.revision)
-        setQuestionsKey(createIdempotencyKey())
+          currentSnapshot
+        )
+        const accessChanged =
+          allowAgentAccess !== savedSnapshot.allowAgentAccess
+
+        if (paperChanged) {
+          const metadata = normalizeAssessmentMetadata({
+            title,
+            instructions,
+            paperType,
+            examTag,
+            subjects: subjectsText,
+            durationMinutes: duration,
+            totalMarks,
+            calculatorAllowed,
+            passingBenchmark: String(passingBenchmark),
+            distinctionBenchmark: String(distinctionBenchmark),
+          })
+          const detailsResult = await updateAssessmentAction({
+            workspaceSlug,
+            assessmentId: assessment.id,
+            expectedRevision: revisionRef.current,
+            title: metadata.title,
+            instructions: instructions.trim() || null,
+            durationMinutes: metadata.durationMinutes,
+            totalMarks: metadata.totalMarks,
+            blueprint: {
+              sections,
+              calculatorAllowed,
+              taxonomy: {
+                paperType,
+                subjectScope:
+                  metadata.subjects.length > 1 || paperType === "multi_subject"
+                    ? "multi_subject"
+                    : "single_subject",
+                subjects: metadata.subjects,
+                examTag: metadata.examTag,
+              },
+            },
+            passingBenchmark,
+            distinctionBenchmark,
+            idempotencyKey: detailsKey,
+          })
+          revisionRef.current = detailsResult.revision
+          setRevision(detailsResult.revision)
+          setDetailsKey(createIdempotencyKey())
+          stage = "questions"
+          const questionResult = await saveQuestionsAction({
+            workspaceSlug,
+            assessmentId: assessment.id,
+            expectedRevision: revisionRef.current,
+            questions: entries.map((entry) => ({
+              questionId: entry.id,
+              section: entry.section?.trim() || null,
+              position: entry.position,
+              marks: entry.marks,
+              negativeMarks: entry.negativeMarks,
+            })),
+            idempotencyKey: questionsKey,
+          })
+          revisionRef.current = questionResult.revision
+          setRevision(questionResult.revision)
+          setQuestionsKey(createIdempotencyKey())
+        }
+
+        if (accessChanged) {
+          stage = "details"
+          const accessResult = await updateAssessmentAgentAccessAction({
+            workspaceSlug,
+            assessmentId: assessment.id,
+            expectedRevision: revisionRef.current,
+            allowAgentAccess,
+          })
+          revisionRef.current = accessResult.revision
+          setRevision(accessResult.revision)
+        }
+
         setSavedSnapshot({
           ...currentSnapshot,
           questions: currentSnapshot.questions.map((q) => ({
@@ -1941,6 +1976,8 @@ export function AssessmentBuilder({
                 }
                 calculatorAllowed={calculatorAllowed}
                 setCalculatorAllowed={setCalculatorAllowed}
+                allowAgentAccess={allowAgentAccess}
+                setAllowAgentAccess={setAllowAgentAccess}
               />
             ) : null}
           </fieldset>

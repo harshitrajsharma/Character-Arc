@@ -26,7 +26,8 @@ for (const { manifest, capabilities, handlerVersion } of artifacts) {
     const capability = capabilities[action.key]
     if (
       !capability ||
-      capability.major !== 1 ||
+      !Number.isInteger(capability.major) ||
+      capability.major < 1 ||
       capability.effect !==
         (action.requiredPermissions.every((key) =>
           key.startsWith("blocks.read")
