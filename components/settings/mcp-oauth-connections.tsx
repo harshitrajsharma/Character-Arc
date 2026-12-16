@@ -279,6 +279,8 @@ export function McpOAuthConnections({
             const isLegacy =
               connection.isLegacy ?? connection.grantModel === "LEGACY_COMPAT"
             const isExpired = Boolean(connection.isExpired)
+            const isRevokingThis =
+              revoke.isPending && revoke.variables === connection.id
             return (
               <li
                 key={connection.id}
@@ -353,7 +355,7 @@ export function McpOAuthConnections({
                       key={`${connection.id}:${(connection.capabilityLabels ?? []).map((item) => item.key).join(",")}`}
                       workspaceId={workspaceId}
                       connection={connection}
-                      disabled={revoke.isPending}
+                      disabled={isRevokingThis}
                       onSaved={() => void query.refetch()}
                     />
                   ) : null}
@@ -364,11 +366,11 @@ export function McpOAuthConnections({
                   variant="outline"
                   size="sm"
                   className="min-h-10 w-full shrink-0 sm:min-h-9 sm:w-auto"
-                  disabled={revoke.isPending}
+                  disabled={isRevokingThis}
                   onClick={() => revoke.mutate(connection.id)}
                   aria-label={`Revoke ${connection.clientName}`}
                 >
-                  {revoke.isPending ? (
+                  {isRevokingThis ? (
                     <>
                       <Spinner data-icon="inline-start" />
                       Updating…

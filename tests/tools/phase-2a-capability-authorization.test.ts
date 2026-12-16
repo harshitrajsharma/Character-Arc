@@ -5,6 +5,22 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 mock.module("server-only", () => ({}))
+mock.module("next/navigation", () => ({
+  useRouter: () => ({
+    refresh: () => {},
+    push: () => {},
+    replace: () => {},
+  }),
+  usePathname: () => "/workspace/gate-prep/mock-tests",
+  useSearchParams: () => new URLSearchParams(),
+}))
+
+const { BlueprintFormFields } = await import(
+  "@/components/tools/mock-tests/blueprint-form-fields"
+)
+const { AssessmentOverviewCard } = await import(
+  "@/components/tools/mock-tests/detail/assessment-overview-card"
+)
 
 import {
   buildActiveCapabilityCatalog,
@@ -32,8 +48,6 @@ import { getTrustedToolRelease, listTrustedToolReleases } from "@/lib/tools/regi
 import { backfillLegacyCapabilityGrants } from "@/lib/mcp/capability-backfill"
 import { validateToolActionInput } from "@/lib/tools/action-contract"
 import { examPrepManifest } from "@/lib/tools/definitions/exam-prep/manifest"
-import { BlueprintFormFields } from "@/components/tools/mock-tests/blueprint-form-fields"
-import { AssessmentOverviewCard } from "@/components/tools/mock-tests/detail/assessment-overview-card"
 
 const EXPECTED_OAUTH_READ_TOOLS = [
   "core_exam_prep__exam_get_context",
@@ -546,6 +560,94 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
     )
     expect(draftOverviewHtml).toContain("AI restricted")
     expect(draftOverviewHtml).toContain("Allow AI agent access")
+    expect(draftOverviewHtml).toContain('id="assessment-agent-access"')
     expect(draftOverviewHtml).toContain("Private")
+
+    // Published overview cards also retain inline native AI agent access toggle for writers.
+    const publishedOverviewHtml = renderToStaticMarkup(
+      createElement(AssessmentOverviewCard, {
+        workspaceSlug: "gate-prep",
+        canWrite: true,
+        onOpenShare: () => {},
+        onToggleAgentAccess: () => {},
+        assessment: {
+          id: randomUUID(),
+          title: "Published Mock",
+          summary: null,
+          status: "published",
+          revision: 2,
+          durationMinutes: 60,
+          totalMarks: 100,
+          questionCount: 2,
+          questionMarks: 10,
+          penalty: { minimum: -1, maximum: 0 },
+          instructions: null,
+          passingBenchmark: 33,
+          distinctionBenchmark: 70,
+          publishedAt: "2026-12-16T00:00:00Z",
+          createdAt: "2026-12-15T00:00:00Z",
+          updatedAt: "2026-12-16T00:00:00Z",
+          sections: [],
+          unsectioned: { questionCount: 2, marks: 10 },
+          visibility: "public",
+          allowCloning: true,
+          allowAgentAccess: true,
+          coverage: {
+            items: [],
+            total: 0,
+            page: 1,
+            pageSize: 10,
+            totalPages: 1,
+            unmapped: 0,
+          },
+        },
+        activity: { active: null, latest: null, trend: [], evaluatedCount: 0 },
+      })
+    )
+    expect(publishedOverviewHtml).toContain("AI enabled")
+    expect(publishedOverviewHtml).toContain('id="assessment-agent-access"')
+
+    // Viewer/archived views must never render the write toggle.
+    const viewerOverviewHtml = renderToStaticMarkup(
+      createElement(AssessmentOverviewCard, {
+        workspaceSlug: "gate-prep",
+        canWrite: false,
+        onOpenShare: () => {},
+        onToggleAgentAccess: () => {},
+        assessment: {
+          id: randomUUID(),
+          title: "Viewer Published Mock",
+          summary: null,
+          status: "published",
+          revision: 2,
+          durationMinutes: 60,
+          totalMarks: 100,
+          questionCount: 2,
+          questionMarks: 10,
+          penalty: { minimum: -1, maximum: 0 },
+          instructions: null,
+          passingBenchmark: 33,
+          distinctionBenchmark: 70,
+          publishedAt: "2026-12-16T00:00:00Z",
+          createdAt: "2026-12-15T00:00:00Z",
+          updatedAt: "2026-12-16T00:00:00Z",
+          sections: [],
+          unsectioned: { questionCount: 2, marks: 10 },
+          visibility: "public",
+          allowCloning: true,
+          allowAgentAccess: true,
+          coverage: {
+            items: [],
+            total: 0,
+            page: 1,
+            pageSize: 10,
+            totalPages: 1,
+            unmapped: 0,
+          },
+        },
+        activity: { active: null, latest: null, trend: [], evaluatedCount: 0 },
+      })
+    )
+    expect(viewerOverviewHtml).not.toContain('id="assessment-agent-access"')
   })
 })

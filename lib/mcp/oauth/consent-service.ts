@@ -276,6 +276,10 @@ export async function loadMcpOAuthConsent(
         : {}),
       purpose: existingRow.purpose ?? null,
       expiresAt: existingRow.expiresAt?.toISOString() ?? null,
+      isExpired: Boolean(
+        existingRow.expiresAt &&
+          existingRow.expiresAt.getTime() <= Date.now()
+      ),
     }
     if (existingRow.revokedAt && !existingRow.providerRevokedAt) {
       existingConnection = { state: "pending_provider_disconnect", ...common }
@@ -426,7 +430,10 @@ function parseOptionalExpiryDays(
   }
   if (typeof raw !== "string") return { ok: false }
   const trimmed = raw.trim()
-  if (trimmed === "" || trimmed === "never") {
+  if (trimmed === "" || trimmed === "keep") {
+    return { ok: true, expiresAt: null, provided: false }
+  }
+  if (trimmed === "never") {
     return { ok: true, expiresAt: null, provided: true }
   }
   if (!/^\d+$/.test(trimmed)) return { ok: false }
@@ -632,16 +639,28 @@ export async function decideMcpOAuthConsentWithDeps(
           }
 
           const existingGrants = resolveConnectionEffectiveGrants(existing) ?? []
-          const existingPolicyValid = evaluateStoredOAuthPolicy(existing, {
+          const existingPolicy = evaluateStoredOAuthPolicy(existing, {
             requireApprovedAt: true,
-          }).valid
-          const sameAuthority =
-            existingPolicyValid &&
+          })
+          const existingExpired =
+            !existingPolicy.valid &&
+            existingPolicy.reason === "credential_expired"
+          const sameAuthorityGrants =
             existing.workspaceId === workspaceId &&
             existing.canWrite === canWrite &&
-            areCapabilityGrantSetsEqual(existingGrants, requestedGrants) &&
-            (!purposeProvided || purpose === (existing.purpose ?? null)) &&
-            !expiryParsed.provided
+            areCapabilityGrantSetsEqual(existingGrants, requestedGrants)
+          const purposeChanged =
+            purposeProvided && purpose !== (existing.purpose ?? null)
+          const expiryChanged =
+            expiryParsed.provided &&
+            (expiryParsed.expiresAt === null
+              ? existing.expiresAt !== null
+              : true)
+          const sameAuthority =
+            existingPolicy.valid &&
+            sameAuthorityGrants &&
+            !purposeChanged &&
+            !expiryChanged
 
           if (sameAuthority) {
             return {
@@ -657,7 +676,16 @@ export async function decideMcpOAuthConsentWithDeps(
             previousWorkspaceId: existing.workspaceId,
             nextWorkspaceId: workspaceId,
           })
-          if (!confirmGrantChange && !confirmExpansion) {
+          // Allow renewing an expired connection or updating optional note/expiry
+          // without triggering an authority conflict, while keeping unconfirmed
+          // workspace/capability switches and material expansions guarded.
+          const requiresGrantChangeConfirmation =
+            !sameAuthorityGrants && !existingExpired
+          if (
+            requiresGrantChangeConfirmation &&
+            !confirmGrantChange &&
+            !confirmExpansion
+          ) {
             return {
               ok: false as const,
               error: buildConsentError("permission_conflict", {
@@ -707,7 +735,9 @@ export async function decideMcpOAuthConsentWithDeps(
             purpose: purposeProvided ? (purpose ?? null) : (existing.purpose ?? null),
             expiresAt: expiryParsed.provided
               ? expiryParsed.expiresAt
-              : (existing.expiresAt ?? null),
+              : existingExpired
+                ? null
+                : (existing.expiresAt ?? null),
           }
         }
 

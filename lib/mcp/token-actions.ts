@@ -346,6 +346,25 @@ export async function rotateMcpToken(input: {
       if (!existing) {
         throw new Error("The key is no longer active in this workspace.")
       }
+      const existingFloor = existing.minRuntimeFloor ?? 1
+      if (
+        !Number.isInteger(existingFloor) ||
+        existingFloor < 1 ||
+        existingFloor > SUPPORTED_CAPABILITY_RUNTIME_FLOOR
+      ) {
+        throw new Error(
+          "This key requires a newer runtime floor and cannot be rotated on this deployment."
+        )
+      }
+      const existingExpired =
+        existing.expiresAt !== null &&
+        existing.expiresAt !== undefined &&
+        existing.expiresAt.getTime() <= now.getTime()
+      if (existingExpired && parsed.data.expiresInDays === undefined) {
+        throw new Error(
+          "This key has expired. Choose a new expiration setting before rotating it."
+        )
+      }
 
       const catalog = buildActiveCapabilityCatalog()
       let resolvedGrants: CapabilityGrantRef[]
@@ -389,9 +408,7 @@ export async function rotateMcpToken(input: {
           ? parsed.data.expiresInDays
             ? new Date(Date.now() + parsed.data.expiresInDays * 86_400_000)
             : null
-          : existing.expiresAt && existing.expiresAt.getTime() > now.getTime()
-            ? existing.expiresAt
-            : null
+          : existing.expiresAt
 
       const revoked = await tx.mcpToken.updateMany({
         where: {

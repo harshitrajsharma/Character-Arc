@@ -80,8 +80,10 @@ const initialActionState: McpConsentActionState = { status: "idle" }
 
 export function ConsentFlow({
   consent,
+  defaultOptionsOpen = false,
 }: {
   consent: McpOAuthConsentDetails
+  defaultOptionsOpen?: boolean
 }) {
   const availableCapabilities =
     consent.availableCapabilities && consent.availableCapabilities.length > 0
@@ -176,10 +178,18 @@ export function ConsentFlow({
   const [preferredReadOnly, setPreferredReadOnly] = useState<boolean>(
     defaultMode === "read" && workspaceAllowsWrite
   )
+  const existingIsExpired = Boolean(existing?.isExpired)
+  const existingHasFutureExpiry = Boolean(
+    existing?.state === "active" && existing.expiresAt && !existingIsExpired
+  )
+  const initialExpiresOption = existingHasFutureExpiry ? "keep" : "never"
+
   const [purpose, setPurpose] = useState<string>(existing?.purpose ?? "")
-  const [expiresInDays, setExpiresInDays] = useState<string>("")
+  const [expiresInDays, setExpiresInDays] = useState<string>(
+    initialExpiresOption
+  )
   const [customizeOpen, setCustomizeOpen] = useState(false)
-  const [optionsOpen, setOptionsOpen] = useState(false)
+  const [optionsOpen, setOptionsOpen] = useState(defaultOptionsOpen)
   const [scopesOpen, setScopesOpen] = useState(false)
   const [expansionConfirmed, setExpansionConfirmed] = useState(false)
   const [pendingDecision, setPendingDecision] = useState<
@@ -230,6 +240,16 @@ export function ConsentFlow({
       !hasOriginConflict &&
       (existing.workspaceId !== selectedWorkspaceId ||
         !areCapabilityGrantSetsEqual(existingGrantRefs, selectedGrantRefs))
+  )
+  const hasMetadataChange = Boolean(
+    existing?.state === "active" &&
+      !hasOriginConflict &&
+      ((purpose.trim() || null) !== (existing.purpose ?? null) ||
+        (expiresInDays !== "keep" &&
+          !(expiresInDays === "never" && !existing.expiresAt)))
+  )
+  const needsConfirmGrantChange = Boolean(
+    hasAuthorityChange || hasMetadataChange || existingIsExpired
   )
   const needsExpansionConfirmation = Boolean(
     hasAuthorityChange && grantDiff?.isMaterialExpansion
@@ -530,17 +550,24 @@ export function ConsentFlow({
               <span>
                 {needsExpansionConfirmation
                   ? "Review expanded workspace permissions"
-                  : hasAuthorityChange
-                    ? "Reducing existing connection access"
-                    : "Already connected to this workspace"}
+                  : existingIsExpired
+                    ? "Previous connection expired"
+                    : hasAuthorityChange
+                      ? "Reducing existing connection access"
+                      : hasMetadataChange
+                        ? "Updating connection details"
+                        : "Already connected to this workspace"}
               </span>
+              {existingIsExpired ? (
+                <Badge variant="destructive">Expired</Badge>
+              ) : null}
               {existing.grantModel === "LEGACY_COMPAT" ? (
                 <Badge variant="outline">Legacy connection</Badge>
               ) : null}
             </AlertTitle>
             <AlertDescription className="space-y-2">
               <p>
-                Currently authorized on{" "}
+                {existingIsExpired ? "Previously" : "Currently"} authorized on{" "}
                 <strong>{existing.workspaceName ?? "this workspace"}</strong>{" "}
                 with{" "}
                 <strong>
@@ -549,9 +576,13 @@ export function ConsentFlow({
                 .{" "}
                 {needsExpansionConfirmation
                   ? "This change grants additional capabilities or switches workspaces. Confirm below to apply, or click Deny to preserve your current grant."
-                  : hasAuthorityChange
-                    ? "Approving narrows this application's capabilities while keeping its workspace connection active."
-                    : "Approving with these same settings preserves your active connection."}
+                  : existingIsExpired
+                    ? "Your previous authorization expired. Approving renews access with the permissions selected below."
+                    : hasAuthorityChange
+                      ? "Approving narrows this application's capabilities while keeping its workspace connection active."
+                      : hasMetadataChange
+                        ? "Approving updates this connection's note or expiration while keeping your selected permissions active."
+                        : "Approving with these same settings preserves your active connection."}
               </p>
               {needsExpansionConfirmation && grantDiff ? (
                 <div className="space-y-1 text-xs">
@@ -831,7 +862,7 @@ export function ConsentFlow({
                     <input key={key} type="hidden" name="capability" value={key} />
                   )
                 })}
-                {hasAuthorityChange ? (
+                {needsConfirmGrantChange ? (
                   <input type="hidden" name="confirmGrantChange" value="on" />
                 ) : null}
 
@@ -996,6 +1027,11 @@ export function ConsentFlow({
                             }
                             className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs text-foreground"
                           >
+                            {existingHasFutureExpiry ? (
+                              <option value="keep">
+                                Keep current expiration
+                              </option>
+                            ) : null}
                             <option value="never">Until revoked</option>
                             <option value="30">30 days</option>
                             <option value="90">90 days</option>

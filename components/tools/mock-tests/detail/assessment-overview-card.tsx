@@ -263,13 +263,12 @@ export function AssessmentOverviewCard({
           {stateNote}
         </p>
         {capabilities.edit &&
-        assessment.status === "draft" &&
         assessment.allowAgentAccess !== undefined &&
         onToggleAgentAccess ? (
           <div className="flex items-center justify-between gap-4 rounded-xl border border-border/70 bg-muted/20 px-3.5 py-2.5">
             <div className="min-w-0">
               <label
-                htmlFor="assessment-draft-agent-access"
+                htmlFor="assessment-agent-access"
                 className="flex items-center gap-1.5 text-xs font-medium text-foreground"
               >
                 <BotIcon className="size-3.5 text-brand-cyan-ink" aria-hidden="true" />
@@ -281,7 +280,7 @@ export function AssessmentOverviewCard({
               </p>
             </div>
             <Switch
-              id="assessment-draft-agent-access"
+              id="assessment-agent-access"
               checked={assessment.allowAgentAccess}
               disabled={agentAccessPending}
               onCheckedChange={onToggleAgentAccess}

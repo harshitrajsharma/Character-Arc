@@ -450,6 +450,7 @@ export function SettingsDialog({
         await keyQuery.refetch()
         setLatestKey(replacement.rawSecret)
         setTokenToRotate(null)
+        setRotateExpiryDays("90")
         toast.success("Key rotated. Update your client with the new secret.")
       } catch (error) {
         toast.error(
@@ -935,6 +936,7 @@ export function SettingsDialog({
                   }}
                   onRotate={(token, trigger) => {
                     confirmationTrigger.current = trigger
+                    setRotateExpiryDays("90")
                     setTokenToRotate(token)
                   }}
                   onRevoke={(token, trigger) => {
@@ -1220,7 +1222,12 @@ export function SettingsDialog({
       {/* Rotate Key Confirmation */}
       <AlertDialog
         open={Boolean(tokenToRotate)}
-        onOpenChange={(next) => !next && setTokenToRotate(null)}
+        onOpenChange={(next) => {
+          if (!next) {
+            setTokenToRotate(null)
+            setRotateExpiryDays("90")
+          }
+        }}
       >
         <AlertDialogContent
           finalFocus={confirmationTrigger}

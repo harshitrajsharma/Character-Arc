@@ -41,6 +41,7 @@ export type ExistingConsentConnection = {
   capabilityGrants?: readonly CapabilityGrantRef[]
   purpose?: string | null
   expiresAt?: string | null
+  isExpired?: boolean
 }
 
 export type McpOAuthConsentDetails = {

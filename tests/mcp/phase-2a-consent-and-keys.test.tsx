@@ -6,6 +6,21 @@ import { renderToStaticMarkup } from "react-dom/server"
 import type { PrismaClient } from "@/generated/prisma/client"
 
 mock.module("server-only", () => ({}))
+mock.module("@/lib/mcp/oauth/connection-actions", () => ({
+  decideMcpOAuthConsent: async () => ({ status: "idle" as const }),
+  switchConsentAccount: async () => undefined,
+  getMcpOAuthConnections: async () => ({
+    enabled: true,
+    endpoint: "https://study.example/api/mcp",
+    connections: [],
+  }),
+  revokeMcpOAuthConnection: async () => ({ providerDisconnected: true }),
+  reduceMcpOAuthConnectionAccess: async () => ({
+    updated: true,
+    canWrite: false,
+    effectiveToolCount: 12,
+  }),
+}))
 
 const {
   decideMcpOAuthConsentWithDeps,
@@ -15,6 +30,7 @@ const {
   getLegacyOAuthReadGrants,
   getLegacyOAuthWriteGrants,
 } = await import("@/lib/tools/capability-catalog")
+const { ConsentFlow } = await import("@/components/integrations/consent-flow")
 const { McpSettingsPanel } = await import(
   "@/components/settings/mcp-settings-panel"
 )
@@ -22,6 +38,73 @@ import type {
   ConsentServiceDependencies,
   OAuthProviderClient,
 } from "@/lib/mcp/oauth/consent-service"
+
+function decodeHtmlEntities(value: string) {
+  return value
+    .replaceAll("&amp;", "&")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#x27;", "'")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+}
+
+function readAttr(tag: string, attr: string): string | null {
+  const match = new RegExp(`\\b${attr}="([^"]*)"`, "i").exec(tag)
+  return match ? decodeHtmlEntities(match[1]) : null
+}
+
+function hasBoolAttr(tag: string, attr: string): boolean {
+  return new RegExp(`(?:^|\\s)${attr}(?:=|\\s|>|$)`, "i").test(tag)
+}
+
+function extractConsentDecisionForm(
+  html: string,
+  decision: "approve" | "deny"
+): FormData {
+  const formMatch = /<form\b[\s\S]*?<button[^>]*name="decision"[\s\S]*?<\/form>/i.exec(
+    html
+  )
+  if (!formMatch) {
+    throw new Error("Could not locate ConsentFlow decision <form> markup.")
+  }
+  const formHtml = formMatch[0]
+  const formData = new FormData()
+
+  for (const inputMatch of formHtml.matchAll(/<input\b[^>]*>/gi)) {
+    const tag = inputMatch[0]
+    if (hasBoolAttr(tag, "disabled")) continue
+    const name = readAttr(tag, "name")
+    if (!name) continue
+    const type = (readAttr(tag, "type") ?? "text").toLowerCase()
+    const value = readAttr(tag, "value") ?? ""
+    if (type === "radio" || type === "checkbox") {
+      if (hasBoolAttr(tag, "checked")) {
+        formData.append(name, value || "on")
+      }
+    } else {
+      formData.append(name, value)
+    }
+  }
+
+  for (const selectMatch of formHtml.matchAll(
+    /<select\b([^>]*)>([\s\S]*?)<\/select>/gi
+  )) {
+    const selectAttrs = selectMatch[1]
+    if (hasBoolAttr(selectAttrs, "disabled")) continue
+    const name = readAttr(selectAttrs, "name")
+    if (!name) continue
+    const options = [...selectMatch[2].matchAll(/<option\b([^>]*)>/gi)]
+    const selectedOption =
+      options.find((opt) => hasBoolAttr(opt[1], "selected")) ?? options[0]
+    if (selectedOption) {
+      const value = readAttr(selectedOption[1], "value")
+      if (value !== null) formData.append(name, value)
+    }
+  }
+
+  formData.set("decision", decision)
+  return formData
+}
 
 describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
   test("consent material expansion requires confirmation, preserves active grant on cancel or provider failure, and narrows cleanly", async () => {
@@ -271,6 +354,166 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
       status: "error",
       error: { code: "permission_conflict" },
     })
+
+    // 8. Rendered ConsentFlow renews an expired connection cleanly without conflict and clears stale expiry.
+    const expiredAt = new Date(Date.now() - 86_400_000)
+    row = {
+      ...row,
+      workspaceId: wsOwnerId,
+      canWrite: false,
+      capabilityGrants: getLegacyOAuthReadGrants(),
+      purpose: "Daily review",
+      expiresAt: expiredAt,
+      grantVersion: randomUUID(),
+    }
+    const expiredLoaded = await loadMcpOAuthConsent("authz_phase2a_expired", deps)
+    expect(expiredLoaded.status).toBe("ready")
+    if (expiredLoaded.status !== "ready") return
+    expect(expiredLoaded.consent.existingConnection?.isExpired).toBe(true)
+
+    const expiredHtml = renderToStaticMarkup(
+      <ConsentFlow
+        consent={expiredLoaded.consent}
+        defaultOptionsOpen={true}
+      />
+    )
+    expect(expiredHtml).toContain("Previous connection expired")
+    expect(expiredHtml).toContain("Expired")
+    expect(expiredHtml).not.toContain('name="confirmExpansion"')
+    expect(expiredHtml).toMatch(
+      /<option\b(?=[^>]*value="never")(?=[^>]*selected(?:=|""|\s|>))[^>]*>/
+    )
+    expect(expiredHtml).not.toContain('value="keep"')
+
+    const expiredSubmitForm = extractConsentDecisionForm(expiredHtml, "approve")
+    const renewedFromVersion = row.grantVersion
+    await expect(
+      decideMcpOAuthConsentWithDeps(
+        "authz_phase2a_expired",
+        expiredSubmitForm,
+        deps
+      )
+    ).rejects.toThrow("__REDIRECT__:https://chatgpt.com/connector/oauth?code=ok")
+    expect(row.grantVersion).not.toBe(renewedFromVersion)
+    expect(row.expiresAt).toBeNull()
+
+    // Also renewing an expired connection with collapsed form (no expiresInDays or confirmGrantChange) succeeds and clears past expiry.
+    const secondExpiredAt = new Date(Date.now() - 120_000)
+    row = { ...row, expiresAt: secondExpiredAt, grantVersion: randomUUID() }
+    const collapsedExpiredLoaded = await loadMcpOAuthConsent(
+      "authz_phase2a_expired_collapsed",
+      deps
+    )
+    expect(collapsedExpiredLoaded.status).toBe("ready")
+    if (collapsedExpiredLoaded.status !== "ready") return
+    const collapsedExpiredHtml = renderToStaticMarkup(
+      <ConsentFlow consent={collapsedExpiredLoaded.consent} />
+    )
+    const collapsedExpiredForm = extractConsentDecisionForm(
+      collapsedExpiredHtml,
+      "approve"
+    )
+    collapsedExpiredForm.delete("confirmGrantChange")
+    await expect(
+      decideMcpOAuthConsentWithDeps(
+        "authz_phase2a_expired_collapsed",
+        collapsedExpiredForm,
+        deps
+      )
+    ).rejects.toThrow("__REDIRECT__:https://chatgpt.com/connector/oauth?code=ok")
+    expect(row.expiresAt).toBeNull()
+
+    // 9. Expired connection STILL blocks unconfirmed material expansion (Read-only -> Write without confirmExpansion).
+    row = {
+      ...row,
+      canWrite: false,
+      capabilityGrants: getLegacyOAuthReadGrants(),
+      expiresAt: secondExpiredAt,
+      grantVersion: randomUUID(),
+    }
+    const preExpandExpiredVersion = row.grantVersion
+    const unconfirmedExpiredExpand = extractConsentDecisionForm(
+      expiredHtml,
+      "approve"
+    )
+    unconfirmedExpiredExpand.set("mode", "write")
+    unconfirmedExpiredExpand.delete("capability")
+    for (const grant of getLegacyOAuthWriteGrants()) {
+      unconfirmedExpiredExpand.append("capability", `${grant.id}@${grant.major}`)
+    }
+    const blockedExpiredExpand = await decideMcpOAuthConsentWithDeps(
+      "authz_phase2a_expired_expand",
+      unconfirmedExpiredExpand,
+      deps
+    )
+    expect(blockedExpiredExpand).toMatchObject({
+      status: "error",
+      error: { code: "permission_conflict", title: "Confirm permission expansion" },
+    })
+    expect(row.grantVersion).toBe(preExpandExpiredVersion)
+    expect(row.canWrite).toBe(false)
+
+    // 10. Re-consenting an active unexpired connection while editing purpose and expiresInDays="90" succeeds without false conflict.
+    row = {
+      ...row,
+      canWrite: true,
+      capabilityGrants: getLegacyOAuthWriteGrants(),
+      purpose: "Daily review",
+      expiresAt: new Date(Date.now() + 7 * 86_400_000),
+      grantVersion: randomUUID(),
+    }
+    const activeLoaded = await loadMcpOAuthConsent("authz_phase2a_meta", deps)
+    expect(activeLoaded.status).toBe("ready")
+    if (activeLoaded.status !== "ready") return
+    expect(activeLoaded.consent.existingConnection?.isExpired).toBe(false)
+
+    // Fresh consent without an existing connection selects "never" (Until revoked) by default.
+    const freshHtml = renderToStaticMarkup(
+      <ConsentFlow
+        consent={{ ...activeLoaded.consent, existingConnection: null }}
+        defaultOptionsOpen={true}
+      />
+    )
+    expect(freshHtml).toMatch(
+      /<option\b(?=[^>]*value="never")(?=[^>]*selected(?:=|""|\s|>))[^>]*>/
+    )
+
+    const activeHtml = renderToStaticMarkup(
+      <ConsentFlow consent={activeLoaded.consent} defaultOptionsOpen={true} />
+    )
+    expect(activeHtml).toMatch(
+      /<option\b(?=[^>]*value="keep")(?=[^>]*selected(?:=|""|\s|>))[^>]*>/
+    )
+    const metaForm = extractConsentDecisionForm(activeHtml, "approve")
+    expect(metaForm.has("confirmGrantChange")).toBe(false)
+    metaForm.set("purpose", "Edited note for 90d window")
+    metaForm.set("expiresInDays", "90")
+    const beforeMetaVersion = row.grantVersion
+    await expect(
+      decideMcpOAuthConsentWithDeps("authz_phase2a_meta", metaForm, deps)
+    ).rejects.toThrow("__REDIRECT__:https://chatgpt.com/connector/oauth?code=ok")
+    expect(row.grantVersion).not.toBe(beforeMetaVersion)
+    expect(row.purpose).toBe("Edited note for 90d window")
+    expect(row.expiresAt).toBeInstanceOf(Date)
+    expect(row.expiresAt!.getTime()).toBeGreaterThan(Date.now() + 80 * 86_400_000)
+
+    // Untouched "never" option on an already non-expiring connection preserves grantVersion without unnecessary rotation.
+    row = { ...row, expiresAt: null }
+    const noExpiryLoaded = await loadMcpOAuthConsent("authz_phase2a_keep_never", deps)
+    expect(noExpiryLoaded.status).toBe("ready")
+    if (noExpiryLoaded.status !== "ready") return
+    const noExpiryHtml = renderToStaticMarkup(
+      <ConsentFlow consent={noExpiryLoaded.consent} defaultOptionsOpen={true} />
+    )
+    expect(noExpiryHtml).toMatch(
+      /<option\b(?=[^>]*value="never")(?=[^>]*selected(?:=|""|\s|>))[^>]*>/
+    )
+    const noExpiryForm = extractConsentDecisionForm(noExpiryHtml, "approve")
+    const preservedEpoch = row.grantVersion
+    await expect(
+      decideMcpOAuthConsentWithDeps("authz_phase2a_keep_never", noExpiryForm, deps)
+    ).rejects.toThrow("__REDIRECT__:https://chatgpt.com/connector/oauth?code=ok")
+    expect(row.grantVersion).toBe(preservedEpoch)
   })
 
   test("scoped developer key creation, rotation, hashing, expiry, and UI metadata preserve boundaries", async () => {
@@ -444,10 +687,80 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
     expect(keyStore.get(legacyId)?.revokedAt).toBeInstanceOf(Date)
     expect(rotated.rawSecret).not.toContain("legacy-hash")
 
+    // Rotating an already-expired token without explicit expiresInDays must reject and preserve the existing row.
+    const expiredTokenId = randomUUID()
+    keyStore.set(expiredTokenId, {
+      id: expiredTokenId,
+      workspaceId,
+      createdById: userId,
+      name: "Expired CI Key",
+      purpose: "Short-lived task",
+      profileKey: "read_only",
+      keyHash: "expired-hash",
+      keyPrefix: "mcp_sec_expired",
+      grantModel: "CAPABILITY_GRANTS",
+      capabilityGrants: [{ id: "study.context.read", major: 1 }],
+      grantVersion: randomUUID(),
+      minRuntimeFloor: 2,
+      expiresAt: new Date(Date.now() - 60_000),
+      rotatedFromId: null,
+      createdAt: new Date("2026-11-01T00:00:00Z"),
+      lastUsedAt: null,
+      revokedAt: null,
+    })
+    await expect(
+      rotateMcpToken({
+        workspaceId,
+        tokenId: expiredTokenId,
+      })
+    ).rejects.toThrow("expired")
+    expect(keyStore.get(expiredTokenId)?.revokedAt).toBeNull()
+
+    // Rotating a key whose minRuntimeFloor exceeds SUPPORTED_CAPABILITY_RUNTIME_FLOOR must reject cleanly.
+    const futureFloorTokenId = randomUUID()
+    keyStore.set(futureFloorTokenId, {
+      id: futureFloorTokenId,
+      workspaceId,
+      createdById: userId,
+      name: "Future Floor Key",
+      purpose: null,
+      profileKey: "read_only",
+      keyHash: "future-floor-hash",
+      keyPrefix: "mcp_sec_future",
+      grantModel: "CAPABILITY_GRANTS",
+      capabilityGrants: [{ id: "study.context.read", major: 1 }],
+      grantVersion: randomUUID(),
+      minRuntimeFloor: 99,
+      expiresAt: null,
+      rotatedFromId: null,
+      createdAt: new Date("2026-12-16T00:00:00Z"),
+      lastUsedAt: null,
+      revokedAt: null,
+    })
+    await expect(
+      rotateMcpToken({
+        workspaceId,
+        tokenId: futureFloorTokenId,
+        expiresInDays: 30,
+      })
+    ).rejects.toThrow("runtime floor")
+    expect(keyStore.get(futureFloorTokenId)?.revokedAt).toBeNull()
+
+    // Rotating the expired token with an explicit expiration window succeeds with bounded expiry.
+    const rotatedExpired = await rotateMcpToken({
+      workspaceId,
+      tokenId: expiredTokenId,
+      expiresInDays: 30,
+    })
+    expect(rotatedExpired.rotatedFromId).toBe(expiredTokenId)
+    expect(rotatedExpired.expiresAt).not.toBeNull()
+    expect(keyStore.get(expiredTokenId)?.revokedAt).toBeInstanceOf(Date)
+
     const listed = await listMcpTokens(workspaceId)
-    expect(listed).toHaveLength(2)
+    expect(listed).toHaveLength(4)
     expect(JSON.stringify(listed)).not.toContain(created.rawSecret)
     expect(JSON.stringify(listed)).not.toContain(rotated.rawSecret)
+    expect(JSON.stringify(listed)).not.toContain(rotatedExpired.rawSecret)
 
     const queryClient = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity } },
