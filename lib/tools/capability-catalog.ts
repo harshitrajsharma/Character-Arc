@@ -1,5 +1,9 @@
 import { formatMcpToolName } from "@/lib/mcp/contracts"
-import type { CapabilityDeclaration } from "./capabilities"
+import {
+  isCapabilityDeveloperKeyEligible,
+  isCapabilityOAuthEligible,
+  type CapabilityDeclaration,
+} from "./capabilities"
 import {
   getTrustedToolRelease,
   listTrustedToolReleases,
@@ -40,6 +44,8 @@ export type CapabilityCatalogEntry = {
   toolCount: number
   legacyOAuth: CapabilityDeclaration["legacyOAuth"]
   legacyDeveloperKey: boolean
+  oauthEligible: boolean
+  developerKeyEligible: boolean
   title: string
   description: string
   categoryLabel: string
@@ -66,6 +72,7 @@ export type ConsentCapabilityGroup = {
   major: number
   key: string
   effect: "read" | "mutate"
+  minimumRole: CapabilityDeclaration["minimumRole"]
   title: string
   description: string
   categoryLabel: string
@@ -154,16 +161,40 @@ const CAPABILITY_UI_DESCRIPTIONS: Record<string, CapabilityUiDescription> = {
       "Create and update questions and solutions in the workspace question bank.",
     categoryLabel: "Mock Tests",
   },
+  "assessment.bank.batch": {
+    title: "Batch create question bank items",
+    description:
+      "Atomically create up to 20 validated questions and solutions in the workspace bank.",
+    categoryLabel: "Mock Tests",
+  },
   "assessment.draft.create": {
     title: "Create draft mock tests",
     description:
       "Create new draft mock test blueprints in the authorized workspace.",
     categoryLabel: "Mock Tests",
   },
-  "assessment.draft.edit": {
-    title: "Configure & assemble mock tests",
+  "assessment.draft.author": {
+    title: "Configure & assemble mock test drafts",
     description:
-      "Update draft metadata, add or reorder questions, and clone accessible papers.",
+      "Update draft metadata, sections, and question ordering on accessible mock tests (excluding visibility, cloning, and publish state).",
+    categoryLabel: "Mock Tests",
+  },
+  "assessment.draft.compose": {
+    title: "Compose complete mock test papers",
+    description:
+      "Create draft papers with inline/bank questions and apply bounded edits, reordering, and section updates.",
+    categoryLabel: "Mock Tests",
+  },
+  "assessment.readiness.read": {
+    title: "Validate mock test readiness",
+    description:
+      "Run server-side readiness checks on accessible mock tests without exposing solutions or publishing.",
+    categoryLabel: "Mock Tests",
+  },
+  "assessment.draft.edit": {
+    title: "Legacy draft paper edits & cloning",
+    description:
+      "Create-and-attach questions, rename papers, unlink questions, and clone accessible papers.",
     categoryLabel: "Mock Tests",
   },
   "assessment.publish.legacy": {
@@ -280,6 +311,8 @@ export function buildActiveCapabilityCatalog(
     wireNames: Set<string>
     legacyOAuth: CapabilityDeclaration["legacyOAuth"]
     legacyDeveloperKey: boolean
+    oauthEligible: boolean
+    developerKeyEligible: boolean
   }
 
   const byKey = new Map<string, Accumulator>()
@@ -291,6 +324,8 @@ export function buildActiveCapabilityCatalog(
       if (!capability || !isValidCapabilityMajor(capability.major)) continue
       const key = formatCapabilityKey(capability)
       const wireName = formatMcpToolName(toolKey, action.key)
+      const capOAuthEligible = isCapabilityOAuthEligible(capability)
+      const capDevKeyEligible = isCapabilityDeveloperKeyEligible(capability)
       const existing = byKey.get(key)
       if (!existing) {
         byKey.set(key, {
@@ -304,6 +339,8 @@ export function buildActiveCapabilityCatalog(
           wireNames: new Set([wireName]),
           legacyOAuth: capability.legacyOAuth,
           legacyDeveloperKey: capability.legacyDeveloperKey,
+          oauthEligible: capOAuthEligible,
+          developerKeyEligible: capDevKeyEligible,
         })
       } else {
         existing.toolKeys.add(toolKey)
@@ -321,6 +358,9 @@ export function buildActiveCapabilityCatalog(
         if (!capability.legacyDeveloperKey) {
           existing.legacyDeveloperKey = false
         }
+        existing.oauthEligible = existing.oauthEligible || capOAuthEligible
+        existing.developerKeyEligible =
+          existing.developerKeyEligible || capDevKeyEligible
         if (capability.legacyOAuth === null) {
           existing.legacyOAuth = null
         } else if (
@@ -352,6 +392,8 @@ export function buildActiveCapabilityCatalog(
         toolCount: wireNames.length,
         legacyOAuth: item.legacyOAuth,
         legacyDeveloperKey: item.legacyDeveloperKey,
+        oauthEligible: item.oauthEligible,
+        developerKeyEligible: item.developerKeyEligible,
         title: copy.title,
         description: copy.description,
         categoryLabel: copy.categoryLabel,
@@ -483,16 +525,16 @@ export function parseCapabilityGrants(
       return { valid: false, reason: "unsupported_capability_grant" }
     }
     if (options.surface === "oauth") {
-      if (catalogEntry.legacyOAuth === null) {
+      if (!catalogEntry.oauthEligible) {
         return { valid: false, reason: "capability_not_oauth_eligible" }
       }
       if (
         options.oauthMode === "read" &&
-        (catalogEntry.effect !== "read" || catalogEntry.legacyOAuth !== "read")
+        catalogEntry.effect !== "read"
       ) {
         return { valid: false, reason: "write_capability_on_read_grant" }
       }
-    } else if (!catalogEntry.legacyDeveloperKey) {
+    } else if (!catalogEntry.developerKeyEligible) {
       return { valid: false, reason: "capability_not_key_eligible" }
     }
 
@@ -509,12 +551,13 @@ export function listOAuthConsentCapabilities(
   catalog: readonly CapabilityCatalogEntry[] = buildActiveCapabilityCatalog()
 ): ConsentCapabilityGroup[] {
   return catalog
-    .filter((entry) => entry.legacyOAuth !== null)
+    .filter((entry) => entry.oauthEligible)
     .map((entry) => ({
       id: entry.id,
       major: entry.major,
       key: entry.key,
       effect: entry.effect,
+      minimumRole: entry.minimumRole,
       title: entry.title,
       description: entry.description,
       categoryLabel: entry.categoryLabel,
@@ -529,7 +572,7 @@ export function listOAuthConsentCapabilities(
 export function listDeveloperKeyCapabilities(
   catalog: readonly CapabilityCatalogEntry[] = buildActiveCapabilityCatalog()
 ): CapabilityCatalogEntry[] {
-  return catalog.filter((entry) => entry.legacyDeveloperKey)
+  return catalog.filter((entry) => entry.developerKeyEligible)
 }
 
 export function countToolsForCapabilityGrants(
@@ -547,8 +590,8 @@ export function countToolsForCapabilityGrants(
   for (const grant of grants) {
     const entry = byKey.get(formatCapabilityKey(grant))
     if (!entry) continue
-    if (options.surface === "oauth" && entry.legacyOAuth === null) continue
-    if (options.surface === "developer-key" && !entry.legacyDeveloperKey) {
+    if (options.surface === "oauth" && !entry.oauthEligible) continue
+    if (options.surface === "developer-key" && !entry.developerKeyEligible) {
       continue
     }
     if (options.role === "VIEWER" && entry.minimumRole !== "member") continue
@@ -563,7 +606,7 @@ export function countToolsForCapabilityGrants(
 export function listDeveloperKeyProfiles(
   catalog: readonly CapabilityCatalogEntry[] = buildActiveCapabilityCatalog()
 ): DeveloperKeyProfileDescriptor[] {
-  const keyEligible = listDeveloperKeyCapabilities(catalog)
+  const keyEligible = catalog.filter((entry) => entry.legacyDeveloperKey)
   const readOnlyGrants = normalizeCapabilityGrantRefs(
     keyEligible
       .filter((entry) => entry.effect === "read")

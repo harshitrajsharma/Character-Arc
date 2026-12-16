@@ -180,3 +180,56 @@ export function classifySupabaseOAuthError(error: unknown): McpConsentErrorCode 
 export function consentReturnPath(authorizationId: string) {
   return `/integrations/consent?authorization_id=${encodeURIComponent(authorizationId)}`
 }
+
+export function getDefaultConsentCapabilityKeys(
+  availableCapabilities: readonly ConsentCapabilityGroup[],
+  targetMode: "read" | "write"
+): string[] {
+  return availableCapabilities
+    .filter((entry) =>
+      targetMode === "write"
+        ? entry.defaultSelectedForWrite
+        : entry.defaultSelectedForRead
+    )
+    .map((entry) => entry.key)
+}
+
+/**
+ * Resolves selected capability keys when switching consent mode.
+ * When entering write mode with no write scopes checked yet, selects only
+ * `defaultSelectedForWrite` write scopes so opt-in authoring groups never
+ * auto-enable on Read → Write toggles.
+ */
+export function resolveConsentCapabilityKeysForModeChange(args: {
+  availableCapabilities: readonly ConsentCapabilityGroup[]
+  selectedCapabilityKeys: readonly string[]
+  nextMode: "read" | "write"
+}): string[] {
+  const capabilityByKey = new Map(
+    args.availableCapabilities.map((entry) => [entry.key, entry])
+  )
+  const currentReads = args.selectedCapabilityKeys.filter(
+    (key) => capabilityByKey.get(key)?.effect === "read"
+  )
+  if (args.nextMode === "read") {
+    return currentReads.length > 0
+      ? currentReads
+      : getDefaultConsentCapabilityKeys(args.availableCapabilities, "read")
+  }
+  const currentWrites = args.selectedCapabilityKeys.filter(
+    (key) => capabilityByKey.get(key)?.effect === "mutate"
+  )
+  const defaultWriteKeys = getDefaultConsentCapabilityKeys(
+    args.availableCapabilities,
+    "write"
+  ).filter((key) => capabilityByKey.get(key)?.effect === "mutate")
+
+  return Array.from(
+    new Set([
+      ...(currentReads.length > 0
+        ? currentReads
+        : getDefaultConsentCapabilityKeys(args.availableCapabilities, "read")),
+      ...(currentWrites.length > 0 ? currentWrites : defaultWriteKeys),
+    ])
+  )
+}

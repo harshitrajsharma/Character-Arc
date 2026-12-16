@@ -46,6 +46,7 @@ describe("Phase 1 capability and release integrity", () => {
       ["1.12.0", 39],
       ["1.4.0", 24],
       ["1.4.1", 24],
+      ["1.5.0", 28],
     ])
     const caps = artifacts
       .slice(1, 3)
@@ -57,6 +58,18 @@ describe("Phase 1 capability and release integrity", () => {
       caps.filter((action) => action.legacyOAuth === "write")
     ).toHaveLength(8)
     expect(caps.filter((action) => action.legacyDeveloperKey)).toHaveLength(63)
+    const stagedCaps = [artifacts[1]!, artifacts[4]!].flatMap(
+      ({ capabilities }) => Object.values(capabilities)
+    )
+    expect(
+      stagedCaps.filter((action) => action.legacyOAuth === "read")
+    ).toHaveLength(12)
+    expect(
+      stagedCaps.filter((action) => action.legacyOAuth === "write")
+    ).toHaveLength(8)
+    expect(
+      stagedCaps.filter((action) => action.legacyDeveloperKey)
+    ).toHaveLength(63)
   })
 
   test("rejects the pre-b328bf8 publish contract at the identical version", () => {

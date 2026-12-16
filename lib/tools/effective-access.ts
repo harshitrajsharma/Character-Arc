@@ -1,6 +1,10 @@
 import type { ToolExecutionPrincipal } from "./contracts"
 import { isToolPaused } from "./availability"
 import {
+  isCapabilityDeveloperKeyEligible,
+  isCapabilityOAuthEligible,
+} from "./capabilities"
+import {
   SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
   buildActiveCapabilityCatalog,
   formatCapabilityKey,
@@ -120,14 +124,21 @@ export function evaluateToolAccess(
   const isOAuthCredential =
     principal.credential === "oauth-read" ||
     principal.credential === "oauth-write"
+  const capOAuthEligible = isCapabilityOAuthEligible(capability)
+  const capDevKeyEligible = isCapabilityDeveloperKeyEligible(capability)
   const oauthAllowed =
     !isOAuthCredential ||
-    (options?.supportedCapabilities
-      ? capability.effect === "read" ||
-        principal.credential === "oauth-write"
-      : capability.legacyOAuth === "read" ||
-        (principal.credential === "oauth-write" &&
-          capability.legacyOAuth === "write"))
+    (grantModel === "CAPABILITY_GRANTS" &&
+    principal.capabilityGrants !== undefined
+      ? (options?.supportedCapabilities ? true : capOAuthEligible) &&
+        (capability.effect === "read" ||
+          principal.credential === "oauth-write")
+      : options?.supportedCapabilities
+        ? capability.effect === "read" ||
+          principal.credential === "oauth-write"
+        : capability.legacyOAuth === "read" ||
+          (principal.credential === "oauth-write" &&
+            capability.legacyOAuth === "write"))
 
   const allowedCatalogKeys = options?.supportedCapabilities
     ? new Set(options.supportedCapabilities.map(formatCapabilityKey))
@@ -179,7 +190,7 @@ export function evaluateToolAccess(
     principal.surface !== "mcp" ||
     isOAuthCredential ||
     Boolean(options?.supportedCapabilities) ||
-    capability.legacyDeveloperKey
+    capDevKeyEligible
 
   const capabilityAllowed =
     oauthAllowed &&

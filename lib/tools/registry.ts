@@ -2,10 +2,16 @@ import { parseToolManifest, type ToolManifest } from "@/lib/tools/contracts"
 import type { CapabilityDeclaration } from "./capabilities"
 import { examPrepCapabilities } from "./definitions/exam-prep/capabilities"
 import { goalsPathsCapabilities } from "./definitions/goals-paths/capabilities"
-import { mockTestsCapabilities } from "./definitions/mock-tests/capabilities"
+import {
+  mockTestsAuthoringCapabilities,
+  mockTestsCapabilities,
+} from "./definitions/mock-tests/capabilities"
 import { examPrepManifest } from "@/lib/tools/definitions/exam-prep/manifest"
 import { goalsPathsManifest } from "@/lib/tools/definitions/goals-paths/manifest"
-import { mockTestsManifest } from "@/lib/tools/definitions/mock-tests/manifest"
+import {
+  mockTestsAuthoringManifest,
+  mockTestsManifest,
+} from "@/lib/tools/definitions/mock-tests/manifest"
 import { isToolPaused } from "@/lib/tools/availability"
 
 const firstPartyManifests = new Map([
@@ -56,6 +62,11 @@ const releaseArtifacts = [
     manifest: mockTestsRecoveryManifest,
     capabilities: mockTestsCapabilities,
     handlerVersion: "1.4.0",
+  },
+  {
+    manifest: mockTestsAuthoringManifest,
+    capabilities: mockTestsAuthoringCapabilities,
+    handlerVersion: "1.5.0",
   },
 ] satisfies TrustedToolRelease[]
 

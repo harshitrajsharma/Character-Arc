@@ -526,8 +526,18 @@ export async function decideMcpOAuthConsentWithDeps(
     return { status: "error", error: submittedCaps.error }
   }
   const requestedGrants = normalizeCapabilityGrantRefs(submittedCaps.grants)
-  const requestedHasMutate = listOAuthConsentCapabilities()
+  const oauthCatalog = listOAuthConsentCapabilities()
+  const requestedHasMutate = oauthCatalog
     .filter((entry) => entry.effect === "mutate")
+    .some((entry) =>
+      requestedGrants.some(
+        (grant) => formatCapabilityKey(grant) === entry.key
+      )
+    )
+  const requestedRequiresWriter = oauthCatalog
+    .filter(
+      (entry) => entry.effect === "mutate" || entry.minimumRole === "writer"
+    )
     .some((entry) =>
       requestedGrants.some(
         (grant) => formatCapabilityKey(grant) === entry.key
@@ -586,15 +596,18 @@ export async function decideMcpOAuthConsentWithDeps(
             }),
           }
         }
-        if ((mode === "write" || requestedHasMutate) && membership.role === "VIEWER") {
+        if (
+          (mode === "write" || requestedHasMutate || requestedRequiresWriter) &&
+          membership.role === "VIEWER"
+        ) {
           return {
             ok: false as const,
             error: buildConsentError("permission_conflict", {
               title: "Read-only workspace role",
               message:
-                "Your role in this workspace is Viewer, so write access cannot be authorized.",
+                "Your role in this workspace is Viewer, so write or authoring capabilities cannot be authorized.",
               recovery:
-                "Select Read-only access or switch to a workspace where you are an Editor or Owner.",
+                "Select Read-only member access or switch to a workspace where you are an Editor or Owner.",
             }),
           }
         }

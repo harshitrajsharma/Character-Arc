@@ -1035,8 +1035,400 @@ try {
   assert.equal(updatedExamBlock.allowAgentAccess, false)
   assert.equal(updatedExamBlock.visibility, "PRIVATE")
 
+  // Phase 2B Mock Tests 1.5.0 staging, capability-major isolation, live MCP authoring, and governance guards.
+  const manifest150 = getTrustedToolRelease("core.mock-tests", "1.5.0")!.manifest
+  const workspace2bId = randomUUID()
+  const scoped2bDevSecret = `mcp_sec_${randomBytes(32).toString("hex")}`
+  const phase2bGrants = [
+    { id: "assessment.inventory.read", major: 1 },
+    { id: "assessment.readiness.read", major: 1 },
+    { id: "assessment.bank.author", major: 1 },
+    { id: "assessment.bank.batch", major: 1 },
+    { id: "assessment.draft.create", major: 1 },
+    { id: "assessment.draft.author", major: 1 },
+    { id: "assessment.draft.compose", major: 1 },
+  ]
+  const legacyOAuth2bId = randomUUID()
+  const scopedOAuth2bId = randomUUID()
+  const legacyEpoch2b = randomUUID()
+  const scopedEpoch2b = randomUUID()
+
+  await transaction(async (tx) => {
+    await publishTrustedReleases(tx, [manifest150])
+    await tx.workspace.create({
+      data: {
+        id: workspace2bId,
+        slug: `phase2b-${workspace2bId}`,
+        name: "Phase 2B fixture",
+        kind: "PERSONAL",
+        createdById: userId,
+        members: { create: { userId, role: "OWNER" } },
+      },
+    })
+    assert.equal(await provisionDefaultCoreTools(tx, workspace2bId, userId), true)
+    const defaultMockInstall = await tx.toolInstallation.findFirstOrThrow({
+      where: { workspaceId: workspace2bId, toolDefinition: { key: "core.mock-tests" } },
+      include: { toolRelease: true },
+    })
+    assert.equal(defaultMockInstall.toolRelease.version, "1.4.0")
+
+    const release150 = await tx.toolRelease.findFirstOrThrow({
+      where: {
+        toolDefinitionId: defaultMockInstall.toolDefinitionId,
+        version: "1.5.0",
+        status: "PUBLISHED",
+      },
+      select: { id: true },
+    })
+    await tx.toolInstallation.update({
+      where: { id: defaultMockInstall.id },
+      data: { toolReleaseId: release150.id },
+    })
+
+    await tx.mcpToken.create({
+      data: {
+        workspaceId: workspace2bId,
+        createdById: userId,
+        name: "Phase 2B Scoped Dev Key",
+        purpose: "CI Phase 2B verification",
+        profileKey: "custom",
+        grantModel: "CAPABILITY_GRANTS",
+        capabilityGrants: phase2bGrants as Prisma.InputJsonValue,
+        grantVersion: randomUUID(),
+        minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+        keyHash: createHash("sha256").update(scoped2bDevSecret).digest("hex"),
+        keyPrefix: "fixture-2b-dev",
+      },
+    })
+    await tx.mcpConnection.createMany({
+      data: [
+        {
+          id: legacyOAuth2bId,
+          userId,
+          workspaceId: workspace2bId,
+          clientId: randomUUID(),
+          clientName: "Legacy 2B OAuth",
+          redirectOrigin: "https://fixture.invalid",
+          grantVersion: legacyEpoch2b,
+          canWrite: true,
+          grantModel: "LEGACY_COMPAT",
+          approvedAt: new Date(),
+        },
+        {
+          id: scopedOAuth2bId,
+          userId,
+          workspaceId: workspace2bId,
+          clientId: randomUUID(),
+          clientName: "Scoped 2B OAuth",
+          redirectOrigin: "https://fixture.invalid",
+          grantVersion: scopedEpoch2b,
+          canWrite: true,
+          grantModel: "CAPABILITY_GRANTS",
+          capabilityGrants: phase2bGrants as Prisma.InputJsonValue,
+          minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+          approvedAt: new Date(),
+        },
+      ],
+    })
+  })
+
+  const mockInstall150 = await prisma.toolInstallation.findFirstOrThrow({
+    where: { workspaceId: workspace2bId, toolDefinition: { key: "core.mock-tests" } },
+  })
+  const listed2b = await (async () => {
+    let cursor: string | undefined
+    const names: string[] = []
+    do {
+      const result = await rpc(
+        "tools/list",
+        cursor ? { cursor } : {},
+        scoped2bDevSecret
+      )
+      names.push(...result.tools.map(({ name }: { name: string }) => name))
+      cursor = result.nextCursor
+    } while (cursor)
+    return names
+  })()
+  for (const expectedTool of [
+    "core_mock_tests__question_create",
+    "core_mock_tests__question_update",
+    "core_mock_tests__question_create_batch",
+    "core_mock_tests__assessment_add_questions",
+    "core_mock_tests__assessment_reorder_questions",
+    "core_mock_tests__assessment_update",
+    "core_mock_tests__assessment_create_with_questions",
+    "core_mock_tests__assessment_apply_paper_changes",
+    "core_mock_tests__assessment_validate",
+  ]) {
+    assert.ok(listed2b.includes(expectedTool), `Missing ${expectedTool}`)
+  }
+  for (const excludedTool of [
+    "core_mock_tests__assessment_publish",
+    "core_mock_tests__assessment_delete",
+    "core_mock_tests__question_delete",
+    "core_mock_tests__assessment_remove_question",
+  ]) {
+    assert.ok(!listed2b.includes(excludedTool), `Unexpected ${excludedTool}`)
+  }
+
+  // LEGACY_COMPAT OAuth Write remains denied on new 1.5.0 authoring capabilities.
+  const legacyOAuth2b: ToolExecutionPrincipal = {
+    actorId: userId,
+    workspaceId: workspace2bId,
+    invocationSource: "mcp",
+    credential: { id: legacyOAuth2bId, source: "oauth" },
+    oauthGrantVersion: legacyEpoch2b,
+  }
+  await assert.rejects(
+    executeToolActionForPrincipal(
+      {
+        workspaceId: workspace2bId,
+        installationId: mockInstall150.id,
+        toolKey: "core.mock-tests",
+        actionKey: "assessment.validate",
+        idempotencyKey: randomUUID(),
+        input: { assessmentId: randomUUID() },
+      },
+      legacyOAuth2b
+    ),
+    (err: { code?: string }) => err.code === "FORBIDDEN"
+  )
+
+  const batchRpcKey = `p2b-batch-${randomUUID()}`
+  const batchCall: McpToolCallResult = await rpc(
+    "tools/call",
+    {
+      name: "core_mock_tests__question_create_batch",
+      arguments: {
+        items: [
+          {
+            clientItemKey: "k1",
+            stem: "Fixture Q1",
+            kind: "SINGLE_CHOICE",
+            options: [
+              { key: "A", content: "One", position: 0 },
+              { key: "B", content: "Two", position: 1 },
+            ],
+            answerKeys: ["A"],
+            explanation: "Live fixture explanation",
+          },
+          {
+            clientItemKey: "k2",
+            stem: "Fixture Q2",
+            kind: "NUMERIC",
+            numericAnswer: 7,
+          },
+        ],
+        _idempotencyKey: batchRpcKey,
+      },
+    },
+    scoped2bDevSecret
+  )
+  assert.ok(!batchCall.isError)
+  const batchData = (
+    batchCall.structuredContent as { data: { idMap: Record<string, string> } }
+  ).data
+  assert.ok(batchData.idMap.k1 && batchData.idMap.k2)
+
+  // Cross-credential replay on same idempotencyKey fails cleanly.
+  const secondOAuth2bId = randomUUID()
+  const secondEpoch2b = randomUUID()
+  await prisma.mcpConnection.create({
+    data: {
+      id: secondOAuth2bId,
+      userId,
+      workspaceId: workspace2bId,
+      clientId: randomUUID(),
+      clientName: "Second Scoped 2B OAuth",
+      redirectOrigin: "https://fixture.invalid",
+      grantVersion: secondEpoch2b,
+      canWrite: true,
+      grantModel: "CAPABILITY_GRANTS",
+      capabilityGrants: phase2bGrants as Prisma.InputJsonValue,
+      minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+      approvedAt: new Date(),
+    },
+  })
+  const scopedOAuth2b: ToolExecutionPrincipal = {
+    actorId: userId,
+    workspaceId: workspace2bId,
+    invocationSource: "mcp",
+    credential: { id: scopedOAuth2bId, source: "oauth" },
+    oauthGrantVersion: scopedEpoch2b,
+  }
+  const secondScopedOAuth2b: ToolExecutionPrincipal = {
+    actorId: userId,
+    workspaceId: workspace2bId,
+    invocationSource: "mcp",
+    credential: { id: secondOAuth2bId, source: "oauth" },
+    oauthGrantVersion: secondEpoch2b,
+  }
+  const replayBatchKey = randomUUID()
+  const replayBatchInput = {
+    items: [
+      {
+        clientItemKey: "rk1",
+        stem: "Replay Guard Q1",
+        kind: "NUMERIC",
+        numericAnswer: 3,
+      },
+    ],
+  }
+  await executeToolActionForPrincipal(
+    {
+      workspaceId: workspace2bId,
+      installationId: mockInstall150.id,
+      toolKey: "core.mock-tests",
+      actionKey: "question.create-batch",
+      idempotencyKey: replayBatchKey,
+      input: replayBatchInput,
+    },
+    scopedOAuth2b
+  )
+  await assert.rejects(
+    executeToolActionForPrincipal(
+      {
+        workspaceId: workspace2bId,
+        installationId: mockInstall150.id,
+        toolKey: "core.mock-tests",
+        actionKey: "question.create-batch",
+        idempotencyKey: replayBatchKey,
+        input: replayBatchInput,
+      },
+      secondScopedOAuth2b
+    ),
+    (err: { code?: string }) => err.code === "INVALID_INPUT"
+  )
+
+  const createdComposite = await executeToolActionForPrincipal(
+    {
+      workspaceId: workspace2bId,
+      installationId: mockInstall150.id,
+      toolKey: "core.mock-tests",
+      actionKey: "assessment.create-with-questions",
+      idempotencyKey: randomUUID(),
+      input: {
+        title: "Postgres Fixture 2B Paper",
+        durationMinutes: 45,
+        totalMarks: 8,
+        blueprint: { sections: [{ key: "core", title: "Core" }] },
+        items: [
+          {
+            questionId: batchData.idMap.k1,
+            section: "core",
+            position: 0,
+            marks: 4,
+            negativeMarks: -1,
+          },
+          {
+            newQuestion: {
+              clientItemKey: "inline1",
+              stem: "Inline Numeric",
+              kind: "NUMERIC",
+              numericAnswer: 12,
+            },
+            section: "core",
+            position: 1,
+            marks: 4,
+            negativeMarks: 0,
+          },
+        ],
+      },
+    },
+    scopedOAuth2b
+  )
+  assert.equal(createdComposite.status, "succeeded")
+  const paper2bId = createdComposite.rootBlockId!
+
+  // Governance change attempt on assessment.update fails cleanly.
+  await assert.rejects(
+    executeToolActionForPrincipal(
+      {
+        workspaceId: workspace2bId,
+        installationId: mockInstall150.id,
+        toolKey: "core.mock-tests",
+        actionKey: "assessment.update",
+        idempotencyKey: randomUUID(),
+        input: {
+          assessmentId: paper2bId,
+          expectedRevision: 1,
+          title: "Postgres Fixture 2B Paper",
+          blueprint: { visibility: "public" },
+        },
+      },
+      scopedOAuth2b
+    ),
+    (err: { code?: string }) => err.code === "INVALID_INPUT"
+  )
+
+  const applied2b = await executeToolActionForPrincipal(
+    {
+      workspaceId: workspace2bId,
+      installationId: mockInstall150.id,
+      toolKey: "core.mock-tests",
+      actionKey: "assessment.apply-paper-changes",
+      idempotencyKey: randomUUID(),
+      input: {
+        assessmentId: paper2bId,
+        expectedRevision: 1,
+        operations: [
+          {
+            op: "add_existing",
+            questionId: batchData.idMap.k2,
+            section: "core",
+            marks: 2,
+            negativeMarks: 0,
+          },
+        ],
+      },
+    },
+    scopedOAuth2b
+  )
+  assert.equal(
+    (applied2b.data as { assessment: { revision: number; questionCount: number } })
+      .assessment.revision,
+    2
+  )
+
+  const validated2b: McpToolCallResult = await rpc(
+    "tools/call",
+    {
+      name: "core_mock_tests__assessment_validate",
+      arguments: { assessmentId: paper2bId, expectedRevision: 2 },
+    },
+    scoped2bDevSecret
+  )
+  assert.ok(!validated2b.isError)
+  const validatePayload = (
+    validated2b.structuredContent as {
+      data: { assessment: { valid: boolean } }
+    }
+  ).data
+  assert.equal(validatePayload.assessment.valid, true)
+  assert.ok(!JSON.stringify(validatePayload).includes("Live fixture explanation"))
+
+  // allowAgentAccess = false blocks Phase 2B agent validation and editing.
+  await prisma.block.update({
+    where: { id: paper2bId },
+    data: { allowAgentAccess: false },
+  })
+  await assert.rejects(
+    executeToolActionForPrincipal(
+      {
+        workspaceId: workspace2bId,
+        installationId: mockInstall150.id,
+        toolKey: "core.mock-tests",
+        actionKey: "assessment.validate",
+        idempotencyKey: randomUUID(),
+        input: { assessmentId: paper2bId },
+      },
+      scopedOAuth2b
+    ),
+    (err: { code?: string }) => err.code === "FORBIDDEN"
+  )
+
   console.log(
-    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, and Phase 2A capability/parity checks."
+    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, and Phase 2A/2B capability/authoring checks."
   )
 } finally {
   await prisma.$disconnect()

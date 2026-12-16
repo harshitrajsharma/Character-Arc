@@ -380,68 +380,105 @@ export async function updateAssessmentSharingAction(
   const parsed = updateAssessmentSharingSchema.parse(input)
   const context = await getMockTestsWriteContext(parsed.workspaceSlug)
 
-  const current = await prisma.assessment.findFirst({
-    where: {
-      blockId: parsed.assessmentId,
-      workspaceId: context.workspaceId,
+  const updated = await prisma.$transaction(
+    async (tx) => {
+      const member = await tx.workspaceMember.findFirst({
+        where: {
+          workspaceId: context.workspaceId,
+          userId: context.userId,
+          workspace: { archivedAt: null },
+        },
+        select: { role: true },
+      })
+      if (!member || member.role === "VIEWER") {
+        throw new Error(
+          "You do not have permission to change sharing settings for this assessment."
+        )
+      }
+
+      const current = await tx.assessment.findFirst({
+        where: {
+          blockId: parsed.assessmentId,
+          workspaceId: context.workspaceId,
+          status: { not: "ARCHIVED" },
+          block: {
+            workspaceId: context.workspaceId,
+            status: "ACTIVE",
+            archivedAt: null,
+            originToolInstallationId: context.installationId,
+            blockType: { key: "mock-tests.assessment" },
+          },
+        },
+        select: {
+          blueprint: true,
+          block: { select: { revision: true } },
+        },
+      })
+
+      if (!current) {
+        throw new Error("Assessment not found in workspace.")
+      }
+
+      const targetRevision =
+        parsed.expectedRevision ?? Number(current.block.revision) ?? 1
+      if (Number(current.block.revision) !== targetRevision) {
+        throw new Error(REVISION_CONFLICT_MESSAGE)
+      }
+
+      const currentBlueprint =
+        current.blueprint &&
+        typeof current.blueprint === "object" &&
+        !Array.isArray(current.blueprint)
+          ? (current.blueprint as Record<string, unknown>)
+          : {}
+
+      const updatedBlueprint = {
+        ...currentBlueprint,
+        visibility: parsed.visibility,
+        allowCloning:
+          parsed.allowCloning ?? currentBlueprint.allowCloning !== false,
+        ...(parsed.taxonomy !== undefined ? { taxonomy: parsed.taxonomy } : {}),
+        ...(parsed.calculatorAllowed !== undefined
+          ? { calculatorAllowed: parsed.calculatorAllowed }
+          : {}),
+      }
+
+      const changed = await tx.block.updateMany({
+        where: {
+          id: parsed.assessmentId,
+          workspaceId: context.workspaceId,
+          status: "ACTIVE",
+          archivedAt: null,
+          originToolInstallationId: context.installationId,
+          revision: BigInt(targetRevision),
+        },
+        data: { revision: { increment: 1 } },
+      })
+      if (changed.count !== 1) {
+        throw new Error(REVISION_CONFLICT_MESSAGE)
+      }
+
+      await tx.assessment.update({
+        where: { blockId: parsed.assessmentId },
+        data: {
+          blueprint: updatedBlueprint as Prisma.InputJsonValue,
+        },
+      })
+
+      return {
+        assessmentId: parsed.assessmentId,
+        revision: targetRevision + 1,
+        runId: createIdempotencyKey(),
+      }
     },
-    include: {
-      block: { select: { title: true, properties: true, revision: true } },
-    },
-  })
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+  )
 
-  if (!current) {
-    throw new Error("Assessment not found in workspace.")
-  }
-
-  const currentBlueprint =
-    current.blueprint &&
-    typeof current.blueprint === "object" &&
-    !Array.isArray(current.blueprint)
-      ? (current.blueprint as Record<string, unknown>)
-      : {}
-
-  const updatedBlueprint = {
-    ...currentBlueprint,
-    visibility: parsed.visibility,
-    allowCloning:
-      parsed.allowCloning ?? currentBlueprint.allowCloning !== false,
-    ...(parsed.taxonomy !== undefined ? { taxonomy: parsed.taxonomy } : {}),
-    ...(parsed.calculatorAllowed !== undefined
-      ? { calculatorAllowed: parsed.calculatorAllowed }
-      : {}),
-  }
-
-  const result = await executeToolAction({
-    toolKey: "core.mock-tests",
-    actionKey: "assessment.update",
-    workspaceId: context.workspaceId,
-    installationId: context.installationId,
-    input: {
-      assessmentId: parsed.assessmentId,
-      expectedRevision:
-        parsed.expectedRevision ?? Number(current.block.revision) ?? 1,
-      title: current.block.title,
-      instructions: current.instructions,
-      durationMinutes: current.durationMinutes,
-      totalMarks: current.totalMarks ? Number(current.totalMarks) : null,
-      examBlockId: current.examBlockId,
-      blueprint: updatedBlueprint,
-    },
-    idempotencyKey: parsed.idempotencyKey ?? createIdempotencyKey(),
-  })
-
-  const { assessment } = assessmentResultSchema.parse(result.data)
   revalidateMockTests(parsed.workspaceSlug)
-  return {
-    assessmentId: assessment.id,
-    revision:
-      assessment.revision ??
-      parsed.expectedRevision ??
-      Number(current.block.revision) ??
-      1,
-    runId: result.runId,
-  }
+  revalidatePath(
+    workspaceRoutes.mockTests.detail(parsed.workspaceSlug, parsed.assessmentId)
+  )
+  return updated
 }
 
 const updateAssessmentAgentAccessSchema = z.object({

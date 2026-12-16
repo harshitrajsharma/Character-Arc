@@ -60,6 +60,34 @@ import {
   requireOpenAnswerWindow,
 } from "./mock-tests/attempt-state"
 import {
+  applyAssessmentPaperChangesService,
+  assertNoAgentGovernanceFields,
+  assertSafeAssessmentConfigInput,
+  bumpAssessmentRevision as bumpAuthoringAssessmentRevision,
+  createAssessmentWithQuestionsService,
+  createBankQuestion,
+  createQuestionBatchService,
+  decimalToNumber,
+  pickAuthoringBlueprintFields,
+  replaceQuestionContent,
+  requireDecimal,
+  requireNonNegative,
+  requireNonPositive,
+  requireOptionalPositiveInt,
+  updateAssessmentConfigService,
+  updateBankQuestion,
+  validateApplyPaperChangesInput,
+  validateAssessmentReadinessService,
+  validateCreateWithQuestionsInput,
+  validateQuestionBatchInput,
+  validateQuestionPayload,
+  type BatchQuestionItemInput,
+  type CompositeAssessmentItemInput,
+  type PaperChangeOperationInput,
+  type QuestionPayload,
+  type SafeAssessmentConfigInput,
+} from "./mock-tests/authoring-services"
+import {
   completeMockTestsRun,
   failMockTestsRunAndThrow,
   hashInput,
@@ -75,347 +103,14 @@ const QUESTION_KIND = {
   NUMERIC: "NUMERIC",
   SHORT_ANSWER: "SHORT_ANSWER",
 } as const
-const ASSESSMENT_TRANSACTION_MAX_WAIT_MS = 15_000
 type QuestionKind = keyof typeof QUESTION_KIND
+const ASSESSMENT_TRANSACTION_MAX_WAIT_MS = 15_000
 
 /** Prisma Decimal → number without crashing on undefined. */
-function num(value: unknown): number | null {
-  if (value === null || value === undefined) return null
-  const parsed = Number(String(value))
-  return Number.isFinite(parsed) ? parsed : null
-}
+const num = decimalToNumber
 
 function toISO(value: Date | null): string | null {
   return value ? value.toISOString() : null
-}
-
-function hasAtMostTwoDecimalPlaces(value: number): boolean {
-  return Math.round(value * 100) / 100 === value
-}
-
-function requireDecimal(value: number, field: string): number {
-  if (!Number.isFinite(value) || !hasAtMostTwoDecimalPlaces(value)) {
-    throw new ToolActionExecutionError(
-      `${field} must be a number with at most two decimal places.`,
-      "INVALID_INPUT"
-    )
-  }
-  return value
-}
-
-function requireNonNegative(value: number, field: string): number {
-  if (value < 0) {
-    throw new ToolActionExecutionError(
-      `${field} must be zero or greater.`,
-      "INVALID_INPUT"
-    )
-  }
-  return value
-}
-
-/** negativeMarks is stored as the penalty (≤ 0); 0 = no penalty. */
-function requireNonPositive(value: number, field: string): number {
-  if (value > 0) {
-    throw new ToolActionExecutionError(
-      `${field} must be zero or a negative penalty.`,
-      "INVALID_INPUT"
-    )
-  }
-  return value
-}
-
-function assertUniqueKeys(values: string[], field: string): void {
-  const seen = new Set<string>()
-  for (const key of values) {
-    if (seen.has(key)) {
-      throw new ToolActionExecutionError(
-        `${field} contains a duplicate key "${key}".`,
-        "INVALID_INPUT"
-      )
-    }
-    seen.add(key)
-  }
-}
-
-function requireOptionalPositiveInt(
-  value: number | null | undefined,
-  field: string
-): void {
-  if (
-    value !== null &&
-    value !== undefined &&
-    (!Number.isInteger(value) || value < 1)
-  ) {
-    throw new ToolActionExecutionError(
-      `${field} must be a positive integer.`,
-      "INVALID_INPUT"
-    )
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Question payload validation
-// ---------------------------------------------------------------------------
-
-type QuestionPayload = {
-  stem: string
-  kind: string
-  difficulty?: number | null
-  options?: Array<{ key: string; content: string; position?: number }>
-  answerKeys?: string[]
-  numericAnswer?: number | null
-  textAnswer?: string | null
-  explanation?: string | null
-  targets?: Array<{ blockId: string; weight?: number; isPrimary?: boolean }>
-}
-
-function validateQuestionPayload(payload: QuestionPayload): void {
-  const { stem, kind, options = [], answerKeys = [], targets = [] } = payload
-  if (!stem.trim()) {
-    throw new ToolActionExecutionError(
-      "Question stem is required.",
-      "INVALID_INPUT"
-    )
-  }
-  if (!(kind in QUESTION_KIND)) {
-    throw new ToolActionExecutionError(
-      `Unsupported question kind "${kind}".`,
-      "INVALID_INPUT"
-    )
-  }
-  if (options.length > 26) {
-    throw new ToolActionExecutionError(
-      "A question can have at most 26 options.",
-      "INVALID_INPUT"
-    )
-  }
-  assertUniqueKeys(
-    options.map((option) => option.key),
-    "options"
-  )
-  assertUniqueKeys(answerKeys, "answerKeys")
-  assertUniqueKeys(
-    targets.map((target) => target.blockId),
-    "targets"
-  )
-
-  for (const target of targets) {
-    if (
-      target.weight !== undefined &&
-      (target.weight < 0 || target.weight > 100)
-    ) {
-      throw new ToolActionExecutionError(
-        `Target weight for block "${target.blockId}" must be between 0 and 100.`,
-        "INVALID_INPUT"
-      )
-    }
-  }
-
-  const optionKeys = new Set(options.map((option) => option.key))
-  for (const key of answerKeys) {
-    if (!optionKeys.has(key)) {
-      throw new ToolActionExecutionError(
-        `Answer key "${key}" does not match any option.`,
-        "INVALID_INPUT"
-      )
-    }
-  }
-
-  if (kind === QUESTION_KIND.SINGLE_CHOICE) {
-    if (answerKeys.length !== 1) {
-      throw new ToolActionExecutionError(
-        "SINGLE_CHOICE questions require exactly one answer key.",
-        "INVALID_INPUT"
-      )
-    }
-  } else if (kind === QUESTION_KIND.MULTIPLE_CHOICE) {
-    if (answerKeys.length < 1) {
-      throw new ToolActionExecutionError(
-        "MULTIPLE_CHOICE questions require at least one answer key.",
-        "INVALID_INPUT"
-      )
-    }
-  } else if (kind === QUESTION_KIND.TRUE_FALSE) {
-    if (options.length !== 2 || answerKeys.length !== 1) {
-      throw new ToolActionExecutionError(
-        "TRUE_FALSE questions require exactly two options and one answer key.",
-        "INVALID_INPUT"
-      )
-    }
-  } else if (kind === QUESTION_KIND.NUMERIC) {
-    if (options.length > 0 || answerKeys.length > 0) {
-      throw new ToolActionExecutionError(
-        "NUMERIC questions cannot have options or answer keys.",
-        "INVALID_INPUT"
-      )
-    }
-    if (payload.numericAnswer === null || payload.numericAnswer === undefined) {
-      throw new ToolActionExecutionError(
-        "NUMERIC questions require a numericAnswer.",
-        "INVALID_INPUT"
-      )
-    }
-    if (!Number.isFinite(payload.numericAnswer)) {
-      throw new ToolActionExecutionError(
-        "numericAnswer must be a finite number.",
-        "INVALID_INPUT"
-      )
-    }
-  } else if (kind === QUESTION_KIND.SHORT_ANSWER) {
-    throw new ToolActionExecutionError(
-      "Short answer questions are not supported because they cannot be evaluated automatically in CBT mock tests.",
-      "INVALID_INPUT"
-    )
-  }
-}
-
-/**
- * Synchronizes question content while retaining option identities by key.
- * Historical response options reference those identities with restrictive FKs.
- */
-async function replaceQuestionContent(
-  tx: Prisma.TransactionClient,
-  args: {
-    workspaceId: string
-    questionId: string
-    payload: QuestionPayload
-    preserveAssessmentContent?: boolean
-  }
-): Promise<void> {
-  const { workspaceId, questionId, payload } = args
-  const options = payload.options ?? []
-  const answerKeys = payload.answerKeys ?? []
-  const targets = payload.targets ?? []
-
-  if (!args.preserveAssessmentContent) {
-    const existingOptions = await tx.questionOption.findMany({
-      where: { questionId, workspaceId },
-      select: {
-        id: true,
-        key: true,
-        position: true,
-        _count: { select: { selectedResponses: true } },
-      },
-    })
-    const nextKeys = new Set(options.map((option) => option.key))
-    const removedOptions = existingOptions.filter(
-      (option) => !nextKeys.has(option.key)
-    )
-    if (removedOptions.some((option) => option._count.selectedResponses > 0)) {
-      throw new ToolActionExecutionError(
-        "A removed answer choice is used by a saved attempt. Keep its key, or create a new question to preserve previous results.",
-        "INVALID_INPUT"
-      )
-    }
-
-    await tx.questionSolutionOption.deleteMany({ where: { questionId } })
-    await tx.questionSolution.deleteMany({ where: { questionId } })
-    if (removedOptions.length) {
-      await tx.questionOption.deleteMany({
-        where: {
-          questionId,
-          id: { in: removedOptions.map((option) => option.id) },
-        },
-      })
-    }
-
-    // Stage retained positions away from both old and incoming positions so swaps
-    // never violate the unique [questionId, position] constraint.
-    const retained = existingOptions.filter((option) =>
-      nextKeys.has(option.key)
-    )
-    const stagingStart =
-      Math.min(
-        0,
-        ...existingOptions.map((option) => option.position),
-        ...options.map((option, index) => option.position ?? index)
-      ) -
-      retained.length -
-      1
-    for (const [index, option] of retained.entries()) {
-      await tx.questionOption.update({
-        where: { id: option.id },
-        data: { position: stagingStart + index },
-      })
-    }
-    const existingByKey = new Map(
-      retained.map((option) => [option.key, option])
-    )
-    const optionIdsByKey = new Map<string, string>()
-    for (const [index, option] of options.entries()) {
-      const existing = existingByKey.get(option.key)
-      const optionId = existing?.id ?? crypto.randomUUID()
-      if (existing) {
-        await tx.questionOption.update({
-          where: { id: optionId },
-          data: { content: option.content, position: option.position ?? index },
-        })
-      } else {
-        await tx.questionOption.create({
-          data: {
-            id: optionId,
-            workspaceId,
-            questionId,
-            key: option.key,
-            content: option.content,
-            position: option.position ?? index,
-            metadata: {},
-          },
-        })
-      }
-      optionIdsByKey.set(option.key, optionId)
-    }
-
-    await tx.questionSolution.create({
-      data: {
-        workspaceId,
-        questionId,
-        explanation: payload.explanation ?? null,
-        numericAnswer: payload.numericAnswer ?? null,
-        textAnswer: payload.textAnswer ?? null,
-        gradingConfig: {},
-      },
-    })
-    for (const key of answerKeys) {
-      const optionId = optionIdsByKey.get(key)
-      if (!optionId) {
-        throw new ToolActionExecutionError(
-          `Answer key "${key}" does not match an option.`,
-          "INVALID_INPUT"
-        )
-      }
-      await tx.questionSolutionOption.create({
-        data: { workspaceId, questionId, questionOptionId: optionId },
-      })
-    }
-  }
-
-  await tx.questionTarget.deleteMany({ where: { questionId } })
-  if (targets.length > 0) {
-    const blockIds = targets.map((target) => target.blockId)
-    const blocks = await tx.block.findMany({
-      where: { id: { in: blockIds }, workspaceId, status: "ACTIVE" },
-      select: { id: true },
-    })
-    const found = new Set(blocks.map((block) => block.id))
-    for (const target of targets) {
-      if (!found.has(target.blockId)) {
-        throw new ToolActionExecutionError(
-          `Target block "${target.blockId}" is not available in this workspace.`,
-          "INVALID_INPUT"
-        )
-      }
-      await tx.questionTarget.create({
-        data: {
-          workspaceId,
-          questionId,
-          blockId: target.blockId,
-          weight: target.weight ?? 100,
-          isPrimary: target.isPrimary ?? false,
-        },
-      })
-    }
-  }
 }
 
 /** Loads the assessment block + verifies expectedRevision (optimistic lock). */
@@ -452,22 +147,7 @@ async function requireAssessmentRevision(
   return actualRevision
 }
 
-async function bumpAssessmentRevision(
-  tx: Prisma.TransactionClient,
-  assessmentId: string,
-  actualRevision: number
-): Promise<void> {
-  const changed = await tx.block.updateMany({
-    where: { id: assessmentId, revision: BigInt(actualRevision) },
-    data: { revision: { increment: 1 } },
-  })
-  if (changed.count !== 1) {
-    throw new ToolActionExecutionError(
-      REVISION_CONFLICT_MESSAGE,
-      "REVISION_CONFLICT"
-    )
-  }
-}
+const bumpAssessmentRevision = bumpAuthoringAssessmentRevision
 
 /**
  * Shared wrapper for mutating handlers: validate → reserve (idempotent,
@@ -550,30 +230,6 @@ async function runWriteAction(args: {
 // ---------------------------------------------------------------------------
 // Question bank
 // ---------------------------------------------------------------------------
-
-async function createBankQuestion(
-  tx: Prisma.TransactionClient,
-  workspaceId: string,
-  actorId: string,
-  payload: QuestionPayload
-) {
-  const questionId = crypto.randomUUID()
-  await tx.question.create({
-    data: {
-      id: questionId,
-      workspaceId,
-      authoredById: actorId,
-      kind: payload.kind as QuestionKind,
-      status: "PUBLISHED",
-      stem: payload.stem,
-      difficulty: payload.difficulty ?? null,
-      metadata: {},
-      publishedAt: new Date(),
-    },
-  })
-  await replaceQuestionContent(tx, { workspaceId, questionId, payload })
-  return { id: questionId, kind: payload.kind, stem: payload.stem }
-}
 
 export const executeMockTestsAssessmentCreateQuestion = {
   handlerVersion: "mock-tests.assessment.create-question.v1",
@@ -691,111 +347,13 @@ export const executeMockTestsQuestionUpdate = {
         const actionInput = input.input as QuestionPayload & {
           questionId: string
         }
-        await tx.$queryRaw`
-          SELECT id FROM questions
-          WHERE id = ${actionInput.questionId}::uuid AND workspace_id = ${input.workspaceId}::uuid
-          FOR UPDATE
-        `
-        const existing = await tx.question.findFirst({
-          where: {
-            id: actionInput.questionId,
-            workspaceId: input.workspaceId,
-          },
-          select: {
-            id: true,
-            kind: true,
-            stem: true,
-            options: {
-              orderBy: { position: "asc" },
-              select: { id: true, key: true, content: true, position: true },
-            },
-            solution: {
-              select: {
-                explanation: true,
-                numericAnswer: true,
-                textAnswer: true,
-                correctOptions: { select: { questionOptionId: true } },
-              },
-            },
-            _count: {
-              select: {
-                responses: true,
-                publishedVersions: true,
-                assessments: {
-                  where: {
-                    assessment: {
-                      OR: [{ status: "PUBLISHED" }, { attempts: { some: {} } }],
-                    },
-                  },
-                },
-              },
-            },
-          },
-        })
-        if (!existing) {
-          throw new ToolActionExecutionError(
-            "The question is not available in this workspace.",
-            "NOT_AVAILABLE"
-          )
-        }
-        const hasAttempts =
-          existing._count.responses > 0 ||
-          existing._count.assessments > 0 ||
-          (existing._count.publishedVersions ?? 0) > 0
-        let effectivePayload: QuestionPayload = actionInput
-        if (hasAttempts) {
-          // Published versions also pin underlying option IDs used by response rows.
-          const keysById = new Map(
-            existing.options.map((option) => [option.id, option.key])
-          )
-          const previousContent = {
-            kind: existing.kind,
-            stem: existing.stem,
-            options: existing.options.map(({ key, content, position }) => ({
-              key,
-              content,
-              position,
-            })),
-            answerKeys: (existing.solution?.correctOptions ?? []).map(
-              (option) =>
-                keysById.get(option.questionOptionId) ?? option.questionOptionId
-            ),
-            explanation: existing.solution?.explanation ?? null,
-            numericAnswer: num(existing.solution?.numericAnswer),
-            textAnswer: existing.solution?.textAnswer ?? null,
-          }
-          if (!equivalentQuestionRevision(previousContent, actionInput)) {
-            throw new ToolActionExecutionError(
-              "This question belongs to a published paper or has saved attempts. Create a new question to change its text, choices, or answer key.",
-              "INVALID_INPUT"
-            )
-          }
-          // Editor-only paragraph/math serialization changes can save, but must
-          // not rewrite the actual strings that historical attempts display.
-          effectivePayload = { ...actionInput, ...previousContent }
-        }
-        await tx.question.update({
-          where: { id: actionInput.questionId },
-          data: {
-            kind: effectivePayload.kind as QuestionKind,
-            stem: effectivePayload.stem,
-            difficulty: actionInput.difficulty ?? null,
-          },
-        })
-        await replaceQuestionContent(tx, {
+        const question = await updateBankQuestion(tx, {
           workspaceId: input.workspaceId,
           questionId: actionInput.questionId,
-          payload: effectivePayload,
-          preserveAssessmentContent: hasAttempts,
+          payload: actionInput,
+          requireAgentVisibleTargets: principal.invocationSource !== "web",
         })
-
-        const data = {
-          question: {
-            id: actionInput.questionId,
-            kind: actionInput.kind,
-            stem: effectivePayload.stem,
-          },
-        }
+        const data = { question }
         await completeMockTestsRun(tx, reservation.runId, {
           rootBlockId: actionInput.questionId,
           createdBlockIds: [],
@@ -809,6 +367,55 @@ export const executeMockTestsQuestionUpdate = {
           createdBlockIds: [],
           evidenceIds: [],
           data,
+        }
+      },
+    }),
+}
+
+export const executeMockTestsQuestionCreateBatch = {
+  handlerVersion: "mock-tests.question.create-batch.v1",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    handlerVersion: string
+  ): Promise<ToolActionResult> =>
+    runWriteAction({
+      input,
+      principal,
+      handlerVersion,
+      actionKey: "question.create-batch",
+      actionInput: input.input as object,
+      fallback: "Failed to create questions batch.",
+      validate: () => {
+        const actionInput = input.input as {
+          items?: BatchQuestionItemInput[]
+        }
+        validateQuestionBatchInput(actionInput.items ?? [])
+      },
+      execute: async (tx, reservation, actorId) => {
+        const actionInput = input.input as {
+          items: BatchQuestionItemInput[]
+        }
+        const data = await createQuestionBatchService(
+          tx,
+          {
+            workspaceId: input.workspaceId,
+            actorId,
+            items: actionInput.items,
+          },
+          principal
+        )
+        await completeMockTestsRun(tx, reservation.runId, {
+          createdBlockIds: [],
+          evidenceIds: [],
+          data: data as unknown as Record<string, JsonValue>,
+        })
+        return {
+          status: "succeeded",
+          runId: reservation.runId,
+          createdBlockIds: [],
+          evidenceIds: [],
+          data: data as unknown as Record<string, JsonValue>,
         }
       },
     }),
@@ -994,17 +601,7 @@ export const executeMockTestsAssessmentCreate = {
           allowAgentAccess?: unknown
           visibility?: unknown
         }
-        if (
-          principal.invocationSource !== "web" &&
-          actionInput &&
-          typeof actionInput === "object" &&
-          ("allowAgentAccess" in actionInput || "visibility" in actionInput)
-        ) {
-          throw new ToolActionExecutionError(
-            "Agent access and visibility permissions cannot be changed through agent updates.",
-            "FORBIDDEN"
-          )
-        }
+        assertNoAgentGovernanceFields(actionInput, principal.invocationSource)
         if (!actionInput.title?.trim()) {
           throw new ToolActionExecutionError(
             "A test title is required.",
@@ -1079,6 +676,14 @@ export const executeMockTestsAssessmentCreate = {
             revision: 1,
           },
         })
+        const blueprint =
+          principal.invocationSource === "web"
+            ? (actionInput.blueprint ?? {})
+            : pickAuthoringBlueprintFields(
+                actionInput.blueprint,
+                principal.invocationSource
+              )
+
         await tx.assessment.create({
           data: {
             blockId,
@@ -1088,7 +693,7 @@ export const executeMockTestsAssessmentCreate = {
             durationMinutes: actionInput.durationMinutes ?? null,
             totalMarks: actionInput.totalMarks ?? null,
             instructions: actionInput.instructions ?? null,
-            blueprint: (actionInput.blueprint ?? {}) as Prisma.InputJsonValue,
+            blueprint: blueprint as Prisma.InputJsonValue,
             publishedAt: null,
           },
         })
@@ -1200,17 +805,7 @@ export const executeMockTestsAssessmentUpdate = {
           allowAgentAccess?: unknown
           visibility?: unknown
         }
-        if (
-          principal.invocationSource !== "web" &&
-          actionInput &&
-          typeof actionInput === "object" &&
-          ("allowAgentAccess" in actionInput || "visibility" in actionInput)
-        ) {
-          throw new ToolActionExecutionError(
-            "Agent access and visibility permissions cannot be changed through agent updates.",
-            "FORBIDDEN"
-          )
-        }
+        assertNoAgentGovernanceFields(actionInput, principal.invocationSource)
         if (!actionInput.title?.trim()) {
           throw new ToolActionExecutionError(
             "A test title is required.",
@@ -1294,9 +889,16 @@ export const executeMockTestsAssessmentUpdate = {
           !Array.isArray(existingAssessment.blueprint)
             ? (existingAssessment.blueprint as Record<string, unknown>)
             : {}
+        const incomingBlueprint =
+          principal.invocationSource === "web"
+            ? ((actionInput.blueprint ?? {}) as Record<string, unknown>)
+            : pickAuthoringBlueprintFields(
+                actionInput.blueprint,
+                principal.invocationSource
+              )
         const mergedBlueprint = {
           ...currentBlueprint,
-          ...((actionInput.blueprint ?? {}) as Record<string, unknown>),
+          ...incomingBlueprint,
         }
 
         await tx.assessment.update({
@@ -1340,6 +942,278 @@ export const executeMockTestsAssessmentUpdate = {
         }
       },
     }),
+}
+
+export const executeMockTestsAssessmentCreateV2 = {
+  handlerVersion: "mock-tests.assessment.create.v2",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    handlerVersion: string
+  ): Promise<ToolActionResult> =>
+    runWriteAction({
+      input,
+      principal,
+      handlerVersion,
+      actionKey: "assessment.create",
+      actionInput: input.input as object,
+      fallback: "Failed to create the mock test.",
+      validate: () =>
+        assertSafeAssessmentConfigInput(
+          input.input as SafeAssessmentConfigInput,
+          principal.invocationSource,
+          { deferPartialBenchmarkOrdering: true }
+        ),
+      execute: async (tx, reservation, actorId) => {
+        const actionInput = input.input as SafeAssessmentConfigInput
+        const data = await createAssessmentWithQuestionsService(
+          tx,
+          {
+            workspaceId: input.workspaceId,
+            installationId: input.installationId,
+            runId: reservation.runId,
+            actorId,
+            input: { ...actionInput, items: [] },
+          },
+          principal
+        )
+        const payload = { assessment: data.assessment }
+        await completeMockTestsRun(tx, reservation.runId, {
+          rootBlockId: data.assessment.id,
+          createdBlockIds: [data.assessment.id],
+          evidenceIds: [],
+          data: payload,
+        })
+        return {
+          status: "succeeded",
+          runId: reservation.runId,
+          rootBlockId: data.assessment.id,
+          createdBlockIds: [data.assessment.id],
+          evidenceIds: [],
+          data: payload,
+        }
+      },
+    }),
+}
+
+export const executeMockTestsAssessmentUpdateV2 = {
+  handlerVersion: "mock-tests.assessment.update.v2",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    handlerVersion: string
+  ): Promise<ToolActionResult> =>
+    runWriteAction({
+      input,
+      principal,
+      handlerVersion,
+      actionKey: "assessment.update",
+      actionInput: input.input as object,
+      fallback: "Failed to update the mock test.",
+      validate: () =>
+        assertSafeAssessmentConfigInput(
+          input.input as SafeAssessmentConfigInput,
+          principal.invocationSource,
+          { deferPartialBenchmarkOrdering: true }
+        ),
+      execute: async (tx, reservation) => {
+        const actionInput = input.input as SafeAssessmentConfigInput & {
+          assessmentId: string
+          expectedRevision: number
+        }
+        const updated = await updateAssessmentConfigService(
+          tx,
+          {
+            workspaceId: input.workspaceId,
+            installationId: input.installationId,
+            assessmentId: actionInput.assessmentId,
+            expectedRevision: actionInput.expectedRevision,
+            input: actionInput,
+          },
+          principal
+        )
+        const data = { assessment: updated }
+        await completeMockTestsRun(tx, reservation.runId, {
+          rootBlockId: actionInput.assessmentId,
+          createdBlockIds: [],
+          evidenceIds: [],
+          data,
+        })
+        return {
+          status: "succeeded",
+          runId: reservation.runId,
+          rootBlockId: actionInput.assessmentId,
+          createdBlockIds: [],
+          evidenceIds: [],
+          data,
+        }
+      },
+    }),
+}
+
+export const executeMockTestsAssessmentCreateWithQuestions = {
+  handlerVersion: "mock-tests.assessment.create-with-questions.v1",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    handlerVersion: string
+  ): Promise<ToolActionResult> =>
+    runWriteAction({
+      input,
+      principal,
+      handlerVersion,
+      actionKey: "assessment.create-with-questions",
+      actionInput: input.input as object,
+      fallback: "Failed to create assessment with questions.",
+      validate: () =>
+        validateCreateWithQuestionsInput(
+          input.input as SafeAssessmentConfigInput & {
+            items?: CompositeAssessmentItemInput[]
+          },
+          principal.invocationSource
+        ),
+      execute: async (tx, reservation, actorId) => {
+        const actionInput = input.input as SafeAssessmentConfigInput & {
+          items?: CompositeAssessmentItemInput[]
+        }
+        const data = await createAssessmentWithQuestionsService(
+          tx,
+          {
+            workspaceId: input.workspaceId,
+            installationId: input.installationId,
+            runId: reservation.runId,
+            actorId,
+            input: actionInput,
+          },
+          principal
+        )
+        await completeMockTestsRun(tx, reservation.runId, {
+          rootBlockId: data.assessment.id,
+          createdBlockIds: [data.assessment.id],
+          evidenceIds: [],
+          data: data as unknown as Record<string, JsonValue>,
+        })
+        return {
+          status: "succeeded",
+          runId: reservation.runId,
+          rootBlockId: data.assessment.id,
+          createdBlockIds: [data.assessment.id],
+          evidenceIds: [],
+          data: data as unknown as Record<string, JsonValue>,
+        }
+      },
+    }),
+}
+
+export const executeMockTestsAssessmentApplyPaperChanges = {
+  handlerVersion: "mock-tests.assessment.apply-paper-changes.v1",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    handlerVersion: string
+  ): Promise<ToolActionResult> =>
+    runWriteAction({
+      input,
+      principal,
+      handlerVersion,
+      actionKey: "assessment.apply-paper-changes",
+      actionInput: input.input as object,
+      fallback: "Failed to apply paper changes.",
+      validate: () => {
+        const actionInput = input.input as {
+          sections?: unknown
+          operations?: PaperChangeOperationInput[]
+        }
+        validateApplyPaperChangesInput(actionInput)
+      },
+      execute: async (tx, reservation, actorId) => {
+        const actionInput = input.input as {
+          assessmentId: string
+          expectedRevision: number
+          sections?: Array<{
+            key: string
+            title: string
+            description?: string | null
+          }>
+          operations: PaperChangeOperationInput[]
+        }
+        const data = await applyAssessmentPaperChangesService(
+          tx,
+          {
+            workspaceId: input.workspaceId,
+            installationId: input.installationId,
+            actorId,
+            assessmentId: actionInput.assessmentId,
+            expectedRevision: actionInput.expectedRevision,
+            sections: actionInput.sections,
+            operations: actionInput.operations,
+          },
+          principal
+        )
+        await completeMockTestsRun(tx, reservation.runId, {
+          rootBlockId: actionInput.assessmentId,
+          createdBlockIds: [],
+          evidenceIds: [],
+          data: data as unknown as Record<string, JsonValue>,
+        })
+        return {
+          status: "succeeded",
+          runId: reservation.runId,
+          rootBlockId: actionInput.assessmentId,
+          createdBlockIds: [],
+          evidenceIds: [],
+          data: data as unknown as Record<string, JsonValue>,
+        }
+      },
+    }),
+}
+
+export const executeMockTestsAssessmentValidate = {
+  handlerVersion: "mock-tests.assessment.validate.v1",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    handlerVersion: string
+  ): Promise<ToolActionResult> => {
+    const actionInput = input.input as {
+      assessmentId: string
+      expectedRevision?: number
+    }
+    requireActorFor(principal)
+    try {
+      const { result, runId } = await runReadAction(
+        input,
+        principal,
+        handlerVersion,
+        async (tx) => {
+          const data = await validateAssessmentReadinessService(
+            tx,
+            {
+              workspaceId: input.workspaceId,
+              installationId: input.installationId,
+              assessmentId: actionInput.assessmentId,
+              expectedRevision: actionInput.expectedRevision,
+            },
+            principal
+          )
+          return {
+            rootBlockId: actionInput.assessmentId,
+            data: data as unknown as Record<string, JsonValue>,
+          }
+        }
+      )
+      return {
+        status: "succeeded",
+        runId,
+        rootBlockId: result.rootBlockId,
+        createdBlockIds: [],
+        evidenceIds: [],
+        data: result.data,
+      }
+    } catch (error) {
+      throw rethrowReadError(error, "Failed to validate the mock test.")
+    }
+  },
 }
 
 export const executeMockTestsAssessmentClone = {

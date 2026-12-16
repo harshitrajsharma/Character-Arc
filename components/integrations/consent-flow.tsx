@@ -56,6 +56,8 @@ import {
 import { Input } from "@/components/ui/input"
 import {
   consentReturnPath,
+  getDefaultConsentCapabilityKeys,
+  resolveConsentCapabilityKeysForModeChange,
   type ConsentMembershipOption,
   type McpConsentActionState,
   type McpOAuthConsentDetails,
@@ -89,12 +91,6 @@ export function ConsentFlow({
     consent.availableCapabilities && consent.availableCapabilities.length > 0
       ? consent.availableCapabilities
       : listOAuthConsentCapabilities()
-  const readCapabilities = availableCapabilities.filter(
-    (entry) => entry.effect === "read"
-  )
-  const writeCapabilities = availableCapabilities.filter(
-    (entry) => entry.effect === "mutate"
-  )
   const capabilityByKey = new Map(
     availableCapabilities.map((entry) => [entry.key, entry])
   )
@@ -129,6 +125,15 @@ export function ConsentFlow({
     selectedMembership && selectedMembership.role !== "VIEWER"
   )
 
+  const readCapabilities = availableCapabilities.filter(
+    (entry) =>
+      entry.effect === "read" &&
+      (workspaceAllowsWrite || entry.minimumRole === "member")
+  )
+  const writeCapabilities = availableCapabilities.filter(
+    (entry) => entry.effect === "mutate"
+  )
+
   const defaultMode: "read" | "write" = matchingExistingWorkspace
     ? matchingExistingWorkspace.canWrite && workspaceAllowsWrite
       ? "write"
@@ -138,13 +143,7 @@ export function ConsentFlow({
       : "read"
 
   function defaultKeysForMode(targetMode: "read" | "write"): string[] {
-    return availableCapabilities
-      .filter((entry) =>
-        targetMode === "write"
-          ? entry.defaultSelectedForWrite
-          : entry.defaultSelectedForRead
-      )
-      .map((entry) => entry.key)
+    return getDefaultConsentCapabilityKeys(availableCapabilities, targetMode)
   }
 
   function initialExistingKeys(): string[] | null {
@@ -170,7 +169,11 @@ export function ConsentFlow({
     if (existingKeys) {
       return existingKeys.filter((key) => {
         const cap = capabilityByKey.get(key)
-        return cap && (workspaceAllowsWrite || cap.effect === "read")
+        return (
+          cap &&
+          (workspaceAllowsWrite ||
+            (cap.effect === "read" && cap.minimumRole === "member"))
+        )
       })
     }
     return defaultKeysForMode(defaultMode)
@@ -205,7 +208,11 @@ export function ConsentFlow({
   const selectedGrantRefs: CapabilityGrantRef[] = selectedCapabilityKeys
     .map((key) => capabilityByKey.get(key))
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
-    .filter((entry) => mode === "write" || entry.effect === "read")
+    .filter(
+      (entry) =>
+        (mode === "write" || entry.effect === "read") &&
+        (workspaceAllowsWrite || entry.minimumRole === "member")
+    )
     .map((entry) => ({ id: entry.id, major: entry.major }))
 
   const selectedKeySet = new Set(selectedGrantRefs.map(formatCapabilityKey))
@@ -303,7 +310,11 @@ export function ConsentFlow({
               .map(formatCapabilityKey)
               .filter((key) => {
                 const cap = capabilityByKey.get(key)
-                return cap && (nextMode === "write" || cap.effect === "read")
+                return (
+                  cap &&
+                  (nextMode === "write" || cap.effect === "read") &&
+                  (nextAllowsWrite || cap.minimumRole === "member")
+                )
               })
           : defaultKeysForMode(nextMode)
       setSelectedCapabilityKeys(nextKeys)
@@ -325,27 +336,16 @@ export function ConsentFlow({
     setExpansionConfirmed(false)
     if (nextMode === "read") {
       if (workspaceAllowsWrite) setPreferredReadOnly(true)
-      const keptRead = selectedCapabilityKeys.filter(
-        (key) => capabilityByKey.get(key)?.effect === "read"
-      )
-      setSelectedCapabilityKeys(
-        keptRead.length > 0 ? keptRead : defaultKeysForMode("read")
-      )
-      return
+    } else {
+      setPreferredReadOnly(false)
     }
-    setPreferredReadOnly(false)
-    const currentReads = selectedCapabilityKeys.filter(
-      (key) => capabilityByKey.get(key)?.effect === "read"
+    setSelectedCapabilityKeys((current) =>
+      resolveConsentCapabilityKeysForModeChange({
+        availableCapabilities,
+        selectedCapabilityKeys: current,
+        nextMode,
+      })
     )
-    const currentWrites = selectedCapabilityKeys.filter(
-      (key) => capabilityByKey.get(key)?.effect === "mutate"
-    )
-    setSelectedCapabilityKeys([
-      ...(currentReads.length > 0 ? currentReads : defaultKeysForMode("read")),
-      ...(currentWrites.length > 0
-        ? currentWrites
-        : writeCapabilities.map((entry) => entry.key)),
-    ])
   }
 
   function toggleCapabilityKey(key: string) {

@@ -65,17 +65,22 @@ import {
 } from "./exam-prep-scheduled-test-handlers"
 import {
   executeMockTestsAssessmentAddQuestions,
-  executeMockTestsAssessmentCreateQuestion,
+  executeMockTestsAssessmentApplyPaperChanges,
   executeMockTestsAssessmentClone,
   executeMockTestsAssessmentCreate,
+  executeMockTestsAssessmentCreateQuestion,
+  executeMockTestsAssessmentCreateV2,
+  executeMockTestsAssessmentCreateWithQuestions,
+  executeMockTestsAssessmentDelete,
   executeMockTestsAssessmentGetQuestions,
   executeMockTestsAssessmentGetWeakTopics,
   executeMockTestsAssessmentPublish,
   executeMockTestsAssessmentRemoveQuestion,
+  executeMockTestsAssessmentRename,
   executeMockTestsAssessmentReorderQuestions,
   executeMockTestsAssessmentUpdate,
-  executeMockTestsAssessmentRename,
-  executeMockTestsAssessmentDelete,
+  executeMockTestsAssessmentUpdateV2,
+  executeMockTestsAssessmentValidate,
   executeMockTestsAttemptAbandon,
   executeMockTestsAttemptCreate,
   executeMockTestsAttemptGetAnalysis,
@@ -83,6 +88,7 @@ import {
   executeMockTestsAttemptRecordAnswers,
   executeMockTestsAttemptSubmit,
   executeMockTestsQuestionCreate,
+  executeMockTestsQuestionCreateBatch,
   executeMockTestsQuestionDelete,
   executeMockTestsQuestionUpdate,
 } from "./mock-tests-handlers"
@@ -535,6 +541,51 @@ for (const actionKey of [
     execute: createAgentReadExecutor(actionKey),
   })
 }
+for (const actionKey of [
+  "question.create",
+  "question.update",
+  "question.delete",
+  "assessment.get-questions",
+  "assessment.rename",
+  "assessment.delete",
+  "assessment.create-question",
+  "assessment.add-questions",
+  "assessment.remove-question",
+  "assessment.reorder-questions",
+  "assessment.publish",
+  "assessment.clone",
+  "attempt.create",
+  "attempt.record-answer",
+  "attempt.record-answers",
+  "attempt.submit",
+  "attempt.abandon",
+  "attempt.get-analysis",
+  "assessment.get-weak-topics",
+  "assessment.list",
+  "question.list",
+  "attempt.list",
+] as const) {
+  const binding = handlers.get(`core.mock-tests@1.4.0:${actionKey}`)
+  if (binding) {
+    handlers.set(`core.mock-tests@1.5.0:${actionKey}`, binding)
+  }
+}
+for (const [actionKey, handler] of [
+  ["assessment.create", executeMockTestsAssessmentCreateV2],
+  ["assessment.update", executeMockTestsAssessmentUpdateV2],
+  ["question.create-batch", executeMockTestsQuestionCreateBatch],
+  [
+    "assessment.create-with-questions",
+    executeMockTestsAssessmentCreateWithQuestions,
+  ],
+  ["assessment.apply-paper-changes", executeMockTestsAssessmentApplyPaperChanges],
+  ["assessment.validate", executeMockTestsAssessmentValidate],
+] as const) {
+  handlers.set(`core.mock-tests@1.5.0:${actionKey}`, {
+    handlerVersion: handler.handlerVersion,
+    execute: handler.execute,
+  })
+}
 
 /** Discovery must never advertise a manifest action without a trusted runtime binding. */
 export function hasTrustedToolActionHandler(
@@ -842,8 +893,15 @@ async function executeAuthorizedToolAction(
           principal,
           handler.handlerVersion
         )
-        if (principal.invocationSource !== "web" &&
-            ["exam.create", "assessment.create", "assessment.clone"].includes(input.actionKey)) {
+        if (
+          principal.invocationSource !== "web" &&
+          [
+            "exam.create",
+            "assessment.create",
+            "assessment.clone",
+            "assessment.create-with-questions",
+          ].includes(input.actionKey)
+        ) {
           await runActionTransaction(prisma, authorizedInput, (tx) => authorizeResult(tx, result))
         }
         return result
