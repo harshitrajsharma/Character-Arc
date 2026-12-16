@@ -78,11 +78,19 @@ const EXPECTED_OAUTH_WRITE_TOOLS = [
 
 function activeToolsFor(
   principal: Parameters<typeof evaluateToolAccess>[2],
-  options?: Parameters<typeof evaluateToolAccess>[4]
+  options?: Parameters<typeof evaluateToolAccess>[4] & {
+    mockTestsVersion?: "1.4.0" | "1.5.0"
+  }
 ) {
   const names: string[] = []
+  const targetMockTestsVersion = options?.mockTestsVersion ?? "1.4.0"
   for (const { manifest } of listTrustedToolReleases({ includePaused: false })) {
-    if (manifest.release.version === "1.4.1") continue
+    if (
+      manifest.tool.key === "core.mock-tests" &&
+      manifest.release.version !== targetMockTestsVersion
+    ) {
+      continue
+    }
     const installation: AccessInstallation = {
       id: `inst-${manifest.tool.key}`,
       toolKey: manifest.tool.key,
@@ -148,10 +156,76 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
     })
     expect(legacyDevTools).toHaveLength(63)
 
-    // Paused core.goals-paths and unreviewed capabilities are never advertised.
+    // Paused core.goals-paths, publication, and destructive actions are never advertised on OAuth consent.
     const oauthConsentCaps = listOAuthConsentCapabilities()
     expect(oauthConsentCaps.every((cap) => !cap.id.startsWith("arcs."))).toBe(true)
-    expect(oauthConsentCaps.every((cap) => cap.effect === "read" || ["study.create", "study.progress.set", "assessment.draft.create", "assessment.attempt.legacy"].includes(cap.id))).toBe(true)
+    expect(
+      oauthConsentCaps.every(
+        (cap) =>
+          cap.effect === "read" ||
+          [
+            "study.create",
+            "study.progress.set",
+            "assessment.draft.create",
+            "assessment.attempt.legacy",
+            "assessment.bank.author",
+            "assessment.bank.batch",
+            "assessment.draft.author",
+            "assessment.draft.compose",
+          ].includes(cap.id)
+      )
+    ).toBe(true)
+    const catalogByKey = new Map(
+      buildActiveCapabilityCatalog().map((entry) => [entry.key, entry])
+    )
+    expect(
+      oauthConsentCaps.every((cap) => {
+        const entry = catalogByKey.get(cap.key)
+        return (
+          entry !== undefined &&
+          entry.boundary !== "publication" &&
+          entry.boundary !== "destructive"
+        )
+      })
+    ).toBe(true)
+
+    // Upgrading core.mock-tests to 1.5.0 preserves exact 12 / 20 / 63 LEGACY_COMPAT baselines.
+    expect(
+      activeToolsFor(
+        {
+          role: "OWNER",
+          surface: "mcp",
+          credential: "oauth-read",
+          credentialGrantModel: "LEGACY_COMPAT",
+          capabilityGrants: getLegacyOAuthReadGrants(),
+        },
+        { mockTestsVersion: "1.5.0" }
+      )
+    ).toEqual(EXPECTED_OAUTH_READ_TOOLS)
+    expect(
+      activeToolsFor(
+        {
+          role: "OWNER",
+          surface: "mcp",
+          credential: "oauth-write",
+          credentialGrantModel: "LEGACY_COMPAT",
+          capabilityGrants: getLegacyOAuthWriteGrants(),
+        },
+        { mockTestsVersion: "1.5.0" }
+      )
+    ).toEqual(EXPECTED_OAUTH_WRITE_TOOLS)
+    expect(
+      activeToolsFor(
+        {
+          role: "OWNER",
+          surface: "mcp",
+          credential: "developer-key",
+          credentialGrantModel: "LEGACY_COMPAT",
+          capabilityGrants: getLegacyDeveloperKeyGrants(),
+        },
+        { mockTestsVersion: "1.5.0" }
+      )
+    ).toHaveLength(63)
 
     const profiles = listDeveloperKeyProfiles()
     expect(profiles.map((p) => [p.key, p.toolCount])).toEqual([

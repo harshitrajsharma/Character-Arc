@@ -8,6 +8,23 @@ export type CapabilityDeclaration = {
   approval: "existing-domain"
   legacyOAuth: "read" | "write" | null
   legacyDeveloperKey: boolean
+  oauthEligible?: boolean
+  developerKeyEligible?: boolean
+}
+
+export function isCapabilityOAuthEligible(
+  capability: Pick<CapabilityDeclaration, "legacyOAuth" | "oauthEligible">
+): boolean {
+  return capability.oauthEligible ?? capability.legacyOAuth !== null
+}
+
+export function isCapabilityDeveloperKeyEligible(
+  capability: Pick<
+    CapabilityDeclaration,
+    "legacyDeveloperKey" | "developerKeyEligible"
+  >
+): boolean {
+  return capability.developerKeyEligible ?? capability.legacyDeveloperKey
 }
 
 type CapabilityGroup = readonly [
@@ -15,6 +32,20 @@ type CapabilityGroup = readonly [
   effect: CapabilityDeclaration["effect"],
   boundary: CapabilityDeclaration["boundary"],
   legacyOAuth: CapabilityDeclaration["legacyOAuth"],
+  actions: readonly string[],
+]
+
+type ScopedCapabilityGroup = readonly [
+  id: string,
+  options: {
+    effect: CapabilityDeclaration["effect"]
+    boundary: CapabilityDeclaration["boundary"]
+    minimumRole: CapabilityDeclaration["minimumRole"]
+    legacyOAuth: CapabilityDeclaration["legacyOAuth"]
+    legacyDeveloperKey: boolean
+    oauthEligible: boolean
+    developerKeyEligible: boolean
+  },
   actions: readonly string[],
 ]
 
@@ -35,6 +66,34 @@ export function defineLegacyCapabilities(groups: readonly CapabilityGroup[]) {
         legacyDeveloperKey: true,
         surfaces: ["web", "mcp", "agent_api"],
         minimumRole: effect === "read" ? "member" : "writer",
+        approval: "existing-domain",
+      }
+    }
+  }
+  return declarations
+}
+
+/** Reviewed release-scoped capability declarations separating legacy defaults from opt-in scopes. */
+export function defineCapabilityDeclarations(
+  groups: readonly ScopedCapabilityGroup[]
+) {
+  const declarations: Record<string, CapabilityDeclaration> =
+    Object.create(null)
+  for (const [id, options, actions] of groups) {
+    for (const action of actions) {
+      if (declarations[action])
+        throw new Error(`Duplicate capability declaration for ${action}`)
+      declarations[action] = {
+        id,
+        major: 1,
+        effect: options.effect,
+        boundary: options.boundary,
+        legacyOAuth: options.legacyOAuth,
+        legacyDeveloperKey: options.legacyDeveloperKey,
+        oauthEligible: options.oauthEligible,
+        developerKeyEligible: options.developerKeyEligible,
+        surfaces: ["web", "mcp", "agent_api"],
+        minimumRole: options.minimumRole,
         approval: "existing-domain",
       }
     }

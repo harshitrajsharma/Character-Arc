@@ -89,12 +89,6 @@ export function ConsentFlow({
     consent.availableCapabilities && consent.availableCapabilities.length > 0
       ? consent.availableCapabilities
       : listOAuthConsentCapabilities()
-  const readCapabilities = availableCapabilities.filter(
-    (entry) => entry.effect === "read"
-  )
-  const writeCapabilities = availableCapabilities.filter(
-    (entry) => entry.effect === "mutate"
-  )
   const capabilityByKey = new Map(
     availableCapabilities.map((entry) => [entry.key, entry])
   )
@@ -127,6 +121,15 @@ export function ConsentFlow({
 
   const workspaceAllowsWrite = Boolean(
     selectedMembership && selectedMembership.role !== "VIEWER"
+  )
+
+  const readCapabilities = availableCapabilities.filter(
+    (entry) =>
+      entry.effect === "read" &&
+      (workspaceAllowsWrite || entry.minimumRole === "member")
+  )
+  const writeCapabilities = availableCapabilities.filter(
+    (entry) => entry.effect === "mutate"
   )
 
   const defaultMode: "read" | "write" = matchingExistingWorkspace
@@ -170,7 +173,11 @@ export function ConsentFlow({
     if (existingKeys) {
       return existingKeys.filter((key) => {
         const cap = capabilityByKey.get(key)
-        return cap && (workspaceAllowsWrite || cap.effect === "read")
+        return (
+          cap &&
+          (workspaceAllowsWrite ||
+            (cap.effect === "read" && cap.minimumRole === "member"))
+        )
       })
     }
     return defaultKeysForMode(defaultMode)
@@ -205,7 +212,11 @@ export function ConsentFlow({
   const selectedGrantRefs: CapabilityGrantRef[] = selectedCapabilityKeys
     .map((key) => capabilityByKey.get(key))
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
-    .filter((entry) => mode === "write" || entry.effect === "read")
+    .filter(
+      (entry) =>
+        (mode === "write" || entry.effect === "read") &&
+        (workspaceAllowsWrite || entry.minimumRole === "member")
+    )
     .map((entry) => ({ id: entry.id, major: entry.major }))
 
   const selectedKeySet = new Set(selectedGrantRefs.map(formatCapabilityKey))
@@ -303,7 +314,11 @@ export function ConsentFlow({
               .map(formatCapabilityKey)
               .filter((key) => {
                 const cap = capabilityByKey.get(key)
-                return cap && (nextMode === "write" || cap.effect === "read")
+                return (
+                  cap &&
+                  (nextMode === "write" || cap.effect === "read") &&
+                  (nextAllowsWrite || cap.minimumRole === "member")
+                )
               })
           : defaultKeysForMode(nextMode)
       setSelectedCapabilityKeys(nextKeys)

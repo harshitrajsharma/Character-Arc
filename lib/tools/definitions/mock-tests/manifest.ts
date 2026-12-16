@@ -926,3 +926,263 @@ export const mockTestsManifest = parseToolManifest({
     },
   ],
 })
+
+// ─── Phase 2B Staged Authoring Manifest (1.5.0) ─────────────────────────────
+
+const blueprintSectionsSchema = blueprintSchema.properties.sections
+
+export const blueprintAuthoringSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    sections: blueprintSectionsSchema,
+    calculatorAllowed: blueprintSchema.properties.calculatorAllowed,
+    taxonomy: blueprintSchema.properties.taxonomy,
+  },
+}
+
+const assessmentAuthoringConfigProperties = {
+  title: { type: "string", minLength: 1, maxLength: 200 },
+  instructions: optionalMarkdown(20000),
+  durationMinutes: { type: ["integer", "null"], minimum: 1, maximum: 1440 },
+  totalMarks: { type: ["number", "null"], minimum: 0.01, maximum: 999999.99 },
+  examBlockId: {
+    type: ["string", "null"],
+    format: "uuid",
+    description:
+      "Study context: active Exam Prep exam, subject, chapter or topic in this workspace.",
+  },
+  blueprint: blueprintAuthoringSchema,
+  passingBenchmark: { type: ["number", "null"], minimum: 1, maximum: 100 },
+  distinctionBenchmark: {
+    type: ["number", "null"],
+    minimum: 1,
+    maximum: 100,
+  },
+}
+
+export const assessmentAuthoringCreateInputSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["title"],
+  properties: assessmentAuthoringConfigProperties,
+}
+
+export const assessmentAuthoringUpdateInputSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["assessmentId", "expectedRevision", "title"],
+  properties: {
+    ...assessmentIdInput,
+    expectedRevision: { type: "integer", minimum: 1 },
+    ...assessmentAuthoringConfigProperties,
+    examBlockId: {
+      type: ["string", "null"],
+      format: "uuid",
+      description:
+        "Study context: active Exam Prep exam, subject, chapter or topic. Omit to preserve the current context; null explicitly unlinks it.",
+    },
+  },
+}
+
+export const questionBatchItemSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["stem", "kind"],
+  properties: {
+    clientItemKey: {
+      type: "string",
+      minLength: 1,
+      maxLength: 80,
+      description:
+        "Optional caller-defined key unique within this call, returned in idMap alongside the created question UUID.",
+    },
+    ...questionPayloadProperties,
+  },
+}
+
+export const questionCreateBatchInputSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["items"],
+  properties: {
+    items: {
+      type: "array",
+      minItems: 1,
+      maxItems: 20,
+      items: questionBatchItemSchema,
+    },
+  },
+}
+
+export const assessmentCreateWithQuestionsInputSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["title"],
+  properties: {
+    ...assessmentAuthoringConfigProperties,
+    items: {
+      type: "array",
+      maxItems: 40,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["marks"],
+        properties: {
+          questionId: { type: "string", format: "uuid" },
+          newQuestion: questionBatchItemSchema,
+          section: { type: ["string", "null"], minLength: 1, maxLength: 40 },
+          position: { type: "integer", minimum: 0, maximum: 9999 },
+          marks: { type: "number", minimum: 0, maximum: 999999.99 },
+          negativeMarks: {
+            type: "number",
+            minimum: -999999.99,
+            maximum: 0,
+          },
+        },
+      },
+    },
+  },
+}
+
+export const assessmentApplyPaperChangesInputSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["assessmentId", "expectedRevision", "operations"],
+  properties: {
+    ...assessmentIdInput,
+    expectedRevision: { type: "integer", minimum: 1 },
+    sections: blueprintSectionsSchema,
+    operations: {
+      type: "array",
+      minItems: 1,
+      maxItems: 40,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["op"],
+        properties: {
+          op: {
+            type: "string",
+            enum: [
+              "add_existing",
+              "create_and_add",
+              "update_allocation",
+              "remove_from_paper",
+              "reorder",
+            ],
+          },
+          questionId: { type: "string", format: "uuid" },
+          question: questionBatchItemSchema,
+          section: { type: ["string", "null"], minLength: 1, maxLength: 40 },
+          position: { type: "integer", minimum: 0, maximum: 9999 },
+          marks: { type: "number", minimum: 0, maximum: 999999.99 },
+          negativeMarks: {
+            type: "number",
+            minimum: -999999.99,
+            maximum: 0,
+          },
+          questionIds: {
+            type: "array",
+            uniqueItems: true,
+            maxItems: 200,
+            items: { type: "string", format: "uuid" },
+          },
+        },
+      },
+    },
+  },
+}
+
+export const assessmentValidateInputSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["assessmentId"],
+  properties: {
+    ...assessmentIdInput,
+    expectedRevision: { type: "integer", minimum: 1 },
+  },
+}
+
+export const mockTestsAuthoringManifest = parseToolManifest({
+  ...mockTestsManifest,
+  release: {
+    version: "1.5.0",
+    schemaVersion: 1,
+  },
+  actions: [
+    ...mockTestsManifest.actions.map((action) => {
+      if (action.key === "assessment.create") {
+        return {
+          ...action,
+          inputSchema: assessmentAuthoringCreateInputSchema,
+        }
+      }
+      if (action.key === "assessment.update") {
+        return {
+          ...action,
+          description:
+            "Updates draft configuration (title, instructions, timing, marks, sections, benchmarks) without altering visibility, cloning, agent access, or publication state.",
+          inputSchema: assessmentAuthoringUpdateInputSchema,
+        }
+      }
+      return action
+    }),
+    {
+      key: "question.create-batch",
+      name: "Create questions batch",
+      description:
+        "Atomically creates up to 20 validated questions in the workspace question bank and returns their IDs and optional idMap.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: questionCreateBatchInputSchema,
+      output: {
+        rootBlockTypeKey: "mock-tests.question",
+        createsBlockTypeKeys: ["mock-tests.question"],
+        writesBlockTypeKeys: [],
+      },
+    },
+    {
+      key: "assessment.create-with-questions",
+      name: "Create assessment with questions",
+      description:
+        "Atomically creates a draft mock test together with up to 40 paper allocations referencing existing bank questions or up to 20 inline new questions.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: assessmentCreateWithQuestionsInputSchema,
+      output: {
+        rootBlockTypeKey: "mock-tests.assessment",
+        createsBlockTypeKeys: ["mock-tests.assessment", "mock-tests.question"],
+        writesBlockTypeKeys: [],
+      },
+    },
+    {
+      key: "assessment.apply-paper-changes",
+      name: "Apply paper changes",
+      description:
+        "Atomically applies up to 40 ordered operations (add existing, create-and-add up to 20 items, update allocation, unlink from draft paper, reorder, update sections) with expectedRevision optimistic locking.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: assessmentApplyPaperChangesInputSchema,
+      output: {
+        rootBlockTypeKey: "mock-tests.assessment",
+        createsBlockTypeKeys: ["mock-tests.question"],
+        writesBlockTypeKeys: ["mock-tests.assessment"],
+      },
+    },
+    {
+      key: "assessment.validate",
+      name: "Validate assessment readiness",
+      description:
+        "Runs server-authoritative publish readiness checks on an accessible assessment without exposing solutions or changing state.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.read.owned"],
+      inputSchema: assessmentValidateInputSchema,
+      output: {
+        rootBlockTypeKey: "mock-tests.assessment",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: ["mock-tests.assessment"],
+      },
+    },
+  ],
+})

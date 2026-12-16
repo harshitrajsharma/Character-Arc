@@ -22,7 +22,7 @@ export type AgentActionAccessDatabase = Pick<
 type StudyKind = "exam" | "subject" | "chapter" | "topic"
 type ReferenceKind = StudyKind | "study" | "assessment"
 const studyKinds: StudyKind[] = ["exam", "subject", "chapter", "topic"]
-const maxReferences = 600 // Existing reorder contracts permit 500 children.
+const maxReferences = 1100 // Batch creation (20 x 50 targets) + paper references.
 
 function denied(): never {
   throw new ToolActionExecutionError(
@@ -245,6 +245,46 @@ export async function assertAgentActionAccess(
   if (Array.isArray(values.targets)) {
     for (const target of values.targets) {
       if (target && typeof target === "object") add(target.blockId, "study")
+    }
+  }
+  if (Array.isArray(values.items)) {
+    for (const item of values.items) {
+      if (!item || typeof item !== "object") continue
+      const record = item as Record<string, unknown>
+      if (Array.isArray(record.targets)) {
+        for (const target of record.targets) {
+          if (target && typeof target === "object") {
+            add((target as Record<string, unknown>).blockId, "study")
+          }
+        }
+      }
+      if (record.newQuestion && typeof record.newQuestion === "object") {
+        const nestedTargets = (record.newQuestion as Record<string, unknown>)
+          .targets
+        if (Array.isArray(nestedTargets)) {
+          for (const target of nestedTargets) {
+            if (target && typeof target === "object") {
+              add((target as Record<string, unknown>).blockId, "study")
+            }
+          }
+        }
+      }
+    }
+  }
+  if (Array.isArray(values.operations)) {
+    for (const op of values.operations) {
+      if (!op || typeof op !== "object") continue
+      const question = (op as Record<string, unknown>).question
+      if (question && typeof question === "object") {
+        const nestedTargets = (question as Record<string, unknown>).targets
+        if (Array.isArray(nestedTargets)) {
+          for (const target of nestedTargets) {
+            if (target && typeof target === "object") {
+              add((target as Record<string, unknown>).blockId, "study")
+            }
+          }
+        }
+      }
     }
   }
 
