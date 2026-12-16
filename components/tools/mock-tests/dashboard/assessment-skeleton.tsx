@@ -1,4 +1,5 @@
 import { Skeleton } from "@/components/ui/skeleton"
+import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 import { cn } from "@/lib/utils"
 
 function Block({ className }: { className?: string }) {
@@ -31,13 +32,21 @@ export function AssessmentFiltersSkeleton() {
   )
 }
 
-function CardSkeleton({ list }: { list: boolean }) {
+function CardSkeleton({
+  list,
+  workspace,
+}: {
+  list: boolean
+  workspace: boolean
+}) {
   return (
     <div
       className={cn(
         "flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card",
         list &&
-          "md:grid md:grid-cols-[minmax(0,1fr)_256px] md:items-center lg:grid-cols-[minmax(0,1fr)_256px_180px]"
+          (workspace
+            ? "md:grid md:grid-cols-[minmax(0,1fr)_304px] md:items-center lg:grid-cols-[minmax(0,1fr)_304px_184px]"
+            : "md:grid md:grid-cols-[minmax(0,1fr)_256px] md:items-center lg:grid-cols-[minmax(0,1fr)_256px_180px]")
       )}
     >
       <div className="flex min-w-0 flex-col gap-2 px-4 py-4">
@@ -47,16 +56,23 @@ function CardSkeleton({ list }: { list: boolean }) {
       </div>
       <div
         className={cn(
-          "grid grid-cols-3 gap-2 border-y border-border bg-muted/20 px-4 py-3",
-          list && "md:border-0 md:bg-transparent"
+          "@container border-y border-border bg-muted/20 px-4 py-3",
+          list && "md:border-0 md:bg-transparent md:px-0 md:pr-4"
         )}
       >
-        {[0, 1, 2].map((metric) => (
-          <div key={metric} className="flex min-w-0 flex-col gap-1">
-            <Block className="h-4 w-3/4 max-w-16" />
-            <Block className="h-5 w-1/2 max-w-12" />
-          </div>
-        ))}
+        <div
+          className={cn(
+            "grid gap-x-2 gap-y-2.5",
+            workspace ? "grid-cols-2 @[256px]:grid-cols-4" : "grid-cols-3"
+          )}
+        >
+          {(workspace ? [0, 1, 2, 3] : [0, 1, 2]).map((metric) => (
+            <div key={metric} className="flex min-w-0 flex-col gap-1">
+              <Block className="h-4 w-3/4 max-w-16" />
+              <Block className="h-5 w-1/2 max-w-12" />
+            </div>
+          ))}
+        </div>
       </div>
       <div
         className={cn(
@@ -68,8 +84,16 @@ function CardSkeleton({ list }: { list: boolean }) {
           <Block className="h-4 w-16" />
           <Block className="h-4 w-20" />
         </div>
-        <div className="flex items-center justify-between gap-2">
-          <Block className="h-4 w-20" />
+        <div
+          className={cn(
+            "flex items-center justify-between gap-2",
+            list && "lg:flex-col lg:items-end"
+          )}
+        >
+          <div className="flex flex-col gap-1">
+            {workspace ? <Block className="h-3.5 w-16" /> : null}
+            <Block className="h-3.5 w-24" />
+          </div>
           <Block className="h-11 w-24 rounded-full" />
         </div>
       </div>
@@ -139,7 +163,11 @@ export function AssessmentContentSkeleton({
             )}
           >
             {Array.from({ length: 6 }, (_, index) => (
-              <CardSkeleton key={index} list={viewMode === "list"} />
+              <CardSkeleton
+                key={index}
+                list={viewMode === "list"}
+                workspace={tab !== "community"}
+              />
             ))}
           </div>
         )}
@@ -176,7 +204,10 @@ export function AssessmentPageSkeleton() {
           aria-hidden="true"
           className="flex h-12 items-center gap-2 border-b border-border"
         >
-          {["w-16", "w-20", "w-16"].map((width, index) => (
+          {(isCommunityDiscoveryEnabled()
+            ? ["w-16", "w-20", "w-16"]
+            : ["w-16", "w-16"]
+          ).map((width, index) => (
             <div
               key={index}
               className={cn(

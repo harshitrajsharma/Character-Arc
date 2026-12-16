@@ -115,12 +115,24 @@ describe("workspace-first navigation", () => {
     const base = "/workspace/my%20space/assessments"
     expect(
       getAssessmentLibraryLinks("my space").map((link) => link.url)
+    ).toEqual([`${base}/questions`, `${base}?tab=attempts`])
+    expect(
+      getAssessmentLibraryLinks("my space", { communityEnabled: true }).map(
+        (link) => link.url
+      )
     ).toEqual([
       `${base}/questions`,
       `${base}?tab=community`,
       `${base}?tab=attempts`,
     ])
-    expect(getAssessmentDestination(base, base, "community")).toBe("community")
+    expect(getAssessmentDestination(base, base, "community")).toBe(
+      "assessments"
+    )
+    expect(
+      getAssessmentDestination(base, base, "community", {
+        communityEnabled: true,
+      })
+    ).toBe("community")
     expect(getAssessmentDestination(base, base, "attempts")).toBe("attempts")
     expect(getAssessmentDestination(base, base, "unknown")).toBe("assessments")
     expect(
@@ -144,7 +156,7 @@ describe("workspace home outcomes", () => {
     )
     expect(html).toContain("subjects/subject?stage=test")
     expect(html).toContain("/workspace/my%20space/assessments/draft/edit")
-    expect(html).toContain("tab=community")
+    expect(html).not.toContain("tab=community")
     expect(html).toContain("tab=attempts")
     expect(html).toContain("0 / 60")
     expect(html).not.toContain("Today")

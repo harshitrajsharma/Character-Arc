@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
 import { useSettings } from "@/components/settings/settings-provider"
+import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 import {
   SearchIcon,
   XIcon,
@@ -194,14 +195,18 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
             href: workspaceRoutes.mockTests.questions(primarySlug),
             icon: LibraryIcon,
           },
-          {
-            key: "community",
-            label: "Community assessments",
-            description: "Discover shared papers",
-            category: "Navigation",
-            href: `${workspaceRoutes.mockTests.home(primarySlug)}?tab=community`,
-            icon: UsersIcon,
-          },
+          ...(isCommunityDiscoveryEnabled()
+            ? [
+                {
+                  key: "community",
+                  label: "Community assessments",
+                  description: "Discover shared papers",
+                  category: "Navigation" as const,
+                  href: `${workspaceRoutes.mockTests.home(primarySlug)}?tab=community`,
+                  icon: UsersIcon,
+                },
+              ]
+            : []),
           {
             key: "attempt-history",
             label: "Attempt history",

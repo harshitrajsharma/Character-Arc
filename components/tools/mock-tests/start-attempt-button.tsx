@@ -1,8 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-import { PlayIcon, MonitorIcon } from "lucide-react"
+import { Loader2Icon, MonitorIcon, PlayIcon } from "lucide-react"
 
 import {
   AttemptDisplayNotice,
@@ -40,36 +40,52 @@ export function StartAttemptButton({
   const router = useRouter()
   const supported = useAssessmentDisplay()
   const [displayNotice, setDisplayNotice] = useState(false)
+  const [isPending, startTransition] = useTransition()
   function handleStart() {
+    if (isPending) return
     if (!canUseAssessmentDisplayNow()) {
       setDisplayNotice(true)
       return
     }
     const scope = parseSubjectTestsReturn(workspaceSlug, returnTo)
     const path = workspaceRoutes.mockTests.start(workspaceSlug, assessmentId)
-    router.push(
-      withSubjectReturn(
-        community ? `${path}?community=1` : path,
-        scope ? subjectTestsHref(workspaceSlug, scope) : null
+    startTransition(() => {
+      router.push(
+        withSubjectReturn(
+          community ? `${path}?community=1` : path,
+          scope ? subjectTestsHref(workspaceSlug, scope) : null
+        )
       )
-    )
+    })
   }
 
   return (
     <>
       <Button
+        type="button"
         onClick={handleStart}
-        disabled={supported === null}
+        disabled={supported === null || isPending}
+        aria-busy={isPending}
         variant={variant}
         size={size}
         className={className}
       >
-        {supported === false ? (
+        {isPending ? (
+          <Loader2Icon
+            data-icon="inline-start"
+            className="animate-spin"
+            aria-hidden="true"
+          />
+        ) : supported === false ? (
           <MonitorIcon data-icon="inline-start" aria-hidden="true" />
         ) : (
           <PlayIcon data-icon="inline-start" aria-hidden="true" />
         )}
-        {supported === false ? "Larger screen" : label}
+        {isPending
+          ? "Opening…"
+          : supported === false
+            ? "Larger screen"
+            : label}
       </Button>
       <AttemptDisplayNotice
         open={displayNotice}

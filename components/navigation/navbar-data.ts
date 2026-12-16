@@ -1,3 +1,4 @@
+import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 import {
   BlocksIcon,
   BookOpenIcon,
@@ -93,7 +94,9 @@ export function getLearningDestinations(
           {
             key: "assessments" as const,
             label: "Assessments",
-            description: "Papers, community and attempt history",
+            description: isCommunityDiscoveryEnabled()
+              ? "Papers, community and attempt history"
+              : "Papers, question bank and attempt history",
             href: `${prefix}/assessments`,
             icon: FileCheckIcon,
             keywords: "mock test paper assessment attempt",

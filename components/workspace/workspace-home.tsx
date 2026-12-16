@@ -17,6 +17,7 @@ import { AttemptScoreValue } from "@/components/tools/mock-tests/attempt-present
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 import { subjectTestsHref } from "@/lib/tools/exam-prep/assessment-study-context"
 import { cn } from "@/lib/utils"
 import type { WorkspaceHomeData } from "@/lib/workspaces/workspace-home"
@@ -581,7 +582,11 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                 </ul>
               ) : (
                 <p className="p-3 text-sm text-muted-foreground">
-                  No papers yet. Browse Community to find a test.
+                  {isCommunityDiscoveryEnabled()
+                    ? "No papers yet. Browse Community to find a test."
+                    : canEdit
+                      ? "No papers yet. Create your first paper to begin."
+                      : "No workspace papers are available yet."}
                 </p>
               )}
               <nav
@@ -594,12 +599,14 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
                 >
                   Question bank
                 </Link>
-                <Link
-                  className={actionLink}
-                  href={`${paperHome}?tab=community`}
-                >
-                  Community
-                </Link>
+                {isCommunityDiscoveryEnabled() ? (
+                  <Link
+                    className={actionLink}
+                    href={`${paperHome}?tab=community`}
+                  >
+                    Community
+                  </Link>
+                ) : null}
                 <Link className={actionLink} href={`${paperHome}?tab=attempts`}>
                   Attempt history
                 </Link>
