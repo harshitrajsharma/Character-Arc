@@ -49,6 +49,17 @@ type ScopedCapabilityGroup = readonly [
   actions: readonly string[],
 ]
 
+export type CapabilityDefinitionGroup = Readonly<{
+  id: string
+  effect: CapabilityDeclaration["effect"]
+  boundary: CapabilityDeclaration["boundary"]
+  legacyOAuth: CapabilityDeclaration["legacyOAuth"]
+  legacyDeveloperKey: boolean
+  oauthEligible: boolean
+  developerKeyEligible: boolean
+  actions: readonly string[]
+}>
+
 /** The Phase 1 declarations describe only the reviewed legacy surface. */
 export function defineLegacyCapabilities(groups: readonly CapabilityGroup[]) {
   const declarations: Record<string, CapabilityDeclaration> =
@@ -94,6 +105,34 @@ export function defineCapabilityDeclarations(
         developerKeyEligible: options.developerKeyEligible,
         surfaces: ["web", "mcp", "agent_api"],
         minimumRole: options.minimumRole,
+        approval: "existing-domain",
+      }
+    }
+  }
+  return declarations
+}
+
+/** Phase 2C+ declarations separate legacy compatibility from opt-in scoped OAuth/Developer-key eligibility. */
+export function defineCapabilities(
+  groups: readonly CapabilityDefinitionGroup[]
+) {
+  const declarations: Record<string, CapabilityDeclaration> =
+    Object.create(null)
+  for (const group of groups) {
+    for (const action of group.actions) {
+      if (declarations[action])
+        throw new Error(`Duplicate capability declaration for ${action}`)
+      declarations[action] = {
+        id: group.id,
+        major: 1,
+        effect: group.effect,
+        boundary: group.boundary,
+        legacyOAuth: group.legacyOAuth,
+        legacyDeveloperKey: group.legacyDeveloperKey,
+        oauthEligible: group.oauthEligible,
+        developerKeyEligible: group.developerKeyEligible,
+        surfaces: ["web", "mcp", "agent_api"],
+        minimumRole: group.effect === "read" ? "member" : "writer",
         approval: "existing-domain",
       }
     }

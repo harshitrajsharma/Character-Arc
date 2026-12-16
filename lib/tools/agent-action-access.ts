@@ -20,9 +20,11 @@ export type AgentActionAccessDatabase = Pick<
   | "questionTarget"
 >
 type StudyKind = "exam" | "subject" | "chapter" | "topic"
-type ReferenceKind = StudyKind | "study" | "assessment"
+type ReferenceKind = StudyKind | "study" | "assessment" | "detached-subject"
 const studyKinds: StudyKind[] = ["exam", "subject", "chapter", "topic"]
 const maxReferences = 1100 // Batch creation (20 x 50 targets) + paper references.
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function denied(): never {
   throw new ToolActionExecutionError(
@@ -117,6 +119,14 @@ function referenceWhere(
       ),
     } satisfies Prisma.BlockWhereInput
   }
+  if (kind === "detached-subject") {
+    return agentStudyBlockWhere(
+      scope.workspaceId,
+      "subject",
+      installationId,
+      false
+    )
+  }
   // Attaching a detached shared subject establishes its first exam path.
   return agentStudyBlockWhere(
     scope.workspaceId,
@@ -208,14 +218,31 @@ export async function assertAgentActionAccess(
   const add = (id: unknown, kind: ReferenceKind) => {
     if (typeof id !== "string") return
     const previous = references.get(id)
+    if (!previous || previous === kind) {
+      references.set(id, kind)
+      return
+    }
     if (
-      previous &&
-      previous !== kind &&
-      previous !== "study" &&
-      kind !== "study"
-    )
-      denied()
-    references.set(id, previous && kind === "study" ? previous : kind)
+      previous === "detached-subject" &&
+      (kind === "subject" || kind === "study")
+    ) {
+      references.set(id, kind)
+      return
+    }
+    if (
+      (previous === "subject" || previous === "study") &&
+      kind === "detached-subject"
+    ) {
+      return
+    }
+    if (previous === "study" && kind !== "assessment") {
+      references.set(id, kind)
+      return
+    }
+    if (kind === "study" && previous !== "assessment") {
+      return
+    }
+    denied()
   }
   const fields: Record<string, ReferenceKind> = {
     examId: "exam",
@@ -271,7 +298,10 @@ export async function assertAgentActionAccess(
       }
     }
   }
-  if (Array.isArray(values.operations)) {
+  if (
+    scope.toolKey === "core.mock-tests" &&
+    Array.isArray(values.operations)
+  ) {
     for (const op of values.operations) {
       if (!op || typeof op !== "object") continue
       const question = (op as Record<string, unknown>).question
@@ -284,6 +314,147 @@ export async function assertAgentActionAccess(
             }
           }
         }
+      }
+    }
+  }
+  let hasInvalidSyllabusRef = false
+  if (
+    scope.toolKey === "core.exam-prep" &&
+    scope.actionKey === "syllabus.apply"
+  ) {
+    if (Array.isArray(values.expectedRevisions)) {
+      for (const entry of values.expectedRevisions) {
+        if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+          add((entry as Record<string, unknown>).blockId, "study")
+        }
+      }
+    }
+    if (Array.isArray(values.operations)) {
+      const attachedInBatch = new Set<string>()
+      const createdChapterKeys = new Set<string>()
+      const createdTopicKeys = new Set<string>()
+      for (const rawOp of values.operations) {
+        if (!rawOp || typeof rawOp !== "object" || Array.isArray(rawOp)) {
+          continue
+        }
+        const op = rawOp as Record<string, unknown>
+        switch (op.op) {
+          case "attach-subject": {
+            if (typeof op.subjectId === "string") {
+              add(op.subjectId, "detached-subject")
+              attachedInBatch.add(op.subjectId)
+            }
+            break
+          }
+          case "create-chapter": {
+            if (typeof op.subjectId === "string") {
+              add(
+                op.subjectId,
+                attachedInBatch.has(op.subjectId)
+                  ? "detached-subject"
+                  : "subject"
+              )
+            }
+            if (
+              typeof op.clientKey === "string" &&
+              !UUID_REGEX.test(op.clientKey)
+            ) {
+              createdChapterKeys.add(op.clientKey)
+            }
+            break
+          }
+          case "update-chapter": {
+            add(op.chapterId, "chapter")
+            break
+          }
+          case "create-topic": {
+            add(op.chapterId, "chapter")
+            if (
+              typeof op.chapterKey === "string" &&
+              !createdChapterKeys.has(op.chapterKey)
+            ) {
+              hasInvalidSyllabusRef = true
+            }
+            if (
+              typeof op.clientKey === "string" &&
+              !UUID_REGEX.test(op.clientKey)
+            ) {
+              createdTopicKeys.add(op.clientKey)
+            }
+            break
+          }
+          case "update-topic": {
+            add(op.topicId, "topic")
+            break
+          }
+          case "reorder-chapters": {
+            if (typeof op.subjectId === "string") {
+              add(
+                op.subjectId,
+                attachedInBatch.has(op.subjectId)
+                  ? "detached-subject"
+                  : "subject"
+              )
+            }
+            if (Array.isArray(op.chapterRefs)) {
+              for (const ref of op.chapterRefs) {
+                if (typeof ref === "string" && !createdChapterKeys.has(ref)) {
+                  if (UUID_REGEX.test(ref)) {
+                    add(ref, "chapter")
+                  } else {
+                    hasInvalidSyllabusRef = true
+                  }
+                }
+              }
+            }
+            break
+          }
+          case "reorder-topics": {
+            add(op.chapterId, "chapter")
+            if (
+              typeof op.chapterKey === "string" &&
+              !createdChapterKeys.has(op.chapterKey)
+            ) {
+              hasInvalidSyllabusRef = true
+            }
+            if (Array.isArray(op.topicRefs)) {
+              for (const ref of op.topicRefs) {
+                if (typeof ref === "string" && !createdTopicKeys.has(ref)) {
+                  if (UUID_REGEX.test(ref)) {
+                    add(ref, "topic")
+                  } else {
+                    hasInvalidSyllabusRef = true
+                  }
+                }
+              }
+            }
+            break
+          }
+          case "reorder-subjects": {
+            if (Array.isArray(op.subjectIds)) {
+              for (const id of op.subjectIds) {
+                if (typeof id === "string") {
+                  add(
+                    id,
+                    attachedInBatch.has(id) ? "detached-subject" : "subject"
+                  )
+                }
+              }
+            }
+            break
+          }
+        }
+      }
+    }
+  }
+  if (
+    scope.toolKey === "core.exam-prep" &&
+    scope.actionKey === "progress.apply" &&
+    Array.isArray(values.updates)
+  ) {
+    for (const item of values.updates) {
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        add((item as Record<string, unknown>).topicId, "topic")
       }
     }
   }
@@ -361,6 +532,12 @@ export async function assertAgentActionAccess(
     if (!source) denied()
   } else if (attempt) add(attempt.assessmentId, "assessment")
   await assertReferences(db, scope, references)
+  if (hasInvalidSyllabusRef) {
+    throw new ToolActionExecutionError(
+      "Invalid or unknown temporary reference key in syllabus.apply.",
+      "INVALID_INPUT"
+    )
+  }
 
   // Cascading syllabus removal must not be a way around a descendant's flag.
   if (

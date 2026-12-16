@@ -79,12 +79,20 @@ const EXPECTED_OAUTH_WRITE_TOOLS = [
 function activeToolsFor(
   principal: Parameters<typeof evaluateToolAccess>[2],
   options?: Parameters<typeof evaluateToolAccess>[4] & {
+    examPrepVersion?: "1.12.0" | "1.13.0"
     mockTestsVersion?: "1.4.0" | "1.5.0"
   }
 ) {
   const names: string[] = []
+  const targetExamPrepVersion = options?.examPrepVersion ?? "1.12.0"
   const targetMockTestsVersion = options?.mockTestsVersion ?? "1.4.0"
   for (const { manifest } of listTrustedToolReleases({ includePaused: false })) {
+    if (
+      manifest.tool.key === "core.exam-prep" &&
+      manifest.release.version !== targetExamPrepVersion
+    ) {
+      continue
+    }
     if (
       manifest.tool.key === "core.mock-tests" &&
       manifest.release.version !== targetMockTestsVersion
@@ -166,6 +174,11 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
           [
             "study.create",
             "study.progress.set",
+            "study.syllabus.edit",
+            "study.syllabus.apply",
+            "study.progress.record",
+            "study.progress.apply",
+            "study.schedule.edit",
             "assessment.draft.create",
             "assessment.attempt.legacy",
             "assessment.bank.author",
@@ -189,43 +202,49 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
       })
     ).toBe(true)
 
-    // Upgrading core.mock-tests to 1.5.0 preserves exact 12 / 20 / 63 LEGACY_COMPAT baselines.
-    expect(
-      activeToolsFor(
-        {
-          role: "OWNER",
-          surface: "mcp",
-          credential: "oauth-read",
-          credentialGrantModel: "LEGACY_COMPAT",
-          capabilityGrants: getLegacyOAuthReadGrants(),
-        },
-        { mockTestsVersion: "1.5.0" }
-      )
-    ).toEqual(EXPECTED_OAUTH_READ_TOOLS)
-    expect(
-      activeToolsFor(
-        {
-          role: "OWNER",
-          surface: "mcp",
-          credential: "oauth-write",
-          credentialGrantModel: "LEGACY_COMPAT",
-          capabilityGrants: getLegacyOAuthWriteGrants(),
-        },
-        { mockTestsVersion: "1.5.0" }
-      )
-    ).toEqual(EXPECTED_OAUTH_WRITE_TOOLS)
-    expect(
-      activeToolsFor(
-        {
-          role: "OWNER",
-          surface: "mcp",
-          credential: "developer-key",
-          credentialGrantModel: "LEGACY_COMPAT",
-          capabilityGrants: getLegacyDeveloperKeyGrants(),
-        },
-        { mockTestsVersion: "1.5.0" }
-      )
-    ).toHaveLength(63)
+    // Upgrading core.mock-tests to 1.5.0 and core.exam-prep to 1.13.0 preserves exact 12 / 20 / 63 LEGACY_COMPAT baselines.
+    for (const versionCombo of [
+      { mockTestsVersion: "1.5.0" as const },
+      { examPrepVersion: "1.13.0" as const },
+      { examPrepVersion: "1.13.0" as const, mockTestsVersion: "1.5.0" as const },
+    ]) {
+      expect(
+        activeToolsFor(
+          {
+            role: "OWNER",
+            surface: "mcp",
+            credential: "oauth-read",
+            credentialGrantModel: "LEGACY_COMPAT",
+            capabilityGrants: getLegacyOAuthReadGrants(),
+          },
+          versionCombo
+        )
+      ).toEqual(EXPECTED_OAUTH_READ_TOOLS)
+      expect(
+        activeToolsFor(
+          {
+            role: "OWNER",
+            surface: "mcp",
+            credential: "oauth-write",
+            credentialGrantModel: "LEGACY_COMPAT",
+            capabilityGrants: getLegacyOAuthWriteGrants(),
+          },
+          versionCombo
+        )
+      ).toEqual(EXPECTED_OAUTH_WRITE_TOOLS)
+      expect(
+        activeToolsFor(
+          {
+            role: "OWNER",
+            surface: "mcp",
+            credential: "developer-key",
+            credentialGrantModel: "LEGACY_COMPAT",
+            capabilityGrants: getLegacyDeveloperKeyGrants(),
+          },
+          versionCombo
+        )
+      ).toHaveLength(63)
+    }
 
     const profiles = listDeveloperKeyProfiles()
     expect(profiles.map((p) => [p.key, p.toolCount])).toEqual([
@@ -327,7 +346,7 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
       [{ id: "bad", major: 1 }],
       [{ id: "study.context.read", major: 0 }],
       [{ id: "study.context.read", major: 1.5 }],
-      [{ id: "study.syllabus.edit", major: 1 }], // non-OAuth capability submitted to OAuth
+      [{ id: "study.records.edit", major: 1 }], // non-OAuth capability submitted to OAuth
     ]
 
     for (const candidate of malformedInputs) {

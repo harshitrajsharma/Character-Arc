@@ -1,11 +1,15 @@
 import { parseToolManifest, type ToolManifest } from "@/lib/tools/contracts"
 import type { CapabilityDeclaration } from "./capabilities"
-import { examPrepCapabilities } from "./definitions/exam-prep/capabilities"
+import {
+  examPrepAuthoringCapabilities,
+  examPrepCapabilities,
+} from "./definitions/exam-prep/capabilities"
 import { goalsPathsCapabilities } from "./definitions/goals-paths/capabilities"
 import {
   mockTestsAuthoringCapabilities,
   mockTestsCapabilities,
 } from "./definitions/mock-tests/capabilities"
+import { examPrepAuthoringManifest } from "@/lib/tools/definitions/exam-prep/authoring-manifest"
 import { examPrepManifest } from "@/lib/tools/definitions/exam-prep/manifest"
 import { goalsPathsManifest } from "@/lib/tools/definitions/goals-paths/manifest"
 import {
@@ -52,6 +56,11 @@ const releaseArtifacts = [
     manifest: examPrepManifest,
     capabilities: examPrepCapabilities,
     handlerVersion: "1.12.0",
+  },
+  {
+    manifest: examPrepAuthoringManifest,
+    capabilities: examPrepAuthoringCapabilities,
+    handlerVersion: "1.13.0",
   },
   {
     manifest: mockTestsManifest,

@@ -53,6 +53,8 @@ import {
   executeExamPrepTestRecordUpdate,
   executeExamPrepTestRecordDelete,
   executeExamPrepGetSubjectRecommendations,
+  executeExamPrepSyllabusApply,
+  executeExamPrepProgressApply,
 } from "./exam-prep-handlers"
 import {
   executeExamPrepScheduledTestCancel,
@@ -531,6 +533,20 @@ for (const actionKey of [
     execute: createAgentReadExecutor(actionKey),
   })
 }
+for (const [key, binding] of [...handlers.entries()]) {
+  if (key.startsWith("core.exam-prep@1.12.0:")) {
+    const actionKey = key.slice("core.exam-prep@1.12.0:".length)
+    handlers.set(`core.exam-prep@1.13.0:${actionKey}`, binding)
+  }
+}
+handlers.set("core.exam-prep@1.13.0:syllabus.apply", {
+  handlerVersion: "exam-prep.syllabus.apply.v1",
+  execute: executeExamPrepSyllabusApply,
+})
+handlers.set("core.exam-prep@1.13.0:progress.apply", {
+  handlerVersion: "exam-prep.progress.apply.v1",
+  execute: executeExamPrepProgressApply,
+})
 for (const actionKey of [
   "assessment.list",
   "question.list",
