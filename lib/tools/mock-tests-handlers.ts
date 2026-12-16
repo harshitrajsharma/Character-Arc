@@ -676,6 +676,14 @@ export const executeMockTestsAssessmentCreate = {
             revision: 1,
           },
         })
+        const blueprint =
+          principal.invocationSource === "web"
+            ? (actionInput.blueprint ?? {})
+            : pickAuthoringBlueprintFields(
+                actionInput.blueprint,
+                principal.invocationSource
+              )
+
         await tx.assessment.create({
           data: {
             blockId,
@@ -685,7 +693,7 @@ export const executeMockTestsAssessmentCreate = {
             durationMinutes: actionInput.durationMinutes ?? null,
             totalMarks: actionInput.totalMarks ?? null,
             instructions: actionInput.instructions ?? null,
-            blueprint: (actionInput.blueprint ?? {}) as Prisma.InputJsonValue,
+            blueprint: blueprint as Prisma.InputJsonValue,
             publishedAt: null,
           },
         })
@@ -953,7 +961,8 @@ export const executeMockTestsAssessmentCreateV2 = {
       validate: () =>
         assertSafeAssessmentConfigInput(
           input.input as SafeAssessmentConfigInput,
-          principal.invocationSource
+          principal.invocationSource,
+          { deferPartialBenchmarkOrdering: true }
         ),
       execute: async (tx, reservation, actorId) => {
         const actionInput = input.input as SafeAssessmentConfigInput
@@ -1004,7 +1013,8 @@ export const executeMockTestsAssessmentUpdateV2 = {
       validate: () =>
         assertSafeAssessmentConfigInput(
           input.input as SafeAssessmentConfigInput,
-          principal.invocationSource
+          principal.invocationSource,
+          { deferPartialBenchmarkOrdering: true }
         ),
       execute: async (tx, reservation) => {
         const actionInput = input.input as SafeAssessmentConfigInput & {

@@ -4,9 +4,15 @@ import { randomUUID } from "node:crypto"
 import { renderToStaticMarkup } from "react-dom/server"
 import {
   buildConsentError,
+  getDefaultConsentCapabilityKeys,
+  resolveConsentCapabilityKeysForModeChange,
   type McpConsentErrorCode,
   type McpOAuthConsentDetails,
 } from "@/lib/mcp/oauth/consent-state"
+import {
+  countToolsForCapabilityGrants,
+  listOAuthConsentCapabilities,
+} from "@/lib/tools/capability-catalog"
 
 mock.module("@/lib/mcp/oauth/connection-actions", () => ({
   decideMcpOAuthConsent: async () => ({ status: "idle" as const }),
@@ -108,6 +114,83 @@ describe("Standalone MCP OAuth consent UI components", () => {
     expect(html).not.toMatch(
       /<input(?=[^>]*value="read")(?=[^>]*checked="")[^>]*>/
     )
+  })
+
+  test("Read to Write mode toggle keeps only defaultSelectedForWrite scopes and never auto-enables opt-in Phase 2B authoring groups", () => {
+    const caps = listOAuthConsentCapabilities()
+    const parseRef = (key: string) => {
+      const [id, majorStr] = key.split("@")
+      return { id, major: Number(majorStr) }
+    }
+
+    const initialWrite = getDefaultConsentCapabilityKeys(caps, "write")
+    const afterRead = resolveConsentCapabilityKeysForModeChange({
+      availableCapabilities: caps,
+      selectedCapabilityKeys: initialWrite,
+      nextMode: "read",
+    })
+    expect(
+      countToolsForCapabilityGrants(afterRead.map(parseRef), {
+        surface: "oauth",
+        role: "OWNER",
+      })
+    ).toBe(12)
+
+    const backToWrite = resolveConsentCapabilityKeysForModeChange({
+      availableCapabilities: caps,
+      selectedCapabilityKeys: afterRead,
+      nextMode: "write",
+    })
+    expect(backToWrite).toEqual(initialWrite)
+    expect(
+      countToolsForCapabilityGrants(backToWrite.map(parseRef), {
+        surface: "oauth",
+        role: "OWNER",
+      })
+    ).toBe(20)
+
+    for (const optInKey of [
+      "assessment.bank.author@1",
+      "assessment.bank.batch@1",
+      "assessment.draft.author@1",
+      "assessment.draft.compose@1",
+      "assessment.readiness.read@1",
+    ]) {
+      expect(backToWrite).not.toContain(optInKey)
+    }
+
+    // Starting in read mode with a customized subset preserves read choices without duplicating
+    // or auto-enabling unchecked reads or opt-in Phase 2B write groups when switching to write.
+    const customReadToWrite = resolveConsentCapabilityKeysForModeChange({
+      availableCapabilities: caps,
+      selectedCapabilityKeys: ["study.context.read@1"],
+      nextMode: "write",
+    })
+    expect(customReadToWrite).toEqual([
+      "study.context.read@1",
+      "study.create@1",
+      "study.progress.set@1",
+      "assessment.attempt.legacy@1",
+      "assessment.draft.create@1",
+    ])
+    expect(new Set(customReadToWrite).size).toBe(customReadToWrite.length)
+
+    // Existing read-only connection rendered by ConsentFlow starts with Read defaults only.
+    const existingReadHtml = renderToStaticMarkup(
+      <ConsentFlow
+        consent={makeConsent({
+          availableCapabilities: caps,
+          existingConnection: {
+            state: "active",
+            workspaceId: "00000000-0000-4000-8000-000000000001",
+            workspaceName: "Personal Study",
+            canWrite: false,
+            redirectOrigin: "https://claude.ai",
+          },
+        })}
+      />
+    )
+    expect(existingReadHtml).not.toContain('value="assessment.draft.author@1"')
   })
 
   test("ConsentFlow handles loopback callbacks, no-workspace users, VIEWER read-only enforcement, and existing conflicts", () => {

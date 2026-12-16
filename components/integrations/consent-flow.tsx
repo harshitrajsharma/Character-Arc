@@ -56,6 +56,8 @@ import {
 import { Input } from "@/components/ui/input"
 import {
   consentReturnPath,
+  getDefaultConsentCapabilityKeys,
+  resolveConsentCapabilityKeysForModeChange,
   type ConsentMembershipOption,
   type McpConsentActionState,
   type McpOAuthConsentDetails,
@@ -141,13 +143,7 @@ export function ConsentFlow({
       : "read"
 
   function defaultKeysForMode(targetMode: "read" | "write"): string[] {
-    return availableCapabilities
-      .filter((entry) =>
-        targetMode === "write"
-          ? entry.defaultSelectedForWrite
-          : entry.defaultSelectedForRead
-      )
-      .map((entry) => entry.key)
+    return getDefaultConsentCapabilityKeys(availableCapabilities, targetMode)
   }
 
   function initialExistingKeys(): string[] | null {
@@ -340,27 +336,16 @@ export function ConsentFlow({
     setExpansionConfirmed(false)
     if (nextMode === "read") {
       if (workspaceAllowsWrite) setPreferredReadOnly(true)
-      const keptRead = selectedCapabilityKeys.filter(
-        (key) => capabilityByKey.get(key)?.effect === "read"
-      )
-      setSelectedCapabilityKeys(
-        keptRead.length > 0 ? keptRead : defaultKeysForMode("read")
-      )
-      return
+    } else {
+      setPreferredReadOnly(false)
     }
-    setPreferredReadOnly(false)
-    const currentReads = selectedCapabilityKeys.filter(
-      (key) => capabilityByKey.get(key)?.effect === "read"
+    setSelectedCapabilityKeys((current) =>
+      resolveConsentCapabilityKeysForModeChange({
+        availableCapabilities,
+        selectedCapabilityKeys: current,
+        nextMode,
+      })
     )
-    const currentWrites = selectedCapabilityKeys.filter(
-      (key) => capabilityByKey.get(key)?.effect === "mutate"
-    )
-    setSelectedCapabilityKeys([
-      ...(currentReads.length > 0 ? currentReads : defaultKeysForMode("read")),
-      ...(currentWrites.length > 0
-        ? currentWrites
-        : writeCapabilities.map((entry) => entry.key)),
-    ])
   }
 
   function toggleCapabilityKey(key: string) {

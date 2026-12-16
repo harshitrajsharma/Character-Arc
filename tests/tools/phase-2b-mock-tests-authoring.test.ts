@@ -57,6 +57,20 @@ const activeStudyBlocks = new Map<
   string,
   { id: string; workspaceId: string; allowAgentAccess: boolean; type: string }
 >()
+const toolRunsStore = new Map<
+  string,
+  {
+    id: string
+    actorId: string | null
+    actionKey: string
+    handlerVersion: string
+    inputHash: string
+    status: "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED"
+    toolReleaseId: string
+    errorMessage: string | null
+    output: Record<string, unknown> | null
+  }
+>()
 
 const WORKSPACE_ID = randomUUID()
 const INSTALLATION_ID = randomUUID()
@@ -70,6 +84,7 @@ function resetMockDb() {
   createdTargetsStore.length = 0
   assessmentsStore.clear()
   allocationsStore.clear()
+  toolRunsStore.clear()
   activeStudyBlocks.clear()
   activeStudyBlocks.set(VISIBLE_STUDY_ID, {
     id: VISIBLE_STUDY_ID,
@@ -88,6 +103,10 @@ function resetMockDb() {
 const txMock = {
   $queryRaw: async () => [],
   toolInstallation: {
+    findFirst: async () => ({
+      toolReleaseId: "rel-mock-tests-1.5.0",
+      toolRelease: { manifest: {} },
+    }),
     findFirstOrThrow: async () => ({
       id: INSTALLATION_ID,
       workspaceId: WORKSPACE_ID,
@@ -95,6 +114,95 @@ const txMock = {
       status: "ACTIVE",
       toolRelease: { manifest: {} },
     }),
+  },
+  toolRun: {
+    findFirst: async ({
+      where,
+    }: {
+      where: { actionKey?: string; idempotencyKey?: string }
+    }) => {
+      const hit = where.idempotencyKey
+        ? toolRunsStore.get(where.idempotencyKey)
+        : undefined
+      if (!hit || (where.actionKey && hit.actionKey !== where.actionKey)) {
+        return null
+      }
+      return {
+        ...hit,
+        payload: { output: hit.output },
+      }
+    },
+    create: async ({
+      data,
+    }: {
+      data: {
+        id: string
+        actorId: string
+        actionKey: string
+        handlerVersion: string
+        inputHash: string
+        status: "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED"
+        toolReleaseId: string
+        idempotencyKey: string
+      }
+    }) => {
+      toolRunsStore.set(data.idempotencyKey, {
+        id: data.id,
+        actorId: data.actorId,
+        actionKey: data.actionKey,
+        handlerVersion: data.handlerVersion,
+        inputHash: data.inputHash,
+        status: data.status,
+        toolReleaseId: data.toolReleaseId,
+        errorMessage: null,
+        output: null,
+      })
+      return { id: data.id }
+    },
+    update: async ({
+      where,
+      data,
+    }: {
+      where: { id: string }
+      data: {
+        status?: "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED"
+        payload?: { update?: { output?: Record<string, unknown> } }
+      }
+    }) => {
+      for (const run of toolRunsStore.values()) {
+        if (run.id === where.id) {
+          if (data.status) run.status = data.status
+          if (data.payload?.update?.output) {
+            run.output = data.payload.update.output
+          }
+          break
+        }
+      }
+      return { id: where.id }
+    },
+    updateMany: async ({
+      where,
+      data,
+    }: {
+      where: { id: string; status?: "RUNNING" }
+      data: {
+        status?: "FAILED"
+        errorMessage?: string
+      }
+    }) => {
+      for (const run of toolRunsStore.values()) {
+        if (run.id === where.id && (!where.status || run.status === where.status)) {
+          if (data.status) run.status = data.status
+          if (data.errorMessage !== undefined) run.errorMessage = data.errorMessage
+          return { count: 1 }
+        }
+      }
+      return { count: 0 }
+    },
+  },
+  toolRunPayload: {
+    update: async () => ({}),
+    deleteMany: async () => ({ count: 0 }),
   },
   blockType: {
     findFirstOrThrow: async () => ({ id: "bt-assessment" }),
@@ -427,7 +535,13 @@ const txMock = {
   },
 }
 
-mock.module("@/lib/prisma", () => ({ prisma: txMock }))
+mock.module("@/lib/prisma", () => ({
+  prisma: {
+    ...txMock,
+    $transaction: async <T,>(cb: (client: typeof txMock) => Promise<T>) =>
+      cb(txMock),
+  },
+}))
 
 const { validateToolActionInput } = await import("@/lib/tools/action-contract")
 const {
@@ -462,7 +576,14 @@ const {
   createQuestionBatchService,
   updateAssessmentConfigService,
   validateAssessmentReadinessService,
+  validateQuestionPayload,
 } = await import("@/lib/tools/mock-tests/authoring-services")
+const {
+  executeMockTestsAssessmentCreate,
+  executeMockTestsAssessmentUpdateV2,
+  executeMockTestsQuestionCreate,
+  executeMockTestsQuestionUpdate,
+} = await import("@/lib/tools/mock-tests-handlers")
 
 const PHASE_2B_ACTION_KEYS = [
   "question.create",
@@ -1217,5 +1338,277 @@ describe("Phase 2B Mock Tests authoring capabilities, bounds, and domain invaria
         agentPrincipal
       )
     ).rejects.toThrow(/attempts/)
+  })
+
+  test("supports partial assessment.update benchmarks, aligns fractional benchmark handling, and rejects duplicate option positions & oversized single questions pre-transaction", async () => {
+    const agentPrincipal = {
+      actorId: ACTOR_ID,
+      workspaceId: WORKSPACE_ID,
+      invocationSource: "mcp" as const,
+      credential: { id: randomUUID(), source: "oauth" as const },
+    }
+
+    // Seed draft assessment with passingBenchmark: 40, distinctionBenchmark: 90.
+    const created = await createAssessmentWithQuestionsService(
+      txMock as never,
+      {
+        workspaceId: WORKSPACE_ID,
+        installationId: INSTALLATION_ID,
+        runId: randomUUID(),
+        actorId: ACTOR_ID,
+        input: {
+          title: "Benchmark Partial Update Paper",
+          passingBenchmark: 40,
+          distinctionBenchmark: 90,
+          items: [
+            {
+              newQuestion: validMcq("Benchmark Q1"),
+              marks: 4,
+              negativeMarks: 0,
+            },
+          ],
+        },
+      },
+      agentPrincipal
+    )
+    const assessmentId = created.assessment.id
+
+    // Partial passingBenchmark: 75 (> default 70, < stored distinction 90) succeeds via executeMockTestsAssessmentUpdateV2.
+    const passingOnlyUpdate = await executeMockTestsAssessmentUpdateV2.execute(
+      {
+        workspaceId: WORKSPACE_ID,
+        installationId: INSTALLATION_ID,
+        toolKey: "core.mock-tests",
+        actionKey: "assessment.update",
+        idempotencyKey: "partial-passing-75",
+        input: {
+          assessmentId,
+          expectedRevision: 1,
+          title: "Benchmark Partial Update Paper",
+          passingBenchmark: 75,
+        },
+      },
+      agentPrincipal,
+      "mock-tests.assessment.update.v2"
+    )
+    expect(passingOnlyUpdate.status).toBe("succeeded")
+    expect(assessmentsStore.get(assessmentId)?.properties).toMatchObject({
+      passingBenchmark: 75,
+      distinctionBenchmark: 90,
+    })
+
+    // Seed lower passingBenchmark (20) & distinction (60), then apply partial distinctionBenchmark: 30 (< default 33, > stored 20).
+    assessmentsStore.get(assessmentId)!.properties = {
+      passingBenchmark: 20,
+      distinctionBenchmark: 60,
+    }
+    const distinctionOnlyUpdate =
+      await executeMockTestsAssessmentUpdateV2.execute(
+        {
+          workspaceId: WORKSPACE_ID,
+          installationId: INSTALLATION_ID,
+          toolKey: "core.mock-tests",
+          actionKey: "assessment.update",
+          idempotencyKey: "partial-distinction-30",
+          input: {
+            assessmentId,
+            expectedRevision: 2,
+            title: "Benchmark Partial Update Paper",
+            distinctionBenchmark: 30,
+          },
+        },
+        agentPrincipal,
+        "mock-tests.assessment.update.v2"
+      )
+    expect(distinctionOnlyUpdate.status).toBe("succeeded")
+    expect(assessmentsStore.get(assessmentId)?.properties).toMatchObject({
+      passingBenchmark: 20,
+      distinctionBenchmark: 30,
+    })
+
+    // Stored fractional benchmarks (saved from web UI) remain valid on partial updates & readiness checks.
+    assessmentsStore.get(assessmentId)!.properties = {
+      passingBenchmark: 33.5,
+      distinctionBenchmark: 75.5,
+    }
+    const fractionalPreservingUpdate =
+      await executeMockTestsAssessmentUpdateV2.execute(
+        {
+          workspaceId: WORKSPACE_ID,
+          installationId: INSTALLATION_ID,
+          toolKey: "core.mock-tests",
+          actionKey: "assessment.update",
+          idempotencyKey: "partial-fractional-keep",
+          input: {
+            assessmentId,
+            expectedRevision: 3,
+            title: "Benchmark Fractional Preserved",
+          },
+        },
+        agentPrincipal,
+        "mock-tests.assessment.update.v2"
+      )
+    expect(fractionalPreservingUpdate.status).toBe("succeeded")
+    const readiness = await validateAssessmentReadinessService(
+      txMock as never,
+      {
+        workspaceId: WORKSPACE_ID,
+        installationId: INSTALLATION_ID,
+        assessmentId,
+      },
+      agentPrincipal
+    )
+    expect(readiness.issues.some((i) => i.code === "BENCHMARKS_INVALID")).toBe(
+      false
+    )
+
+    // Invalid partial update against stored threshold (distinction=75.5, passing=80) still rejects with INVALID_INPUT.
+    await expect(
+      executeMockTestsAssessmentUpdateV2.execute(
+        {
+          workspaceId: WORKSPACE_ID,
+          installationId: INSTALLATION_ID,
+          toolKey: "core.mock-tests",
+          actionKey: "assessment.update",
+          idempotencyKey: "partial-invalid-vs-stored",
+          input: {
+            assessmentId,
+            expectedRevision: 4,
+            title: "Benchmark Fractional Preserved",
+            passingBenchmark: 80,
+          },
+        },
+        agentPrincipal,
+        "mock-tests.assessment.update.v2"
+      )
+    ).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      message: expect.stringContaining("higher than passingBenchmark"),
+    })
+
+    // Duplicate options[].position rejects pre-transaction with INVALID_INPUT without reserving a ToolRun.
+    const runsBeforeDupPos = toolRunsStore.size
+    expect(() =>
+      validateQuestionPayload({
+        stem: "Duplicate option position",
+        kind: "SINGLE_CHOICE",
+        options: [
+          { key: "A", content: "First", position: 0 },
+          { key: "B", content: "Second", position: 0 },
+        ],
+        answerKeys: ["A"],
+      })
+    ).toThrow(/duplicate position 0/)
+
+    await expect(
+      executeMockTestsQuestionCreate.execute(
+        {
+          workspaceId: WORKSPACE_ID,
+          installationId: INSTALLATION_ID,
+          toolKey: "core.mock-tests",
+          actionKey: "question.create",
+          idempotencyKey: "dup-pos-create",
+          input: {
+            stem: "Duplicate option position",
+            kind: "SINGLE_CHOICE",
+            options: [
+              { key: "A", content: "First", position: 1 },
+              { key: "B", content: "Second" },
+            ],
+            answerKeys: ["A"],
+          },
+        },
+        agentPrincipal,
+        "mock-tests.question.create.v1"
+      )
+    ).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      message: expect.stringContaining("duplicate position 1"),
+    })
+    expect(toolRunsStore.size).toBe(runsBeforeDupPos)
+
+    // Single question.create and question.update enforce MAX_AUTHORING_PAYLOAD_BYTES pre-transaction.
+    const oversizedSingleQuestion = {
+      stem: "Stem",
+      kind: "SINGLE_CHOICE",
+      options: Array.from({ length: 26 }, (_, idx) => ({
+        key: String.fromCharCode(65 + idx),
+        content: "y".repeat(11000),
+        position: idx,
+      })),
+      answerKeys: ["A"],
+    }
+    expect(
+      Buffer.byteLength(JSON.stringify(oversizedSingleQuestion), "utf8")
+    ).toBeGreaterThan(MAX_AUTHORING_PAYLOAD_BYTES)
+
+    await expect(
+      executeMockTestsQuestionCreate.execute(
+        {
+          workspaceId: WORKSPACE_ID,
+          installationId: INSTALLATION_ID,
+          toolKey: "core.mock-tests",
+          actionKey: "question.create",
+          idempotencyKey: "oversized-single-create",
+          input: oversizedSingleQuestion,
+        },
+        agentPrincipal,
+        "mock-tests.question.create.v1"
+      )
+    ).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      message: expect.stringContaining("byte limit"),
+    })
+
+    await expect(
+      executeMockTestsQuestionUpdate.execute(
+        {
+          workspaceId: WORKSPACE_ID,
+          installationId: INSTALLATION_ID,
+          toolKey: "core.mock-tests",
+          actionKey: "question.update",
+          idempotencyKey: "oversized-single-update",
+          input: {
+            questionId: createdQuestionsStore[0]!.id,
+            ...oversizedSingleQuestion,
+          },
+        },
+        agentPrincipal,
+        "mock-tests.question.update.v1"
+      )
+    ).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      message: expect.stringContaining("byte limit"),
+    })
+    expect(toolRunsStore.size).toBe(runsBeforeDupPos)
+
+    // 1.4.0 executeMockTestsAssessmentCreate normalizes blueprint via pickAuthoringBlueprintFields for non-web callers.
+    const legacyCreated = await executeMockTestsAssessmentCreate.execute(
+      {
+        workspaceId: WORKSPACE_ID,
+        installationId: INSTALLATION_ID,
+        toolKey: "core.mock-tests",
+        actionKey: "assessment.create",
+        idempotencyKey: "legacy-create-blueprint-sanitize",
+        input: {
+          title: "Legacy Agent Create",
+          blueprint: {
+            sections: [{ key: "s1", title: "Section 1" }],
+            calculatorAllowed: 1,
+            unexpectedExtra: "drop-me",
+          },
+        },
+      },
+      agentPrincipal,
+      "mock-tests.assessment.create.v1"
+    )
+    expect(legacyCreated.status).toBe("succeeded")
+    const legacyId = (
+      legacyCreated.data as { assessment: { id: string } }
+    ).assessment.id
+    expect(assessmentsStore.get(legacyId)?.blueprint).toEqual({
+      sections: [{ key: "s1", title: "Section 1" }],
+      calculatorAllowed: true,
+    })
   })
 })

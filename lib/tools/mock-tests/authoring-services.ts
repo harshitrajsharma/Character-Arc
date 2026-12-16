@@ -221,6 +221,7 @@ export function assertAuthoringPayloadByteLimit(input: unknown): void {
 }
 
 export function validateQuestionPayload(payload: QuestionPayload): void {
+  assertAuthoringPayloadByteLimit(payload)
   const { stem, kind, options = [], answerKeys = [], targets = [] } = payload
   if (typeof stem !== "string" || !stem.trim()) {
     throw new ToolActionExecutionError(
@@ -244,6 +245,23 @@ export function validateQuestionPayload(payload: QuestionPayload): void {
     options.map((option) => option.key),
     "options"
   )
+  const seenPositions = new Set<number>()
+  for (const [index, option] of options.entries()) {
+    const position = option.position ?? index
+    if (!Number.isInteger(position) || position < 0 || position > 25) {
+      throw new ToolActionExecutionError(
+        "options position must be an integer between 0 and 25.",
+        "INVALID_INPUT"
+      )
+    }
+    if (seenPositions.has(position)) {
+      throw new ToolActionExecutionError(
+        `options contains a duplicate position ${position}.`,
+        "INVALID_INPUT"
+      )
+    }
+    seenPositions.add(position)
+  }
   assertUniqueKeys(answerKeys, "answerKeys")
   assertUniqueKeys(
     targets.map((target) => target.blockId),
@@ -712,12 +730,22 @@ export function assertNoAgentGovernanceFields(
   }
 }
 
+function isValidBenchmarkPercent(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 1 &&
+    value <= 100
+  )
+}
+
 export function assertSafeAssessmentConfigInput(
   rawInput: SafeAssessmentConfigInput,
   invocationSource: ToolExecutionPrincipal["invocationSource"],
   options?: {
     existingPassing?: number
     existingDistinction?: number
+    deferPartialBenchmarkOrdering?: boolean
   }
 ): void {
   assertAuthoringPayloadByteLimit(rawInput)
@@ -757,40 +785,64 @@ export function assertSafeAssessmentConfigInput(
     }
   }
 
-  const nextPassing =
-    rawInput.passingBenchmark === undefined
-      ? (options?.existingPassing ?? 33)
-      : (rawInput.passingBenchmark ?? 33)
-  const nextDistinction =
-    rawInput.distinctionBenchmark === undefined
-      ? (options?.existingDistinction ?? 70)
-      : (rawInput.distinctionBenchmark ?? 70)
+  if (
+    rawInput.passingBenchmark !== null &&
+    rawInput.passingBenchmark !== undefined &&
+    !isValidBenchmarkPercent(rawInput.passingBenchmark)
+  ) {
+    throw new ToolActionExecutionError(
+      "passingBenchmark must be a number between 1 and 100.",
+      "INVALID_INPUT"
+    )
+  }
+  if (
+    rawInput.distinctionBenchmark !== null &&
+    rawInput.distinctionBenchmark !== undefined &&
+    !isValidBenchmarkPercent(rawInput.distinctionBenchmark)
+  ) {
+    throw new ToolActionExecutionError(
+      "distinctionBenchmark must be a number between 1 and 100.",
+      "INVALID_INPUT"
+    )
+  }
 
-  if (
-    !Number.isInteger(nextPassing) ||
-    nextPassing < 1 ||
-    nextPassing > 100
-  ) {
-    throw new ToolActionExecutionError(
-      "passingBenchmark must be an integer between 1 and 100.",
-      "INVALID_INPUT"
-    )
-  }
-  if (
-    !Number.isInteger(nextDistinction) ||
-    nextDistinction < 1 ||
-    nextDistinction > 100
-  ) {
-    throw new ToolActionExecutionError(
-      "distinctionBenchmark must be an integer between 1 and 100.",
-      "INVALID_INPUT"
-    )
-  }
-  if (nextDistinction <= nextPassing) {
-    throw new ToolActionExecutionError(
-      "distinctionBenchmark must be higher than passingBenchmark.",
-      "INVALID_INPUT"
-    )
+  // On updates, skip pre-transaction cross-field comparison when one benchmark is omitted so
+  // persisted assessment thresholds can be loaded first inside updateAssessmentConfigService.
+  const canCompareBenchmarks =
+    !options?.deferPartialBenchmarkOrdering ||
+    (rawInput.passingBenchmark !== undefined &&
+      rawInput.distinctionBenchmark !== undefined) ||
+    (options?.existingPassing !== undefined &&
+      options?.existingDistinction !== undefined)
+
+  if (canCompareBenchmarks) {
+    const nextPassing =
+      rawInput.passingBenchmark === undefined
+        ? (options?.existingPassing ?? 33)
+        : (rawInput.passingBenchmark ?? 33)
+    const nextDistinction =
+      rawInput.distinctionBenchmark === undefined
+        ? (options?.existingDistinction ?? 70)
+        : (rawInput.distinctionBenchmark ?? 70)
+
+    if (!isValidBenchmarkPercent(nextPassing)) {
+      throw new ToolActionExecutionError(
+        "passingBenchmark must be a number between 1 and 100.",
+        "INVALID_INPUT"
+      )
+    }
+    if (!isValidBenchmarkPercent(nextDistinction)) {
+      throw new ToolActionExecutionError(
+        "distinctionBenchmark must be a number between 1 and 100.",
+        "INVALID_INPUT"
+      )
+    }
+    if (nextDistinction <= nextPassing) {
+      throw new ToolActionExecutionError(
+        "distinctionBenchmark must be higher than passingBenchmark.",
+        "INVALID_INPUT"
+      )
+    }
   }
 
   if (rawInput.blueprint && "sections" in rawInput.blueprint) {
@@ -1923,12 +1975,8 @@ export async function validateAssessmentReadinessService(
       ? props.distinctionBenchmark
       : 70
   if (
-    !Number.isInteger(passing) ||
-    passing < 1 ||
-    passing > 100 ||
-    !Number.isInteger(distinction) ||
-    distinction < 1 ||
-    distinction > 100 ||
+    !isValidBenchmarkPercent(passing) ||
+    !isValidBenchmarkPercent(distinction) ||
     distinction <= passing
   ) {
     issues.push({
@@ -1936,7 +1984,7 @@ export async function validateAssessmentReadinessService(
       code: "BENCHMARKS_INVALID",
       field: "passingBenchmark",
       message:
-        "Passing and distinction benchmarks must be whole percentages (1-100) with distinction strictly greater than passing.",
+        "Passing and distinction benchmarks must be between 1 and 100 with distinction strictly greater than passing.",
     })
   }
 
