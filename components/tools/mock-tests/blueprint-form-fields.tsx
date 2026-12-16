@@ -1,4 +1,6 @@
 "use client"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import type { PaperType } from "./assessment-paper-types"
 import {
@@ -30,6 +32,8 @@ export interface BlueprintFormFieldsProps {
   setDistinctionBenchmark: (val: number | "") => void
   calculatorAllowed: boolean
   setCalculatorAllowed: (val: boolean | ((prev: boolean) => boolean)) => void
+  allowAgentAccess?: boolean
+  setAllowAgentAccess?: (val: boolean) => void
   errors?: Record<string, string>
   autoFocusTitle?: boolean
   className?: string
@@ -163,6 +167,41 @@ export function BlueprintFormFields(props: BlueprintFormFieldsProps) {
         </h2>
         <AssessmentBenchmarkFields {...fields} />
       </section>
+      {props.allowAgentAccess !== undefined && props.setAllowAgentAccess ? (
+        <section
+          className="flex flex-col gap-4 px-6 py-5"
+          aria-labelledby="assessment-agent-access-heading"
+        >
+          <h2
+            id="assessment-agent-access-heading"
+            className="font-heading text-base font-semibold"
+          >
+            AI agent access
+          </h2>
+          <Field
+            orientation="horizontal"
+            className="min-h-11 items-center justify-between gap-4"
+          >
+            <div className="flex min-w-0 flex-col gap-1">
+              <FieldLabel htmlFor="blueprint-field-agent-access">
+                Allow MCP agent access
+              </FieldLabel>
+              <FieldDescription id="blueprint-field-agent-access-hint">
+                Let connected AI assistants view or edit this assessment when
+                authorized in Workspace Settings. Separate from link sharing,
+                community visibility, and copying permissions.
+              </FieldDescription>
+            </div>
+            <Switch
+              id="blueprint-field-agent-access"
+              checked={props.allowAgentAccess}
+              onCheckedChange={props.setAllowAgentAccess}
+              aria-describedby="blueprint-field-agent-access-hint"
+              className="after:-inset-y-3"
+            />
+          </Field>
+        </section>
+      ) : null}
     </div>
   )
 }

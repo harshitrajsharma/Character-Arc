@@ -1,7 +1,13 @@
 "use client"
 
 import { useMcpOAuthConnections } from "./mcp-oauth-connections"
-import { CopyIcon, KeyRoundIcon, PlusIcon, Trash2Icon } from "lucide-react"
+import {
+  CopyIcon,
+  KeyRoundIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+} from "lucide-react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -22,6 +28,30 @@ export type McpTokenMetadata = {
   keyPrefix: string
   createdAt: string
   lastUsedAt: string | null
+  purpose?: string | null
+  profileKey?: string | null
+  grantModel?: "LEGACY_COMPAT" | "CAPABILITY_GRANTS"
+  isLegacy?: boolean
+  capabilityGrants?: Array<{
+    id: string
+    major: number
+    key: string
+    title: string
+    effect: "read" | "mutate"
+  }>
+  effectiveToolCount?: number
+  expiresAt?: string | null
+  isExpired?: boolean
+  rotatedFromId?: string | null
+}
+
+const PROFILE_BADGES: Record<string, string> = {
+  read_only: "Read-only",
+  oauth_workspace: "Balanced (Read & Write)",
+  non_destructive_authoring: "Authoring (No Deletes)",
+  full_workbench: "Full Reviewed",
+  legacy_full: "Legacy compatibility",
+  custom: "Custom capabilities",
 }
 
 export function McpSettingsPanel({
@@ -36,6 +66,7 @@ export function McpSettingsPanel({
   unavailable,
   onReload,
   onCreate,
+  onRotate,
   onRevoke,
   onCopy,
   onDismissKey,
@@ -51,6 +82,7 @@ export function McpSettingsPanel({
   unavailable: boolean
   onReload?: () => void
   onCreate: (trigger: HTMLButtonElement) => void
+  onRotate?: (token: McpTokenMetadata, trigger: HTMLButtonElement) => void
   onRevoke: (token: McpTokenMetadata, trigger: HTMLButtonElement) => void
   onCopy: (value: string, label: string) => void
   onDismissKey: () => void
@@ -219,41 +251,121 @@ export function McpSettingsPanel({
             <Skeleton className="h-24 w-full" />
           ) : tokens.length ? (
             <ul className="min-w-0 divide-y divide-border rounded-lg border border-border">
-              {tokens.map((token) => (
-                <li
-                  key={token.id}
-                  className="flex min-w-0 items-start gap-3 p-4"
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <p className="truncate text-sm font-medium">{token.name}</p>
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {maskMcpTokenPrefix(token.keyPrefix)}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      Created{" "}
-                      {new Date(token.createdAt).toLocaleDateString("en-GB", {
-                        timeZone: "Asia/Kolkata",
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                      {token.lastUsedAt
-                        ? ` · Last used ${new Date(token.lastUsedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}`
-                        : " · Not used yet"}
-                    </p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-11"
-                    disabled={!canManageKeys || pending}
-                    aria-label={`Revoke ${token.name}`}
-                    onClick={(event) => onRevoke(token, event.currentTarget)}
+              {tokens.map((token) => {
+                const profileLabel =
+                  PROFILE_BADGES[token.profileKey ?? ""] ??
+                  (token.isLegacy ? "Legacy compatibility" : "Scoped key")
+                const grants = token.capabilityGrants ?? []
+                return (
+                  <li
+                    key={token.id}
+                    className="flex min-w-0 flex-col gap-3 p-4 sm:flex-row sm:items-start"
                   >
-                    <Trash2Icon />
-                  </Button>
-                </li>
-              ))}
+                    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-medium">
+                          {token.name}
+                        </p>
+                        <Badge variant="secondary">{profileLabel}</Badge>
+                        {token.isLegacy ? (
+                          <Badge variant="outline">Legacy grant</Badge>
+                        ) : null}
+                        {token.isExpired ? (
+                          <Badge variant="destructive">Expired</Badge>
+                        ) : null}
+                        {token.rotatedFromId ? (
+                          <Badge variant="outline">Rotated</Badge>
+                        ) : null}
+                        {typeof token.effectiveToolCount === "number" ? (
+                          <span className="text-xs text-muted-foreground">
+                            {token.effectiveToolCount}{" "}
+                            {token.effectiveToolCount === 1 ? "tool" : "tools"}
+                          </span>
+                        ) : null}
+                      </div>
+                      {token.purpose ? (
+                        <p className="text-xs text-foreground/90 wrap-anywhere">
+                          {token.purpose}
+                        </p>
+                      ) : null}
+                      <p className="font-mono text-xs text-muted-foreground">
+                        {maskMcpTokenPrefix(token.keyPrefix)}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Created{" "}
+                        {new Date(token.createdAt).toLocaleDateString("en-GB", {
+                          timeZone: "Asia/Kolkata",
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                        {token.lastUsedAt
+                          ? ` · Last used ${new Date(token.lastUsedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}`
+                          : " · Not used yet"}
+                        {token.expiresAt
+                          ? ` · ${token.isExpired ? "Expired" : "Expires"} ${new Date(token.expiresAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })}`
+                          : " · No expiry"}
+                      </p>
+                      {grants.length > 0 ? (
+                        <details className="pt-1 text-xs">
+                          <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+                            Effective authority ({grants.length}{" "}
+                            {grants.length === 1
+                              ? "capability"
+                              : "capabilities"}
+                            )
+                          </summary>
+                          <ul className="mt-2 space-y-1 rounded-lg border border-border/70 bg-muted/20 p-2.5">
+                            {grants.map((cap) => (
+                              <li
+                                key={cap.key}
+                                className="flex flex-wrap items-center justify-between gap-2"
+                              >
+                                <span className="text-foreground">
+                                  {cap.title}{" "}
+                                  <span className="font-mono text-[10px] text-muted-foreground">
+                                    ({cap.key})
+                                  </span>
+                                </span>
+                                <span className="text-[10px] text-muted-foreground uppercase">
+                                  {cap.effect}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1 self-end sm:self-start">
+                      {onRotate ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-11"
+                          disabled={!canManageKeys || pending}
+                          aria-label={`Rotate ${token.name}`}
+                          title="Rotate secret"
+                          onClick={(event) =>
+                            onRotate(token, event.currentTarget)
+                          }
+                        >
+                          <RefreshCwIcon />
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="size-11"
+                        disabled={!canManageKeys || pending}
+                        aria-label={`Revoke ${token.name}`}
+                        onClick={(event) => onRevoke(token, event.currentTarget)}
+                      >
+                        <Trash2Icon />
+                      </Button>
+                    </div>
+                  </li>
+                )
+              })}
             </ul>
           ) : (
             <Empty variant="compact">

@@ -14,6 +14,10 @@ import {
 } from "@/lib/tools/contracts"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { evaluateToolAccess, resolveInstalledRelease, type AccessPrincipal } from "./effective-access"
+import {
+  evaluateStoredDeveloperKeyPolicy,
+  evaluateStoredOAuthPolicy,
+} from "@/lib/mcp/credential-policy"
 import { getFirstPartyToolManifest, getTrustedToolRelease } from "@/lib/tools/registry"
 import { createAgentReadExecutor } from "@/lib/tools/agent-read-handlers"
 import {
@@ -542,24 +546,90 @@ export function hasTrustedToolActionHandler(
   return !!release && handlers.has(`${toolKey}@${release.handlerVersion}:${actionKey}`)
 }
 
-async function readCredential(db: Prisma.TransactionClient, principal: ToolExecutionPrincipal): Promise<AccessPrincipal["credential"]> {
-  if (!principal.credential) return "member"
+type AccessCredentialResolution = Pick<
+  AccessPrincipal,
+  | "credential"
+  | "capabilityGrants"
+  | "credentialGrantModel"
+  | "credentialRuntimeFloor"
+>
+
+async function readCredential(
+  db: Prisma.TransactionClient,
+  principal: ToolExecutionPrincipal
+): Promise<AccessCredentialResolution> {
+  if (!principal.credential) return { credential: "member" }
   if (principal.credential.source === "developer-key") {
     const token = await db.mcpToken.findFirst({
-      where: { id: principal.credential.id, workspaceId: principal.workspaceId, createdById: principal.actorId, revokedAt: null },
-      select: { id: true },
+      where: {
+        id: principal.credential.id,
+        workspaceId: principal.workspaceId,
+        createdById: principal.actorId,
+        revokedAt: null,
+      },
+      select: {
+        id: true,
+        grantModel: true,
+        capabilityGrants: true,
+        minRuntimeFloor: true,
+        expiresAt: true,
+      },
     })
-    return token ? "developer-key" : "invalid"
+    if (!token) return { credential: "invalid" }
+    const policy = evaluateStoredDeveloperKeyPolicy(token)
+    if (!policy.valid) return { credential: "invalid" }
+    return {
+      credential: policy.credential,
+      ...(policy.capabilityGrants !== undefined
+        ? { capabilityGrants: policy.capabilityGrants }
+        : {}),
+      ...(token.grantModel !== undefined
+        ? { credentialGrantModel: policy.grantModel }
+        : {}),
+      ...(token.minRuntimeFloor !== undefined
+        ? { credentialRuntimeFloor: policy.runtimeFloor }
+        : {}),
+    }
   }
-  if (!principal.oauthGrantVersion) return "invalid"
+  if (!principal.oauthGrantVersion) return { credential: "invalid" }
   const connection = await db.mcpConnection.findFirst({
     where: {
-      id: principal.credential.id, workspaceId: principal.workspaceId, userId: principal.actorId,
-      grantVersion: principal.oauthGrantVersion, approvedAt: { not: null }, revokedAt: null, providerRevokedAt: null,
+      id: principal.credential.id,
+      workspaceId: principal.workspaceId,
+      userId: principal.actorId,
+      grantVersion: principal.oauthGrantVersion,
+      approvedAt: { not: null },
+      revokedAt: null,
+      providerRevokedAt: null,
     },
-    select: { canWrite: true },
+    select: {
+      canWrite: true,
+      approvedAt: true,
+      revokedAt: true,
+      providerRevokedAt: true,
+      grantModel: true,
+      capabilityGrants: true,
+      minRuntimeFloor: true,
+      expiresAt: true,
+    },
   })
-  return connection ? connection.canWrite ? "oauth-write" : "oauth-read" : "invalid"
+  if (!connection) return { credential: "invalid" }
+  const policy = evaluateStoredOAuthPolicy(connection, {
+    requireApprovedAt: true,
+  })
+  if (!policy.valid) return { credential: "invalid" }
+  return {
+    credential: policy.credential,
+    ...(policy.capabilityGrants !== undefined
+      ? { capabilityGrants: policy.capabilityGrants }
+      : {}),
+    ...(connection.grantModel !== undefined
+      ? { credentialGrantModel: policy.grantModel }
+      : {}),
+    ...(connection.minRuntimeFloor !== undefined
+      ? { credentialRuntimeFloor: policy.runtimeFloor }
+      : {}),
+  }
 }
 
 export async function executeToolAction(input: ExecuteToolActionInput) {
@@ -663,7 +733,9 @@ async function authorizeToolAction(
     grants: installed.grants,
   } : undefined)
   const decision = evaluateToolAccess(resolved, input.actionKey, {
-    role: membership.role, surface: principal.invocationSource, credential,
+    role: membership.role,
+    surface: principal.invocationSource,
+    ...credential,
   }, hasTrustedToolActionHandler)
   if (resolved.reason === "installed_release_version_mismatch" || resolved.reason === "stored_manifest_mismatch") {
     throw new ToolActionExecutionError("The installed release does not match this action request.", "RELEASE_MISMATCH")

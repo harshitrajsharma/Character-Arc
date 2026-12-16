@@ -7,6 +7,14 @@ import {
 import { getMcpOAuthConfig } from "./oauth/config"
 import { isOAuthCredential, readMcpOAuthClaims } from "./oauth/claims"
 import { MCP_ERROR_CODES } from "./contracts"
+import {
+  evaluateStoredDeveloperKeyPolicy,
+  evaluateStoredOAuthPolicy,
+} from "./credential-policy"
+import type {
+  CapabilityGrantRef,
+  McpGrantModelValue,
+} from "@/lib/tools/capability-catalog"
 
 export type AuthenticatedMcpPrincipal = {
   userId: string
@@ -15,6 +23,9 @@ export type AuthenticatedMcpPrincipal = {
   credential?: { id: string; source: "oauth" | "developer-key" }
   oauthCanWrite?: boolean
   oauthGrantVersion?: string
+  capabilityGrants?: readonly CapabilityGrantRef[]
+  credentialGrantModel?: McpGrantModelValue
+  credentialRuntimeFloor?: number
 }
 
 export type McpAuthResult =
@@ -27,6 +38,10 @@ type TokenRecord = {
   createdById: string
   revokedAt: Date | null
   lastUsedAt: Date | null
+  grantModel?: McpGrantModelValue | string
+  capabilityGrants?: unknown
+  minRuntimeFloor?: number
+  expiresAt?: Date | null
 }
 type Membership = Pick<AuthenticatedMcpPrincipal, "workspaceId" | "role">
 export type McpAuthDependencies = {
@@ -39,7 +54,17 @@ export type McpAuthDependencies = {
   touchToken: (id: string) => Promise<unknown>
   verifyOAuth?: (token: string) => Promise<ReturnType<typeof readMcpOAuthClaims>>
   findConnection?: (scope: NonNullable<ReturnType<typeof readMcpOAuthClaims>>) => Promise<{
-    id: string; workspaceId: string; canWrite: boolean; lastUsedAt: Date | null
+    id: string
+    workspaceId: string
+    canWrite: boolean
+    lastUsedAt: Date | null
+    approvedAt?: Date | null
+    revokedAt?: Date | null
+    providerRevokedAt?: Date | null
+    grantModel?: McpGrantModelValue | string
+    capabilityGrants?: unknown
+    minRuntimeFloor?: number
+    expiresAt?: Date | null
   } | null>
   touchConnection?: (id: string) => Promise<unknown>
 }
@@ -54,6 +79,10 @@ const dependencies: McpAuthDependencies = {
         createdById: true,
         revokedAt: true,
         lastUsedAt: true,
+        grantModel: true,
+        capabilityGrants: true,
+        minRuntimeFloor: true,
+        expiresAt: true,
       },
     }),
   findMembership: (userId, workspaceId) =>
@@ -89,7 +118,19 @@ const dependencies: McpAuthDependencies = {
   },
   findConnection: ({ userId, clientId, grantVersion }) => prisma.mcpConnection.findUnique({
     where: { userId_clientId: { userId, clientId }, grantVersion, approvedAt: { not: null }, revokedAt: null, providerRevokedAt: null },
-    select: { id: true, workspaceId: true, canWrite: true, lastUsedAt: true },
+    select: {
+      id: true,
+      workspaceId: true,
+      canWrite: true,
+      lastUsedAt: true,
+      approvedAt: true,
+      revokedAt: true,
+      providerRevokedAt: true,
+      grantModel: true,
+      capabilityGrants: true,
+      minRuntimeFloor: true,
+      expiresAt: true,
+    },
   }),
   touchConnection: (id) => prisma.mcpConnection.updateMany({ where: { id, revokedAt: null }, data: { lastUsedAt: new Date() } }),
 }
@@ -151,6 +192,10 @@ export async function authenticateMcpRequest(
       )
       if (!record || record.revokedAt)
         return deny("Invalid or revoked MCP key.")
+      const tokenPolicy = evaluateStoredDeveloperKeyPolicy(record)
+      if (!tokenPolicy.valid) {
+        return deny("Invalid, expired, or revoked MCP key.")
+      }
       if (explicitWorkspace && explicitWorkspace !== record.workspaceId) {
         return deny("This MCP key belongs to a different workspace.", 403)
       }
@@ -169,9 +214,24 @@ export async function authenticateMcpRequest(
       ) {
         await deps.touchToken(record.id).catch(() => undefined)
       }
+      const hasExplicitSchemaPolicy =
+        record.grantModel !== undefined ||
+        record.capabilityGrants !== undefined ||
+        record.minRuntimeFloor !== undefined
       return {
         success: true,
-        principal: { userId: record.createdById, ...membership, credential: { id: record.id, source: "developer-key" } },
+        principal: {
+          userId: record.createdById,
+          ...membership,
+          credential: { id: record.id, source: "developer-key" },
+          ...(hasExplicitSchemaPolicy && tokenPolicy.capabilityGrants
+            ? {
+                capabilityGrants: tokenPolicy.capabilityGrants,
+                credentialGrantModel: tokenPolicy.grantModel,
+                credentialRuntimeFloor: tokenPolicy.runtimeFloor,
+              }
+            : {}),
+        },
       }
     }
     if (isOAuthCredential(token)) {
@@ -180,12 +240,22 @@ export async function authenticateMcpRequest(
       if (!verified) return deny("Invalid or expired MCP access token.")
       const connection = await deps.findConnection?.(verified)
       if (!connection) return deny("This AI connection is unavailable or revoked.")
+      const connectionPolicy = evaluateStoredOAuthPolicy(connection, {
+        requireApprovedAt: true,
+      })
+      if (!connectionPolicy.valid) {
+        return deny("This AI connection is unavailable, expired, or revoked.")
+      }
       if (explicitWorkspace && connection.workspaceId !== explicitWorkspace)
         return deny("This AI connection is scoped to a different workspace.", 403)
       const membership = await deps.findMembership(verified.userId, connection.workspaceId)
       if (!membership) return deny("Active workspace membership is required.", 403)
       if (!connection.lastUsedAt || connection.lastUsedAt.getTime() < Date.now() - 60_000)
         await deps.touchConnection?.(connection.id).catch(() => undefined)
+      const hasExplicitSchemaPolicy =
+        connection.grantModel !== undefined ||
+        connection.capabilityGrants !== undefined ||
+        connection.minRuntimeFloor !== undefined
       return {
         success: true,
         principal: {
@@ -194,6 +264,13 @@ export async function authenticateMcpRequest(
           credential: { id: connection.id, source: "oauth" },
           oauthCanWrite: connection.canWrite,
           oauthGrantVersion: verified.grantVersion,
+          ...(hasExplicitSchemaPolicy && connectionPolicy.capabilityGrants
+            ? {
+                capabilityGrants: connectionPolicy.capabilityGrants,
+                credentialGrantModel: connectionPolicy.grantModel,
+                credentialRuntimeFloor: connectionPolicy.runtimeFloor,
+              }
+            : {}),
         },
       }
     }

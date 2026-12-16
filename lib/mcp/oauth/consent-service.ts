@@ -6,7 +6,24 @@ import type {
 } from "@supabase/supabase-js"
 import type { SessionClaims } from "@/lib/auth/session"
 import { isAuthServiceUnavailable } from "@/lib/auth/verification-errors"
-import type { PrismaClient } from "@/generated/prisma/client"
+import type { Prisma, PrismaClient } from "@/generated/prisma/client"
+import { evaluateStoredOAuthPolicy } from "@/lib/mcp/credential-policy"
+import {
+  SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+  areCapabilityGrantSetsEqual,
+  buildActiveCapabilityCatalog,
+  diffCapabilityGrants,
+  formatCapabilityKey,
+  getCapabilityIssuanceFloorStatus,
+  getLegacyOAuthReadGrants,
+  getLegacyOAuthWriteGrants,
+  listOAuthConsentCapabilities,
+  normalizeCapabilityGrantRefs,
+  normalizeCredentialPurpose,
+  parseCapabilityGrants,
+  type CapabilityGrantRef,
+  type McpGrantModelValue,
+} from "@/lib/tools/capability-catalog"
 import { getMcpOAuthConfig } from "./config"
 import {
   buildConsentError,
@@ -191,6 +208,10 @@ export async function loadMcpOAuthConsent(
     approvedAt: Date | null
     revokedAt: Date | null
     providerRevokedAt: Date | null
+    grantModel?: McpGrantModelValue | string
+    capabilityGrants?: unknown
+    purpose?: string | null
+    expiresAt?: Date | null
     workspace: { name: string; archivedAt: Date | null }
   } | null
 
@@ -221,6 +242,10 @@ export async function loadMcpOAuthConsent(
           approvedAt: true,
           revokedAt: true,
           providerRevokedAt: true,
+          grantModel: true,
+          capabilityGrants: true,
+          purpose: true,
+          expiresAt: true,
           workspace: { select: { name: true, archivedAt: true } },
         },
       }),
@@ -232,25 +257,30 @@ export async function loadMcpOAuthConsent(
   }
 
   let existingConnection: ExistingConsentConnection | null = null
-  if (existingRow?.revokedAt && !existingRow.providerRevokedAt) {
-    existingConnection = {
-      state: "pending_provider_disconnect",
+  if (existingRow) {
+    const grantModel: McpGrantModelValue =
+      existingRow.grantModel === "CAPABILITY_GRANTS"
+        ? "CAPABILITY_GRANTS"
+        : "LEGACY_COMPAT"
+    const resolvedExistingGrants = resolveConnectionEffectiveGrants(existingRow)
+    const common = {
       workspaceId: existingRow.workspaceId,
       workspaceName: existingRow.workspace.archivedAt
         ? null
         : existingRow.workspace.name,
       canWrite: existingRow.canWrite,
       redirectOrigin: existingRow.redirectOrigin,
+      grantModel,
+      ...(resolvedExistingGrants
+        ? { capabilityGrants: resolvedExistingGrants }
+        : {}),
+      purpose: existingRow.purpose ?? null,
+      expiresAt: existingRow.expiresAt?.toISOString() ?? null,
     }
-  } else if (existingRow && !existingRow.revokedAt && existingRow.approvedAt) {
-    existingConnection = {
-      state: "active",
-      workspaceId: existingRow.workspaceId,
-      workspaceName: existingRow.workspace.archivedAt
-        ? null
-        : existingRow.workspace.name,
-      canWrite: existingRow.canWrite,
-      redirectOrigin: existingRow.redirectOrigin,
+    if (existingRow.revokedAt && !existingRow.providerRevokedAt) {
+      existingConnection = { state: "pending_provider_disconnect", ...common }
+    } else if (!existingRow.revokedAt && existingRow.approvedAt) {
+      existingConnection = { state: "active", ...common }
     }
   }
 
@@ -273,7 +303,141 @@ export async function loadMcpOAuthConsent(
       requestedScopes: context.requestedScopes,
       memberships,
       existingConnection,
+      availableCapabilities: listOAuthConsentCapabilities(),
+      issuanceFloorAllowed: getCapabilityIssuanceFloorStatus().allowed,
     },
+  }
+}
+
+function resolveConnectionEffectiveGrants(row: {
+  canWrite: boolean
+  grantModel?: McpGrantModelValue | string
+  capabilityGrants?: unknown
+}): CapabilityGrantRef[] | null {
+  const oauthMode = row.canWrite ? "write" : "read"
+  if (row.capabilityGrants !== undefined && row.capabilityGrants !== null) {
+    const parsed = parseCapabilityGrants(row.capabilityGrants, {
+      surface: "oauth",
+      oauthMode,
+      allowEmpty: false,
+    })
+    return parsed.valid ? [...parsed.grants] : null
+  }
+  if (row.grantModel === "CAPABILITY_GRANTS") return null
+  return row.canWrite ? getLegacyOAuthWriteGrants() : getLegacyOAuthReadGrants()
+}
+
+function parseSubmittedConsentCapabilities(
+  input: FormData,
+  mode: "read" | "write"
+):
+  | { ok: true; grants: CapabilityGrantRef[] }
+  | { ok: false; error: McpConsentError } {
+  const catalog = buildActiveCapabilityCatalog()
+  const isScopedSubmission = input.get("capabilitiesScoped") === "1"
+  if (!isScopedSubmission) {
+    return {
+      ok: true,
+      grants:
+        mode === "write"
+          ? getLegacyOAuthWriteGrants(catalog)
+          : getLegacyOAuthReadGrants(catalog),
+    }
+  }
+
+  const rawEntries = input.getAll("capability")
+  if (!rawEntries.length) {
+    return {
+      ok: false,
+      error: buildConsentError("permission_conflict", {
+        title: "Select at least one capability",
+        message:
+          "Choose at least one workspace capability before allowing access, or deny this request.",
+        recovery: "Select one or more permissions above and try again.",
+      }),
+    }
+  }
+
+  const candidateRefs: Array<{ id: string; major: number }> = []
+  for (const item of rawEntries) {
+    if (typeof item !== "string") {
+      return {
+        ok: false,
+        error: buildConsentError("invalid_request", {
+          message: "The submitted permission selection is malformed.",
+        }),
+      }
+    }
+    const atIndex = item.lastIndexOf("@")
+    if (atIndex <= 0 || atIndex === item.length - 1) {
+      return {
+        ok: false,
+        error: buildConsentError("permission_conflict", {
+          title: "Unsupported capability selection",
+          message:
+            "One or more selected capabilities are invalid or unavailable on this deployment.",
+          recovery: "Reload this authorization screen and try again.",
+        }),
+      }
+    }
+    const id = item.slice(0, atIndex)
+    const majorRaw = item.slice(atIndex + 1)
+    if (!/^\d+$/.test(majorRaw)) {
+      return {
+        ok: false,
+        error: buildConsentError("permission_conflict", {
+          title: "Unsupported capability selection",
+          message:
+            "One or more selected capabilities are invalid or unavailable on this deployment.",
+          recovery: "Reload this authorization screen and try again.",
+        }),
+      }
+    }
+    candidateRefs.push({ id, major: Number(majorRaw) })
+  }
+
+  const parsed = parseCapabilityGrants(candidateRefs, {
+    surface: "oauth",
+    oauthMode: mode,
+    allowEmpty: false,
+    catalog,
+  })
+  if (!parsed.valid) {
+    return {
+      ok: false,
+      error: buildConsentError("permission_conflict", {
+        title: "Unsupported capability combination",
+        message:
+          "The requested capability combination is not valid for the selected permission mode.",
+        recovery:
+          "Review your permission mode and selected capabilities and try again.",
+      }),
+    }
+  }
+
+  return { ok: true, grants: parsed.grants }
+}
+
+function parseOptionalExpiryDays(
+  raw: FormDataEntryValue | null
+): { ok: true; expiresAt: Date | null; provided: boolean } | { ok: false } {
+  if (raw === null || raw === "") {
+    return { ok: true, expiresAt: null, provided: false }
+  }
+  if (typeof raw !== "string") return { ok: false }
+  const trimmed = raw.trim()
+  if (trimmed === "" || trimmed === "never") {
+    return { ok: true, expiresAt: null, provided: true }
+  }
+  if (!/^\d+$/.test(trimmed)) return { ok: false }
+  const days = Number(trimmed)
+  if (!Number.isInteger(days) || days < 1 || days > 3650) {
+    return { ok: false }
+  }
+  return {
+    ok: true,
+    expiresAt: new Date(Date.now() + days * 86_400_000),
+    provided: true,
   }
 }
 
@@ -349,10 +513,47 @@ export async function decideMcpOAuthConsentWithDeps(
       }),
     }
   }
-  const canWrite = input.get("mode") === "write"
+  const mode: "read" | "write" = input.get("mode") === "write" ? "write" : "read"
+  const submittedCaps = parseSubmittedConsentCapabilities(input, mode)
+  if (!submittedCaps.ok) {
+    return { status: "error", error: submittedCaps.error }
+  }
+  const requestedGrants = normalizeCapabilityGrantRefs(submittedCaps.grants)
+  const requestedHasMutate = listOAuthConsentCapabilities()
+    .filter((entry) => entry.effect === "mutate")
+    .some((entry) =>
+      requestedGrants.some(
+        (grant) => formatCapabilityKey(grant) === entry.key
+      )
+    )
+  const canWrite = mode === "write" && requestedHasMutate
+  const purposeProvided = input.has("purpose")
+  const purpose = purposeProvided
+    ? normalizeCredentialPurpose(input.get("purpose"))
+    : undefined
+  const expiryParsed = parseOptionalExpiryDays(input.get("expiresInDays"))
+  if (!expiryParsed.ok) {
+    return {
+      status: "error",
+      error: buildConsentError("invalid_request", {
+        message: "Choose a valid connection expiration window and try again.",
+      }),
+    }
+  }
+  const confirmGrantChange = input.get("confirmGrantChange") === "on"
+  const confirmExpansion = input.get("confirmExpansion") === "on"
 
   let transactionResult:
-    | { ok: true; grantVersion: string }
+    | {
+        ok: true
+        mode: "create" | "preserve_existing" | "update_existing"
+        grantVersion: string
+        expectedPreviousGrantVersion?: string
+        canWrite: boolean
+        capabilityGrants: Array<{ id: string; major: number }>
+        purpose?: string | null
+        expiresAt?: Date | null
+      }
     | { ok: false; error: McpConsentError }
 
   try {
@@ -378,7 +579,7 @@ export async function decideMcpOAuthConsentWithDeps(
             }),
           }
         }
-        if (canWrite && membership.role === "VIEWER") {
+        if ((mode === "write" || requestedHasMutate) && membership.role === "VIEWER") {
           return {
             ok: false as const,
             error: buildConsentError("permission_conflict", {
@@ -410,24 +611,118 @@ export async function decideMcpOAuthConsentWithDeps(
             }),
           }
         }
+
+        const serializedGrants = requestedGrants.map(({ id, major }) => ({
+          id,
+          major,
+        }))
+
         if (existing && !existing.revokedAt && existing.approvedAt) {
-          if (
-            existing.workspaceId !== workspaceId ||
-            existing.canWrite !== canWrite ||
-            existing.redirectOrigin !== context.callbackUrl.origin
-          ) {
+          if (existing.redirectOrigin !== context.callbackUrl.origin) {
+            return {
+              ok: false as const,
+              error: buildConsentError("permission_conflict", {
+                title: "Existing connection origin conflict",
+                message:
+                  "This application is already connected under a different verified callback origin.",
+                recovery:
+                  "Open Settings → AI Connections to revoke the current connection before connecting from a different origin.",
+              }),
+            }
+          }
+
+          const existingGrants = resolveConnectionEffectiveGrants(existing) ?? []
+          const existingPolicyValid = evaluateStoredOAuthPolicy(existing, {
+            requireApprovedAt: true,
+          }).valid
+          const sameAuthority =
+            existingPolicyValid &&
+            existing.workspaceId === workspaceId &&
+            existing.canWrite === canWrite &&
+            areCapabilityGrantSetsEqual(existingGrants, requestedGrants) &&
+            (!purposeProvided || purpose === (existing.purpose ?? null)) &&
+            !expiryParsed.provided
+
+          if (sameAuthority) {
+            return {
+              ok: true as const,
+              mode: "preserve_existing" as const,
+              grantVersion: existing.grantVersion,
+              canWrite: existing.canWrite,
+              capabilityGrants: serializedGrants,
+            }
+          }
+
+          const diff = diffCapabilityGrants(existingGrants, requestedGrants, {
+            previousWorkspaceId: existing.workspaceId,
+            nextWorkspaceId: workspaceId,
+          })
+          if (!confirmGrantChange && !confirmExpansion) {
             return {
               ok: false as const,
               error: buildConsentError("permission_conflict", {
                 title: "Existing connection conflict",
                 message:
-                  "Revoke the existing connection before changing its workspace, permission level, or callback origin.",
+                  "Confirm updating permissions or revoke the existing connection before changing its workspace or capability grants.",
                 recovery:
-                  "Open Settings → AI Connections to revoke the current connection, or keep its existing workspace and permissions.",
+                  "Review the permission comparison below or open Settings → AI Connections to manage this connection.",
               }),
             }
           }
-          return { ok: true as const, grantVersion: existing.grantVersion }
+          if (diff.isMaterialExpansion && !confirmExpansion) {
+            return {
+              ok: false as const,
+              error: buildConsentError("permission_conflict", {
+                title: "Confirm permission expansion",
+                message:
+                  "This request expands the application's workspace or capability access beyond its current grant.",
+                recovery:
+                  "Explicitly confirm the expanded permissions above or click Deny to preserve your existing connection unchanged.",
+              }),
+            }
+          }
+
+          const floor = getCapabilityIssuanceFloorStatus()
+          if (!floor.allowed) {
+            return {
+              ok: false as const,
+              error: buildConsentError("permission_conflict", {
+                title: "Capability upgrade paused",
+                message:
+                  "This deployment's compatibility floor currently prevents issuing expanded capability grants.",
+                recovery:
+                  "Keep your current permissions or try again after the deployment compatibility floor is updated.",
+              }),
+            }
+          }
+
+          const nextGrantVersion = (deps.generateGrantVersion ?? randomUUID)()
+          return {
+            ok: true as const,
+            mode: "update_existing" as const,
+            grantVersion: nextGrantVersion,
+            expectedPreviousGrantVersion: existing.grantVersion,
+            canWrite,
+            capabilityGrants: serializedGrants,
+            purpose: purposeProvided ? (purpose ?? null) : (existing.purpose ?? null),
+            expiresAt: expiryParsed.provided
+              ? expiryParsed.expiresAt
+              : (existing.expiresAt ?? null),
+          }
+        }
+
+        const floor = getCapabilityIssuanceFloorStatus()
+        if (!floor.allowed) {
+          return {
+            ok: false as const,
+            error: buildConsentError("permission_conflict", {
+              title: "New capability grants paused",
+              message:
+                "This deployment's compatibility floor currently prevents issuing new capability grants.",
+              recovery:
+                "Contact your administrator or retry once the deployment rollout completes.",
+            }),
+          }
         }
 
         const grant = {
@@ -436,6 +731,11 @@ export async function decideMcpOAuthConsentWithDeps(
           redirectOrigin: context.callbackUrl.origin,
           grantVersion: (deps.generateGrantVersion ?? randomUUID)(),
           canWrite,
+          grantModel: "CAPABILITY_GRANTS" as const,
+          capabilityGrants: serializedGrants as Prisma.InputJsonValue,
+          minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+          purpose: purpose ?? null,
+          expiresAt: expiryParsed.provided ? expiryParsed.expiresAt : null,
         }
         await tx.mcpConnection.upsert({
           where: scope,
@@ -448,7 +748,13 @@ export async function decideMcpOAuthConsentWithDeps(
             lastUsedAt: null,
           },
         })
-        return { ok: true as const, grantVersion: grant.grantVersion }
+        return {
+          ok: true as const,
+          mode: "create" as const,
+          grantVersion: grant.grantVersion,
+          canWrite: grant.canWrite,
+          capabilityGrants: serializedGrants,
+        }
       },
       { isolationLevel: "Serializable" }
     )
@@ -487,7 +793,7 @@ export async function decideMcpOAuthConsentWithDeps(
               message:
                 "The authorization server could not approve this connection.",
               recovery:
-                "No access was granted. Return to your AI assistant and restart the connection.",
+                "No access was granted or widened. Return to your AI assistant and restart the connection.",
             }
           : undefined
       ),
@@ -505,23 +811,60 @@ export async function decideMcpOAuthConsentWithDeps(
   }
 
   try {
-    const approved = await deps.prisma.mcpConnection.updateMany({
-      where: {
-        userId: context.userId,
-        clientId: context.clientId,
-        grantVersion: transactionResult.grantVersion,
-        revokedAt: null,
-        workspace: { archivedAt: null, members: { some: { userId: context.userId } } },
-      },
-      data: { approvedAt: new Date() },
-    })
-    if (!approved.count) {
-      return {
-        status: "error",
-        error: buildConsentError("permission_conflict", {
-          title: "Connection unavailable",
-          message: "This connection or workspace membership is no longer active.",
-        }),
+    if (transactionResult.mode === "update_existing") {
+      const updated = await deps.prisma.mcpConnection.updateMany({
+        where: {
+          userId: context.userId,
+          clientId: context.clientId,
+          grantVersion: transactionResult.expectedPreviousGrantVersion,
+          revokedAt: null,
+          providerRevokedAt: null,
+          approvedAt: { not: null },
+          workspace: { archivedAt: null, members: { some: { userId: context.userId } } },
+        },
+        data: {
+          workspaceId,
+          clientName: context.clientName,
+          grantVersion: transactionResult.grantVersion,
+          canWrite: transactionResult.canWrite,
+          grantModel: "CAPABILITY_GRANTS",
+          capabilityGrants:
+            transactionResult.capabilityGrants as Prisma.InputJsonValue,
+          minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+          purpose: transactionResult.purpose ?? null,
+          expiresAt: transactionResult.expiresAt ?? null,
+          approvedAt: new Date(),
+        },
+      })
+      if (!updated.count) {
+        return {
+          status: "error",
+          error: buildConsentError("permission_conflict", {
+            title: "Connection unavailable",
+            message:
+              "This connection changed or workspace membership is no longer active.",
+          }),
+        }
+      }
+    } else if (transactionResult.mode === "create") {
+      const approved = await deps.prisma.mcpConnection.updateMany({
+        where: {
+          userId: context.userId,
+          clientId: context.clientId,
+          grantVersion: transactionResult.grantVersion,
+          revokedAt: null,
+          workspace: { archivedAt: null, members: { some: { userId: context.userId } } },
+        },
+        data: { approvedAt: new Date() },
+      })
+      if (!approved.count) {
+        return {
+          status: "error",
+          error: buildConsentError("permission_conflict", {
+            title: "Connection unavailable",
+            message: "This connection or workspace membership is no longer active.",
+          }),
+        }
       }
     }
   } catch {

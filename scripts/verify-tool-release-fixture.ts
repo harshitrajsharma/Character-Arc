@@ -32,6 +32,16 @@ const { executeToolActionForPrincipal } =
   await import("@/lib/tools/execute-tool-action")
 const { processNextGradingJob } =
   await import("@/lib/tools/mock-tests/grading-jobs")
+const { Prisma: PrismaRuntime } = await import("@/generated/prisma/client")
+const { backfillLegacyCapabilityGrants } =
+  await import("@/lib/mcp/capability-backfill")
+const {
+  SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+  countToolsForCapabilityGrants,
+  getLegacyOAuthReadGrants,
+} = await import("@/lib/tools/capability-catalog")
+const { saveNativeExamSettings } =
+  await import("@/lib/tools/exam-prep/native-exam-settings")
 
 const initial = getTrustedToolRelease("core.mock-tests", "1.4.0")!.manifest
 const staged = getTrustedToolRelease("core.mock-tests", "1.4.1")!.manifest
@@ -628,6 +638,72 @@ try {
           data: { grantVersion: epoch },
         }),
     },
+    {
+      name: "OAuth capability reduction mid-flight",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.mcpConnection.update({
+          where: { id: connection.id },
+          data: {
+            grantModel: "CAPABILITY_GRANTS",
+            minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+            capabilityGrants: getLegacyOAuthReadGrants().map(({ id, major }) => ({
+              id,
+              major,
+            })) as Prisma.InputJsonValue,
+          },
+        }),
+      restore: () =>
+        prisma.mcpConnection.update({
+          where: { id: connection.id },
+          data: {
+            grantModel: "LEGACY_COMPAT",
+            minRuntimeFloor: 1,
+            capabilityGrants: PrismaRuntime.DbNull,
+          },
+        }),
+    },
+    {
+      name: "OAuth credential expiration mid-flight",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.mcpConnection.update({
+          where: { id: connection.id },
+          data: { expiresAt: new Date(Date.now() - 60_000) },
+        }),
+      restore: () =>
+        prisma.mcpConnection.update({
+          where: { id: connection.id },
+          data: { expiresAt: null },
+        }),
+    },
+    {
+      name: "unsupported runtime floor mid-flight",
+      change: (tx: Prisma.TransactionClient) =>
+        tx.mcpConnection.update({
+          where: { id: connection.id },
+          data: {
+            minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR + 1,
+          },
+        }),
+      restore: () =>
+        prisma.mcpConnection.update({
+          where: { id: connection.id },
+          data: { minRuntimeFloor: 1 },
+        }),
+    },
+    {
+      name: "developer key expiration mid-flight",
+      principal: developer,
+      change: (tx: Prisma.TransactionClient) =>
+        tx.mcpToken.update({
+          where: { id: developerToken.id },
+          data: { expiresAt: new Date(Date.now() - 60_000) },
+        }),
+      restore: () =>
+        prisma.mcpToken.update({
+          where: { id: developerToken.id },
+          data: { expiresAt: null },
+        }),
+    },
   ]
   for (const scenario of changes) {
     // The uncommitted change is invisible to dispatcher preflight. The actual
@@ -694,8 +770,220 @@ try {
     }),
     1
   )
+
+  // Phase 2A: idempotent legacy backfill must preserve grantVersion without invalidating credentials.
+  const firstBackfill = await backfillLegacyCapabilityGrants(prisma, {
+    batchSize: 10,
+  })
+  assert.ok(firstBackfill.connectionsUpdated >= 1)
+  assert.ok(firstBackfill.tokensUpdated >= 1)
+  const secondBackfill = await backfillLegacyCapabilityGrants(prisma, {
+    batchSize: 10,
+  })
+  assert.equal(secondBackfill.connectionsUpdated, 0)
+  assert.equal(secondBackfill.tokensUpdated, 0)
+  const afterBackfillConnection = await prisma.mcpConnection.findUniqueOrThrow({
+    where: { id: connection.id },
+    select: { grantVersion: true, grantModel: true },
+  })
+  assert.equal(afterBackfillConnection.grantModel, "LEGACY_COMPAT")
+  assert.equal(afterBackfillConnection.grantVersion, epoch)
+
+  // Phase 2A: scoped CAPABILITY_GRANTS developer key discovery, execution, rotation & fail-closed behavior.
+  const scopedSecret = `mcp_sec_${randomBytes(32).toString("hex")}`
+  const scopedGrants = [
+    { id: "study.context.read", major: 1 },
+    { id: "assessment.context.read", major: 1 },
+  ] as const
+  const scopedToken = await prisma.mcpToken.create({
+    data: {
+      workspaceId,
+      createdById: userId,
+      name: "Scoped fixture key",
+      purpose: "CI scoped verification",
+      profileKey: "read_only",
+      grantModel: "CAPABILITY_GRANTS",
+      capabilityGrants: scopedGrants.map(({ id, major }) => ({
+        id,
+        major,
+      })) as Prisma.InputJsonValue,
+      grantVersion: randomUUID(),
+      minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      keyHash: createHash("sha256").update(scopedSecret).digest("hex"),
+      keyPrefix: "fixture-scoped",
+    },
+  })
+  const expectedScopedTools = countToolsForCapabilityGrants(scopedGrants, {
+    surface: "developer-key",
+    role: "OWNER",
+  })
+  const scopedListedNames = await (async () => {
+    let cursor: string | undefined
+    const names: string[] = []
+    do {
+      const result = await rpc(
+        "tools/list",
+        cursor ? { cursor } : {},
+        scopedSecret
+      )
+      names.push(...result.tools.map(({ name }: { name: string }) => name))
+      cursor = result.nextCursor
+    } while (cursor)
+    return names
+  })()
+  assert.equal(scopedListedNames.length, expectedScopedTools)
+  assert.ok(!scopedListedNames.includes("core_exam_prep__exam_create"))
+
+  const deniedCreate = await rpc(
+    "tools/call",
+    {
+      name: "core_exam_prep__exam_create",
+      arguments: { title: "Should be denied", _idempotencyKey: "scoped-deny" },
+    },
+    scopedSecret
+  )
+  assert.equal(deniedCreate.isError, true)
+  assert.equal(deniedCreate.structuredContent?.code, "FORBIDDEN")
+
+  const readKey = "scoped-read-check"
+  const allowedRead = await rpc(
+    "tools/call",
+    {
+      name: "core_exam_prep__exam_list",
+      arguments: { _idempotencyKey: readKey },
+    },
+    scopedSecret
+  )
+  assert.ok(!allowedRead.isError)
+
+  // Atomic rotation: revoke predecessor, issue successor with rotatedFromId, reject cross-credential replay.
+  const rotatedSecret = `mcp_sec_${randomBytes(32).toString("hex")}`
+  await transaction(async (tx) => {
+    const rev = await tx.mcpToken.updateMany({
+      where: { id: scopedToken.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    })
+    assert.equal(rev.count, 1)
+    await tx.mcpToken.create({
+      data: {
+        workspaceId,
+        createdById: userId,
+        name: "Scoped fixture key",
+        purpose: "CI scoped verification",
+        profileKey: "read_only",
+        grantModel: "CAPABILITY_GRANTS",
+        capabilityGrants: scopedGrants.map(({ id, major }) => ({
+          id,
+          major,
+        })) as Prisma.InputJsonValue,
+        grantVersion: randomUUID(),
+        minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+        rotatedFromId: scopedToken.id,
+        keyHash: createHash("sha256").update(rotatedSecret).digest("hex"),
+        keyPrefix: "fixture-rotated",
+      },
+    })
+  })
+  const revokedStatus = await fetch(new URL("/api/mcp", origin), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${scopedSecret}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": "2025-11-25",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: "rev", method: "tools/list", params: {} }),
+    signal: AbortSignal.timeout(15_000),
+  })
+  assert.equal(revokedStatus.status, 401)
+  const crossRotatedReplay = await rpc(
+    "tools/call",
+    {
+      name: "core_exam_prep__exam_list",
+      arguments: { _idempotencyKey: readKey },
+    },
+    rotatedSecret
+  )
+  assert.equal(crossRotatedReplay.isError, true)
+  assert.equal(crossRotatedReplay.structuredContent?.code, "INVALID_INPUT")
+
+  // Fail closed when stored capabilityGrants contain unsupported/corrupt capability data.
+  await prisma.mcpToken.updateMany({
+    where: { keyHash: createHash("sha256").update(rotatedSecret).digest("hex") },
+    data: {
+      capabilityGrants: [{ id: "study.context.read", major: 99 }] as Prisma.InputJsonValue,
+    },
+  })
+  const corruptStatus = await fetch(new URL("/api/mcp", origin), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${rotatedSecret}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": "2025-11-25",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: "bad", method: "tools/list", params: {} }),
+    signal: AbortSignal.timeout(15_000),
+  })
+  assert.equal(corruptStatus.status, 401)
+
+  // Phase 2A native exam.update-settings parity + agent escalation rejection.
+  const atomicExamId = resumed.rootBlockId
+  assert.ok(atomicExamId)
+  await assert.rejects(
+    executeToolActionForPrincipal(
+      {
+        ...requestExam,
+        actionKey: "exam.update-settings",
+        idempotencyKey: randomUUID(),
+        input: {
+          examId: atomicExamId,
+          expectedEndDate: "2027-02-14",
+          allowAgentAccess: false,
+        },
+      },
+      oauth
+    ),
+    (err: { code?: string }) => err.code === "INVALID_INPUT"
+  )
+  await saveNativeExamSettings({
+    workspaceId,
+    installationId: examPrep.id,
+    actorId: userId,
+    idempotencyKey: randomUUID(),
+    settings: {
+      examId: atomicExamId,
+      examCode: "GATE-27",
+      conductingBody: null,
+      targetMarks: null,
+      targetRank: null,
+      scheduleStatus: "EXPECTED",
+      expectedStartDate: null,
+      expectedEndDate: "2027-02-14",
+      patternVersion: 1,
+      durationMinutes: 180,
+      totalMarks: 100,
+      officialUrl: null,
+      scoringRules: { correctMarks: 1, incorrectMarks: 0.33, unansweredMarks: 0 },
+    },
+    governance: {
+      title: "Atomic authorization updated",
+      summary: "Native parity summary",
+      allowAgentAccess: false,
+      visibility: "PRIVATE",
+    },
+  })
+  const updatedExamBlock = await prisma.block.findUniqueOrThrow({
+    where: { id: atomicExamId },
+    select: { title: true, summary: true, allowAgentAccess: true, visibility: true },
+  })
+  assert.equal(updatedExamBlock.title, "Atomic authorization updated")
+  assert.equal(updatedExamBlock.allowAgentAccess, false)
+  assert.equal(updatedExamBlock.visibility, "PRIVATE")
+
   console.log(
-    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading and receipt rollback."
+    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, and Phase 2A capability/parity checks."
   )
 } finally {
   await prisma.$disconnect()

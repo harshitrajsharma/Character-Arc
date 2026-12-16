@@ -10,6 +10,11 @@ mock.module("@/lib/mcp/oauth/connection-actions", () => ({
     connections: [],
   }),
   revokeMcpOAuthConnection: async () => ({ providerDisconnected: true }),
+  reduceMcpOAuthConnectionAccess: async () => ({
+    updated: true,
+    canWrite: false,
+    effectiveToolCount: 12,
+  }),
 }))
 
 const { AiConnections } = await import("@/components/settings/ai-connections")

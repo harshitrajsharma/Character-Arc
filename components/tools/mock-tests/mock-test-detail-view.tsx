@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
+import { toast } from "sonner"
+import { updateAssessmentAgentAccessAction } from "@/lib/tools/mock-tests/actions/assessment-actions"
 import { AssessmentOverviewCard } from "./detail/assessment-overview-card"
 import { AssessmentInstructions } from "./detail/assessment-instructions"
 import { AssessmentPanel } from "./detail/assessment-panel"
@@ -34,7 +36,33 @@ export function MockTestDetailView({
   const [shareOpen, setShareOpen] = useState(false)
   const router = useRouter()
   const [retrying, startRetry] = useTransition()
+  const [updatingAccess, startUpdatingAccess] = useTransition()
   const restoreHistoryFocus = useRef(false)
+
+  function handleToggleAgentAccess(nextAllowed: boolean) {
+    startUpdatingAccess(async () => {
+      try {
+        await updateAssessmentAgentAccessAction({
+          workspaceSlug,
+          assessmentId: assessment.id,
+          expectedRevision: assessment.revision,
+          allowAgentAccess: nextAllowed,
+        })
+        toast.success(
+          nextAllowed
+            ? "AI agent access enabled for this assessment."
+            : "AI agent access restricted for this assessment."
+        )
+        router.refresh()
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Could not update AI agent access."
+        )
+      }
+    })
+  }
   useEffect(() => {
     if (history && restoreHistoryFocus.current) {
       document
@@ -60,6 +88,8 @@ export function MockTestDetailView({
         canWrite={canWrite}
         workspaceSlug={workspaceSlug}
         onOpenShare={() => setShareOpen(true)}
+        onToggleAgentAccess={handleToggleAgentAccess}
+        agentAccessPending={updatingAccess}
         subjectReturnHref={subjectReturnHref}
       />
       <AssessmentInstructions

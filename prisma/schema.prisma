@@ -209,6 +209,13 @@ enum ToolRunStatus {
   @@map("tool_run_status")
 }
 
+enum McpGrantModel {
+  LEGACY_COMPAT     @map("legacy_compat")
+  CAPABILITY_GRANTS @map("capability_grants")
+
+  @@map("mcp_grant_model")
+}
+
 /// Application profile. Its ID is constrained to the matching Supabase auth.users ID in SQL.
 model Profile {
   id                    String    @id @db.Uuid
@@ -1223,44 +1230,62 @@ model TestRecordChapter {
 }
 
 model McpToken {
-  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  workspaceId String    @map("workspace_id") @db.Uuid
-  createdById String    @map("created_by_id") @db.Uuid
-  name        String
-  keyHash     String    @unique @map("key_hash")
-  keyPrefix   String    @map("key_prefix")
-  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(3)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId      String        @map("workspace_id") @db.Uuid
+  createdById      String        @map("created_by_id") @db.Uuid
+  name             String
+  purpose          String?
+  profileKey       String?       @map("profile_key")
+  keyHash          String        @unique @map("key_hash")
+  keyPrefix        String        @map("key_prefix")
+  grantModel       McpGrantModel @default(LEGACY_COMPAT) @map("grant_model")
+  capabilityGrants Json?         @map("capability_grants")
+  grantVersion     String        @default(dbgenerated("gen_random_uuid()")) @map("grant_version") @db.Uuid
+  minRuntimeFloor  Int           @default(1) @map("min_runtime_floor")
+  expiresAt        DateTime?     @map("expires_at") @db.Timestamptz(3)
+  rotatedFromId    String?       @map("rotated_from_id") @db.Uuid
+  lastUsedAt       DateTime?     @map("last_used_at") @db.Timestamptz(3)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt        DateTime?     @map("revoked_at") @db.Timestamptz(3)
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  createdBy Profile   @relation("McpTokenCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy   Profile    @relation("McpTokenCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  rotatedFrom McpToken?  @relation("McpTokenRotation", fields: [rotatedFromId], references: [id], onDelete: SetNull)
+  rotatedTo   McpToken[] @relation("McpTokenRotation")
 
   @@index([workspaceId, revokedAt])
+  @@index([workspaceId, grantModel])
   @@index([createdById])
+  @@index([rotatedFromId])
   @@map("mcp_tokens")
 }
 
 /// An application grant for a registered Supabase OAuth client. No tokens are stored.
 model McpConnection {
-  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId            String    @map("user_id") @db.Uuid
-  workspaceId       String    @map("workspace_id") @db.Uuid
-  clientId          String    @map("client_id") @db.Uuid
-  clientName        String    @map("client_name")
-  redirectOrigin    String    @map("redirect_origin")
-  grantVersion      String    @map("grant_version") @db.Uuid
-  canWrite          Boolean   @default(false) @map("can_write")
-  approvedAt        DateTime? @map("approved_at") @db.Timestamptz(3)
-  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(3)
-  providerRevokedAt DateTime? @map("provider_revoked_at") @db.Timestamptz(3)
-  lastUsedAt        DateTime? @map("last_used_at") @db.Timestamptz(3)
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId            String        @map("user_id") @db.Uuid
+  workspaceId       String        @map("workspace_id") @db.Uuid
+  clientId          String        @map("client_id") @db.Uuid
+  clientName        String        @map("client_name")
+  redirectOrigin    String        @map("redirect_origin")
+  grantVersion      String        @map("grant_version") @db.Uuid
+  canWrite          Boolean       @default(false) @map("can_write")
+  purpose           String?
+  grantModel        McpGrantModel @default(LEGACY_COMPAT) @map("grant_model")
+  capabilityGrants  Json?         @map("capability_grants")
+  minRuntimeFloor   Int           @default(1) @map("min_runtime_floor")
+  expiresAt         DateTime?     @map("expires_at") @db.Timestamptz(3)
+  approvedAt        DateTime?     @map("approved_at") @db.Timestamptz(3)
+  revokedAt         DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  providerRevokedAt DateTime?     @map("provider_revoked_at") @db.Timestamptz(3)
+  lastUsedAt        DateTime?     @map("last_used_at") @db.Timestamptz(3)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
   user      Profile   @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([userId, clientId])
   @@index([workspaceId, userId])
+  @@index([workspaceId, grantModel])
   @@map("mcp_connections")
 }

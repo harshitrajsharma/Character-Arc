@@ -652,6 +652,17 @@ export async function executeExamPrepUpdateExam(
     )
   }
   const actionInput = input.input as any
+  if (
+    principal.invocationSource !== "web" &&
+    actionInput &&
+    typeof actionInput === "object" &&
+    ("allowAgentAccess" in actionInput || "visibility" in actionInput)
+  ) {
+    throw new ToolActionExecutionError(
+      "Native access and visibility settings cannot be changed through agent exam updates.",
+      "FORBIDDEN"
+    )
+  }
   const runId = crypto.randomUUID()
 
   try {
@@ -751,6 +762,20 @@ export async function executeExamPrepExamUpdateSettings(
     )
   }
   const actionInput = input.input as any
+  if (
+    principal.invocationSource !== "web" &&
+    actionInput &&
+    typeof actionInput === "object" &&
+    ("allowAgentAccess" in actionInput ||
+      "visibility" in actionInput ||
+      "title" in actionInput ||
+      "summary" in actionInput)
+  ) {
+    throw new ToolActionExecutionError(
+      "Native access and visibility settings cannot be changed through agent settings updates.",
+      "FORBIDDEN"
+    )
+  }
   const runId = crypto.randomUUID()
 
   try {

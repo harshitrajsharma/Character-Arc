@@ -13,5 +13,14 @@ export function mcpAccessPrincipal(
           ? "oauth-write"
           : "oauth-read"
         : (principal.credential?.source ?? "member"),
+    ...(principal.capabilityGrants !== undefined
+      ? { capabilityGrants: principal.capabilityGrants }
+      : {}),
+    ...(principal.credentialGrantModel !== undefined
+      ? { credentialGrantModel: principal.credentialGrantModel }
+      : {}),
+    ...(principal.credentialRuntimeFloor !== undefined
+      ? { credentialRuntimeFloor: principal.credentialRuntimeFloor }
+      : {}),
   }
 }

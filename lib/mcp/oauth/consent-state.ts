@@ -1,4 +1,9 @@
 import { isAuthServiceUnavailable } from "@/lib/auth/verification-errors"
+import type {
+  CapabilityGrantRef,
+  ConsentCapabilityGroup,
+  McpGrantModelValue,
+} from "@/lib/tools/capability-catalog"
 
 export type McpConsentErrorCode =
   | "oauth_unavailable"
@@ -32,6 +37,10 @@ export type ExistingConsentConnection = {
   workspaceName: string | null
   canWrite: boolean
   redirectOrigin: string
+  grantModel?: McpGrantModelValue
+  capabilityGrants?: readonly CapabilityGrantRef[]
+  purpose?: string | null
+  expiresAt?: string | null
 }
 
 export type McpOAuthConsentDetails = {
@@ -47,6 +56,8 @@ export type McpOAuthConsentDetails = {
   requestedScopes: string[]
   memberships: ConsentMembershipOption[]
   existingConnection: ExistingConsentConnection | null
+  availableCapabilities?: readonly ConsentCapabilityGroup[]
+  issuanceFloorAllowed?: boolean
 }
 
 export type McpConsentLoadResult =

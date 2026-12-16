@@ -434,3 +434,8 @@ A published revision can release results when grading completes or at a fixed UT
   - Simplified in-dialog processing presentation after confirmation.
   - Stronger completion-focused visual hierarchy on receipt pages.
   - Distinguish network unavailability from server errors.
+
+### Native draft AI agent access parity (`2026-12-16`)
+
+- Workspace writers (`OWNER` / `EDITOR`) manage `allowAgentAccess` directly on unpublished drafts via `AssessmentOverviewCard` (`#assessment-draft-agent-access` switch + `AI enabled` / `AI restricted` badge) and `BlueprintFormFields` (`#blueprint-agent-access` switch), persisted cleanly through `updateAssessmentAgentAccessAction` (revision-checked CAS in `lib/tools/mock-tests/actions/assessment-actions.ts`).
+- `allowAgentAccess` stays strictly independent of community `visibility` and `allowCloning`. External MCP calls (`assessment.create` / `assessment.update`) reject `allowAgentAccess` and `visibility` injections so agents cannot self-grant or alter visibility.
