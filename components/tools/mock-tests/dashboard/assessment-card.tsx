@@ -398,7 +398,10 @@ export function AssessmentCard({
             <Button
               variant="outline"
               size="sm"
-              className="relative z-20 ml-auto h-11 shrink-0"
+              className={cn(
+                "relative z-20 ml-auto h-11 shrink-0",
+                isCloning && "disabled:pointer-events-auto disabled:cursor-wait"
+              )}
               disabled={isCloning}
               aria-label={`Copy ${item.title} to workspace`}
               title={isCloning ? "Copying to workspace…" : "Copy to workspace"}

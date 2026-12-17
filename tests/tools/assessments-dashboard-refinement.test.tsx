@@ -232,6 +232,10 @@ const { MockTestsDashboard } = await import(
 const { AssessmentPageSkeleton } = await import(
   "@/components/tools/mock-tests/dashboard/assessment-skeleton"
 )
+const { AssessmentContentSkeleton } = await import(
+  "@/components/tools/mock-tests/dashboard/assessment-skeleton"
+)
+const { WorkspaceHomeView } = await import("@/components/workspace/workspace-home")
 const { sharedPaperWhere } = await import(
   "@/lib/tools/mock-tests/community-access"
 )
@@ -489,7 +493,60 @@ describe("Assessments dashboard refinement", () => {
     )
     expect(startBtnHtml).toContain('type="button"')
     expect(startBtnHtml).toContain('aria-busy="false"')
+    expect(startBtnHtml).toContain("disabled:pointer-events-auto")
+    expect(startBtnHtml).toContain("disabled:cursor-wait")
     expect(startBtnHtml).toContain("Take test")
+
+    const cloningCommunityHtml = renderToStaticMarkup(
+      <AssessmentCard
+        workspaceSlug="study-prep"
+        mode="community"
+        item={communityItem}
+        canWrite
+        isCloning
+        onClone={() => {}}
+      />
+    )
+    expect(cloningCommunityHtml).toContain("disabled:pointer-events-auto")
+    expect(cloningCommunityHtml).toContain("Copying…")
+
+    const listSkeletonHtml = renderToStaticMarkup(
+      <AssessmentContentSkeleton tab="workspace" viewMode="list" />
+    )
+    expect(listSkeletonHtml).toContain("lg:items-end")
+    expect(listSkeletonHtml).toContain("md:hidden")
+  })
+
+  test("WorkspaceHomeView gates getNextMove Community copy when Community discovery is paused", () => {
+    const homeHtml = renderToStaticMarkup(
+      <WorkspaceHomeView
+        data={{
+          workspace: {
+            id: "ws-1",
+            userId: "u-1",
+            name: "Study Space",
+            slug: "study-prep",
+            kind: "PERSONAL",
+            role: "OWNER",
+            timezone: "Asia/Kolkata",
+          },
+          installations: [],
+          hasExamPrep: false,
+          hasAssessments: true,
+          activeAttempt: null,
+          today: "2026-12-16",
+          scheduledTests: [],
+          latestResult: null,
+          pendingSubmission: null,
+          exams: [],
+          papers: [],
+        }}
+      />
+    )
+    expect(homeHtml).toContain(
+      "Browse workspace papers or create an assessment to start practicing."
+    )
+    expect(homeHtml).not.toContain("explore shared assessments in Community")
   })
 
   test("selectBestComparableAttempt enforces release policy, version comparability, zero scores, and negative scores", () => {
@@ -633,6 +690,57 @@ describe("Assessments dashboard refinement", () => {
         configuredTotalMarks: 30,
         currentQuestions: [],
         latestVersion: null,
+        attempts: [
+          {
+            score: 8,
+            maxScore: 10,
+            versionId: null,
+            resultReleaseAt: null,
+          },
+        ],
+        now,
+      })
+    ).toEqual({ myBestScore: null, myBestPercentage: null })
+
+    // Normalizes -0 percentage and rejects non-default legacy version tolerances
+    const zeroBest = selectBestComparableAttempt({
+      configuredTotalMarks: 10,
+      currentQuestions: v1Questions,
+      latestVersion: {
+        id: "v1",
+        gradingRules: {
+          algorithm: 1,
+          numericAbsoluteTolerance: 0.01,
+          numericRelativeTolerance: 0.01,
+        },
+        questions: v1Questions,
+      },
+      attempts: [
+        {
+          score: -0,
+          maxScore: 10,
+          versionId: null,
+          resultReleaseAt: null,
+        },
+      ],
+      now,
+    })
+    expect(Object.is(zeroBest.myBestScore, 0)).toBe(true)
+    expect(Object.is(zeroBest.myBestPercentage, 0)).toBe(true)
+
+    expect(
+      selectBestComparableAttempt({
+        configuredTotalMarks: 10,
+        currentQuestions: v1Questions,
+        latestVersion: {
+          id: "v1",
+          gradingRules: {
+            algorithm: 1,
+            numericAbsoluteTolerance: 5,
+            numericRelativeTolerance: 0.5,
+          },
+          questions: v1Questions,
+        },
         attempts: [
           {
             score: 8,

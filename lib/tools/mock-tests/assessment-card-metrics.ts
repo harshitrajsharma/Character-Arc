@@ -76,11 +76,10 @@ function isVersionCompatible(
   const latestRules = gradingRulesSignature(latestVersion.gradingRules)
   if (attempt.versionId === null) {
     // Legacy pre-versioning attempts are comparable only if the active published
-    // version keeps the default grading algorithm and identical question marks.
-    if (latestRules !== "1:default:default" && !latestRules.startsWith("1:")) {
-      return false
-    }
-    return true
+    // version keeps the default grading algorithm/tolerances and identical question marks.
+    return (
+      latestRules === "1:default:default" || latestRules === "1:0.01:0.01"
+    )
   }
 
   if (!attempt.versionQuestions) return false
@@ -163,15 +162,17 @@ export function selectBestComparableAttempt({
       }
     }
 
-    const percentage = (attempt.score / attempt.maxScore) * 100
+    const roundedScore = round2(attempt.score)
+    const rawPercentage = (attempt.score / attempt.maxScore) * 100
+    const percentage = rawPercentage === 0 ? 0 : rawPercentage
     if (
       bestScore === null ||
-      attempt.score > bestScore ||
-      (attempt.score === bestScore &&
+      roundedScore > bestScore ||
+      (roundedScore === bestScore &&
         bestPercentage !== null &&
         percentage > bestPercentage)
     ) {
-      bestScore = round2(attempt.score)
+      bestScore = roundedScore
       bestPercentage = percentage
     }
   }

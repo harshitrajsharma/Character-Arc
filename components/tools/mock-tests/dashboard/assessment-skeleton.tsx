@@ -80,7 +80,12 @@ function CardSkeleton({
           list && "md:col-span-2 lg:col-span-1"
         )}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div
+          className={cn(
+            "flex items-center justify-between gap-2",
+            list && "md:hidden"
+          )}
+        >
           <Block className="h-4 w-16" />
           <Block className="h-4 w-20" />
         </div>
@@ -90,7 +95,7 @@ function CardSkeleton({
             list && "lg:flex-col lg:items-end"
           )}
         >
-          <div className="flex flex-col gap-1">
+          <div className={cn("flex flex-col gap-1", list && "lg:items-end")}>
             {workspace ? <Block className="h-3.5 w-16" /> : null}
             <Block className="h-3.5 w-24" />
           </div>

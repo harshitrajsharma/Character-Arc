@@ -136,8 +136,9 @@ function getNextMove(data: WorkspaceHomeData) {
     return {
       label: "Practice",
       title: "Find a test to practice",
-      description:
-        "Browse the workspace papers or explore shared assessments in Community.",
+      description: isCommunityDiscoveryEnabled()
+        ? "Browse the workspace papers or explore shared assessments in Community."
+        : "Browse workspace papers or create an assessment to start practicing.",
       action: "Browse assessments",
       href: workspaceRoutes.mockTests.home(slug),
       icon: ClipboardCheckIcon,

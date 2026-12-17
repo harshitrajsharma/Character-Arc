@@ -11,6 +11,7 @@ import {
 import { canUseAssessmentDisplayNow } from "@/lib/tools/mock-tests/attempt-display"
 import { Button } from "@/components/ui/button"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+import { cn } from "@/lib/utils"
 import {
   parseSubjectTestsReturn,
   subjectTestsHref,
@@ -68,7 +69,10 @@ export function StartAttemptButton({
         aria-busy={isPending}
         variant={variant}
         size={size}
-        className={className}
+        className={cn(
+          "disabled:pointer-events-auto disabled:cursor-wait",
+          className
+        )}
       >
         {isPending ? (
           <Loader2Icon
