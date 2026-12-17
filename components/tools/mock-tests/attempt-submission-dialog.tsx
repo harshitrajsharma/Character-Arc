@@ -162,6 +162,11 @@ function SubmissionDialogTimer({
   )
 }
 
+export type UnsavedQuestionWarning = {
+  questionNumber: number
+  hasAnswer: boolean
+}
+
 export function AttemptSubmissionDialog({
   open,
   onOpenChange,
@@ -179,6 +184,8 @@ export function AttemptSubmissionDialog({
   submissionIssue,
   pendingSyncCount,
   isOnline,
+  unsavedQuestion,
+  onSaveUnsavedQuestion,
   onSubmit,
   onReloadAttempt,
   onDiscardDraftAndReload,
@@ -199,6 +206,8 @@ export function AttemptSubmissionDialog({
   submissionIssue: string | null
   pendingSyncCount: number
   isOnline: boolean
+  unsavedQuestion?: UnsavedQuestionWarning | null
+  onSaveUnsavedQuestion?: () => void
   onSubmit: () => void
   onReloadAttempt: () => void
   onDiscardDraftAndReload?: () => void
@@ -259,13 +268,23 @@ export function AttemptSubmissionDialog({
     },
   ] as const
 
+  const showUnsavedWarning = Boolean(
+    unsavedQuestion &&
+      !submitting &&
+      !deadlineReached &&
+      !confirmingSubmission &&
+      !needsReload
+  )
+
   const primaryButtonLabel = submitting
     ? submitPhase === "syncing_answers"
       ? "Saving Answers..."
       : "Submitting Exam..."
     : confirmingSubmission
       ? "Retry submission"
-      : "Submit Test"
+      : showUnsavedWarning && unsavedQuestion
+        ? `Submit Without Saving Q#${unsavedQuestion.questionNumber}`
+        : "Submit Test"
 
   return (
     <Dialog
@@ -466,6 +485,39 @@ export function AttemptSubmissionDialog({
                   server. If needed, you can clear conflicting local edits from
                   this device first.
                 </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {showUnsavedWarning && unsavedQuestion ? (
+            <div
+              role="alert"
+              data-unsaved-submit-warning="true"
+              className="space-y-2.5 rounded-2xl border border-brand-amber-line bg-brand-amber-soft/80 px-3.5 py-3 text-xs text-brand-amber-ink"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangleIcon
+                  aria-hidden="true"
+                  className="mt-0.5 size-4 shrink-0"
+                />
+                <p className="leading-relaxed font-medium text-foreground">
+                  {unsavedQuestion.hasAnswer
+                    ? `You have an unsaved selection on Question #${unsavedQuestion.questionNumber} that will not be counted unless saved.`
+                    : `You have an unsaved response edit on Question #${unsavedQuestion.questionNumber} that will not be applied unless saved.`}
+                </p>
+              </div>
+              {onSaveUnsavedQuestion ? (
+                <div className="pl-6.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-8 rounded-full border-brand-amber-line bg-background text-foreground hover:bg-muted"
+                    onClick={onSaveUnsavedQuestion}
+                  >
+                    Save Q#{unsavedQuestion.questionNumber} &amp; Continue
+                  </Button>
+                </div>
               ) : null}
             </div>
           ) : null}

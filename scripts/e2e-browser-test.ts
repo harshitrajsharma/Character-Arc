@@ -29,16 +29,33 @@ async function capture(page: Page, name: string) {
   console.log(`[Screenshot Captured] ${name}.png`)
 }
 
-async function answerCurrentQuestion(page: Page) {
+async function answerCurrentQuestion(
+  page: Page,
+  { commit = true }: { commit?: boolean } = {}
+) {
+  const stepTile = page.locator('button[aria-current="step"]')
+  const stepTitle = await stepTile.getAttribute("title")
   const numericalAnswer = page.locator("#nat-input")
   if (await numericalAnswer.isVisible()) {
     await numericalAnswer.fill("1")
   } else {
     await page.keyboard.press("1")
   }
-  await page
-    .locator('button[aria-current="step"][data-status="answered"]')
-    .waitFor()
+  await page.locator('[data-unsaved-selection-cue="true"]').waitFor()
+  const beforeCommitStatus = await stepTile.getAttribute("data-status")
+  assert.notEqual(
+    beforeCommitStatus,
+    "answered",
+    "Selecting a response must not turn palette green before Save & Next"
+  )
+  if (commit) {
+    await page.getByRole("button", { name: "Save & Next", exact: true }).click()
+    if (stepTitle) {
+      await page
+        .locator(`button[title="${stepTitle}"][data-status="answered"]`)
+        .waitFor()
+    }
+  }
 }
 
 async function main() {
@@ -761,7 +778,7 @@ async function main() {
 
     // Answer questions in CBT player
     console.log("[Step 6] Answering question 1...")
-    await answerCurrentQuestion(page)
+    await answerCurrentQuestion(page, { commit: false })
 
     // Resizing keeps the same attempt/answers but disables live controls.
     const answerInputs = page.locator(
