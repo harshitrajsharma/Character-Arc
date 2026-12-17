@@ -10,8 +10,10 @@ import {
   type McpOAuthConsentDetails,
 } from "@/lib/mcp/oauth/consent-state"
 import {
+  buildActiveCapabilityCatalog,
   countToolsForCapabilityGrants,
   listOAuthConsentCapabilities,
+  type CapabilityCatalogEntry,
 } from "@/lib/tools/capability-catalog"
 
 mock.module("@/lib/mcp/oauth/connection-actions", () => ({
@@ -116,25 +118,43 @@ describe("Standalone MCP OAuth consent UI components", () => {
     )
   })
 
-  test("Read to Write mode toggle keeps only defaultSelectedForWrite scopes and never auto-enables opt-in Phase 2B authoring groups", () => {
+  test("Read and Write defaults select all OAuth-eligible read and non-destructive mutate groups while keeping hypothetical deletes disabled and preserving custom toggles", () => {
     const caps = listOAuthConsentCapabilities()
     const parseRef = (key: string) => {
       const [id, majorStr] = key.split("@")
       return { id, major: Number(majorStr) }
     }
 
+    // Read mode selects all 5 OAuth-eligible read capabilities (15 OWNER tools, 14 VIEWER tools).
+    const readDefaults = getDefaultConsentCapabilityKeys(caps, "read")
+    expect(readDefaults).toEqual(
+      caps.filter((c) => c.effect === "read").map((c) => c.key)
+    )
+    expect(readDefaults).toHaveLength(5)
+    expect(
+      countToolsForCapabilityGrants(readDefaults.map(parseRef), {
+        surface: "oauth",
+        role: "OWNER",
+      })
+    ).toBe(15)
+
+    // Write mode selects all 21 OAuth-eligible read + mutate capabilities (59 OWNER tools).
     const initialWrite = getDefaultConsentCapabilityKeys(caps, "write")
+    expect(initialWrite).toEqual(caps.map((c) => c.key))
+    expect(initialWrite).toHaveLength(21)
+
     const afterRead = resolveConsentCapabilityKeysForModeChange({
       availableCapabilities: caps,
       selectedCapabilityKeys: initialWrite,
       nextMode: "read",
     })
+    expect(afterRead).toEqual(readDefaults)
     expect(
       countToolsForCapabilityGrants(afterRead.map(parseRef), {
         surface: "oauth",
         role: "OWNER",
       })
-    ).toBe(13)
+    ).toBe(15)
 
     const backToWrite = resolveConsentCapabilityKeysForModeChange({
       availableCapabilities: caps,
@@ -147,9 +167,9 @@ describe("Standalone MCP OAuth consent UI components", () => {
         surface: "oauth",
         role: "OWNER",
       })
-    ).toBe(21)
+    ).toBe(59)
 
-    for (const optInKey of [
+    for (const defaultEnabledKey of [
       "assessment.bank.author@1",
       "assessment.bank.batch@1",
       "assessment.draft.author@1",
@@ -165,11 +185,34 @@ describe("Standalone MCP OAuth consent UI components", () => {
       "study.progress.apply@1",
       "study.schedule.edit@1",
     ]) {
-      expect(backToWrite).not.toContain(optInKey)
+      expect(backToWrite).toContain(defaultEnabledKey)
     }
 
+    // Even if a future delete-effect entry were marked oauthEligible, strict effect === "read" / "mutate"
+    // checks ensure it would never default-select in either Read or Write mode.
+    const hypotheticalDeleteEntry = {
+      ...buildActiveCapabilityCatalog()[0]!,
+      id: "study.hypothetical.delete",
+      key: "study.hypothetical.delete@1",
+      effect: "delete" as unknown as CapabilityCatalogEntry["effect"],
+      boundary: "destructive",
+      oauthEligible: true,
+    } satisfies CapabilityCatalogEntry
+    const withHypotheticalDelete = listOAuthConsentCapabilities([
+      ...buildActiveCapabilityCatalog(),
+      hypotheticalDeleteEntry,
+    ])
+    const deleteConsentGroup = withHypotheticalDelete.find(
+      (c) => c.id === "study.hypothetical.delete"
+    )
+    expect(deleteConsentGroup?.defaultSelectedForRead).toBe(false)
+    expect(deleteConsentGroup?.defaultSelectedForWrite).toBe(false)
+
     // Starting in read mode with a customized subset preserves read choices without duplicating
-    // or auto-enabling unchecked reads or opt-in Phase 2B write groups when switching to write.
+    // or auto-enabling unchecked reads, while selecting all defaultSelectedForWrite mutate groups.
+    const expectedMutateKeys = caps
+      .filter((c) => c.effect === "mutate")
+      .map((c) => c.key)
     const customReadToWrite = resolveConsentCapabilityKeysForModeChange({
       availableCapabilities: caps,
       selectedCapabilityKeys: ["study.context.read@1"],
@@ -177,29 +220,57 @@ describe("Standalone MCP OAuth consent UI components", () => {
     })
     expect(customReadToWrite).toEqual([
       "study.context.read@1",
-      "study.create@1",
-      "study.progress.set@1",
-      "assessment.attempt.legacy@1",
-      "assessment.draft.create@1",
+      ...expectedMutateKeys,
     ])
     expect(new Set(customReadToWrite).size).toBe(customReadToWrite.length)
 
+    // When write selections are already customized, entering write mode preserves them
+    // instead of overwriting unchecked groups.
+    const preservedCustomWrites = resolveConsentCapabilityKeysForModeChange({
+      availableCapabilities: caps,
+      selectedCapabilityKeys: ["study.context.read@1", "study.create@1"],
+      nextMode: "write",
+    })
+    expect(preservedCustomWrites).toEqual([
+      "study.context.read@1",
+      "study.create@1",
+    ])
+
+    // Fresh ConsentFlow in Write mode pre-selects all 21 OAuth-eligible groups (59 tools)
+    // and continues excluding legacy/destructive scopes.
+    const freshWriteHtml = renderToStaticMarkup(
+      <ConsentFlow consent={makeConsent({ availableCapabilities: caps })} />
+    )
+    const freshSubmitted = [
+      ...freshWriteHtml.matchAll(
+        /<input type="hidden" name="capability" value="([^"]+)"/g
+      ),
+    ].map((m) => m[1])
+    expect(freshSubmitted).toEqual(initialWrite)
+    expect(freshSubmitted).toContain("assessment.publish.private@1")
+    expect(freshSubmitted).not.toContain("assessment.publish.legacy@1")
+    expect(freshSubmitted).not.toContain("assessment.remove@1")
+    expect(freshSubmitted).not.toContain("study.remove@1")
+    expect(freshWriteHtml).toContain("21 groups · 59 tools")
+
     // Existing read-only connection rendered by ConsentFlow starts with Read defaults only.
+    const existingReadConsent = makeConsent({ availableCapabilities: caps })
     const existingReadHtml = renderToStaticMarkup(
       <ConsentFlow
-        consent={makeConsent({
-          availableCapabilities: caps,
+        consent={{
+          ...existingReadConsent,
           existingConnection: {
             state: "active",
-            workspaceId: "00000000-0000-4000-8000-000000000001",
+            workspaceId: existingReadConsent.memberships[0]!.workspace.id,
             workspaceName: "Personal Study",
             canWrite: false,
             redirectOrigin: "https://claude.ai",
           },
-        })}
+        }}
       />
     )
     expect(existingReadHtml).not.toContain('value="assessment.draft.author@1"')
+    expect(existingReadHtml).toContain("5 groups · 15 tools")
   })
 
   test("ConsentFlow handles loopback callbacks, no-workspace users, VIEWER read-only enforcement, and existing conflicts", () => {
@@ -234,6 +305,8 @@ describe("Standalone MCP OAuth consent UI components", () => {
     )
     expect(viewerOnlyHtml).toContain("Viewer role")
     expect(viewerOnlyHtml).toContain("Restricted")
+    expect(viewerOnlyHtml).toContain("4 groups · 14 tools")
+    expect(viewerOnlyHtml).not.toContain('value="assessment.readiness.read@1"')
     expect(viewerOnlyHtml).toMatch(
       /<input(?=[^>]*value="write")(?=[^>]*disabled="")[^>]*>/
     )

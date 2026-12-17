@@ -584,9 +584,9 @@ export function listOAuthConsentCapabilities(
       categoryLabel: entry.categoryLabel,
       toolCount: entry.toolCount,
       wireNames: entry.wireNames,
-      defaultSelectedForRead: entry.legacyOAuth === "read",
+      defaultSelectedForRead: entry.effect === "read",
       defaultSelectedForWrite:
-        entry.legacyOAuth === "read" || entry.legacyOAuth === "write",
+        entry.effect === "read" || entry.effect === "mutate",
     }))
 }
 

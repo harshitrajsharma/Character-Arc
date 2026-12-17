@@ -826,13 +826,15 @@ describe("Phase 2B Mock Tests authoring capabilities, bounds, and domain invaria
     ]) {
       const group = consentGroups.find((entry) => entry.id === id)
       expect(group).toBeDefined()
-      expect(group!.defaultSelectedForWrite).toBe(false)
+      expect(group!.defaultSelectedForWrite).toBe(true)
       expect(group!.defaultSelectedForRead).toBe(false)
     }
-    expect(
-      consentGroups.find((entry) => entry.id === "assessment.readiness.read")
-        ?.minimumRole
-    ).toBe("writer")
+    const readinessGroup = consentGroups.find(
+      (entry) => entry.id === "assessment.readiness.read"
+    )
+    expect(readinessGroup?.minimumRole).toBe("writer")
+    expect(readinessGroup?.defaultSelectedForRead).toBe(true)
+    expect(readinessGroup?.defaultSelectedForWrite).toBe(true)
   })
 
   test("enforces schema bounds, 256 KiB payload limits, and blocks governance fields", () => {
