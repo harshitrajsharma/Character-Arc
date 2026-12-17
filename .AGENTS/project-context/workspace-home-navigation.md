@@ -13,23 +13,17 @@ links redirect through that resolver. Signed-in landing, default safe auth next,
 brand navigation and confirmation fallback use Workspace. Explicit deep links
 continue to work. No workspace ID is inferred from untrusted client state.
 
-## Home composition
+## Home composition (Daily Study Cockpit — updated 2026-12-17)
 
-1. Workspace identity and the role-eligible Create assessment command.
-2. One primary next action. A resumable attempt comes first, followed by a test
-   due on the user's local date, a subject from the most recently updated exam,
-   the latest evaluated result or an available published paper. Empty workspaces
-   get setup guidance. Resume opens an existing attempt and requires write
-   access. Read-only members can open the study plan and results.
-3. Coming up shows up to three dated tests in ascending date order. The pinned
-   test is only shown once. A schedule links to the subject's Tests stage via
-   the shared `subjectTestsHref` route helper.
-4. Latest result shows the newest evaluated attempt and links to answer review.
-   Scores of zero display as zero. The complete history remains in Assessments.
-5. Study plans show three recently updated exams with up to three ordered
-   subjects each. The practice library shows four recent papers and links to
-   Question bank, Community and Attempt history. Editable drafts open in the
-   builder. Published and read-only papers open in their detail view.
+1. **Top Exam Switcher & Live MCP Status Bar** (`components/workspace/workspace-cockpit-header.tsx`): Segmented URL-addressable exam tabs (`?exam=<examId>`) across up to 10 active non-archived exams, `All exams ↗` navigation, and a live MCP connection status pill opening the `"mcp"` AI Connections panel via `SettingsContext`.
+2. **Urgent Live CBT Banner (conditional)**: Rendered above the fold when `activeAttempt` exists, showing deadline/timer state and a primary `Resume test →` CTA for non-`VIEWER` members (read-only notice for `VIEWER`).
+3. **Exam Horizon / Overall Card** (`components/workspace/exam-horizon-card.tsx`): Single divided card displaying target countdown/date status, syllabus counts, weighted SVG overall mastery ring, and a 4-column canonical mastery spectrum (**Learn** cyan, **Revise** neon, **Practice** amber, **Test** violet).
+4. **Recommended Next (protected reuse)**: Verbatim `<ExamSubjectRecommendations />` fed by `generateExamSubjectRecommendations({ subjects, now })` (`asOf: now.toISOString()`).
+5. **Two-Column Operational Body** (`components/workspace/workspace-cockpit-body.tsx`):
+   - Left (`lg:col-span-7`): **Today's Study Queue** (deterministic priority queue from latest evaluated attempt, active-exam `getWeakTopics`, and canonical recommendations/unlearned topics with client session checkoff) + **AI Co-Pilot Studio** (4 exam-aware workflow tabs, editable `<Textarea>` with Reset, clipboard copy, and ChatGPT/Claude `url-prefill` + Gemini `clipboard-handoff` via `lib/mcp/oauth/assistant-onboarding.ts`).
+   - Right (`lg:col-span-5`): **Test Trajectory** (3-col KPI strip, interactive SVG trajectory chart across last 6 released `EVALUATED` attempts oldest→newest, Selected Attempt Inspector, `pendingSubmission` grading receipt link, Question bank & Attempt history shortcuts) + **Upcoming Tests** (active-exam prioritized scheduled checkpoints, falling back workspace-wide, linking via `subjectTestsHref`).
+6. **Jump into a subject (protected reuse)**: Full-width 3-column grid rendering top 6 subjects using verbatim `<SubjectCard />` mapped via `getSubjectOverview(subject)` alongside a `View all X subjects →` link.
+7. **Uninstalled / Empty & Loading States**: Setup guidance when Exam Prep/Assessments are missing, create-exam onboarding when 0 active exams exist, and a semantic Cockpit route skeleton in `app/(app)/workspace/[workspaceSlug]/loading.tsx`.
 
 ## Data and authorization
 

@@ -1,621 +1,606 @@
 import Link from "next/link"
-import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
-import { examSubjectHint } from "@/components/navigation/breadcrumb-model"
 import {
-  ArrowDownRightIcon,
   ArrowRightIcon,
   BookOpenIcon,
-  CalendarDaysIcon,
-  ClipboardCheckIcon,
-  Clock3Icon,
   CompassIcon,
+  GraduationCapIcon,
   PlusIcon,
+  TimerIcon,
 } from "lucide-react"
-
 import { NavigationLinkFeedback } from "@/components/navigation/navigation-link-feedback"
-import { AttemptScoreValue } from "@/components/tools/mock-tests/attempt-presentation"
-import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { ExamSubjectRecommendations } from "@/components/tools/exam-prep/subjects/exam-recommendations/exam-subject-recommendations"
+import { SubjectCard } from "@/components/tools/exam-prep/subjects/subject-card"
+import { buttonVariants } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import { formatAttemptDate, formatAttemptTime } from "@/lib/dates/attempt-date"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
-import { subjectTestsHref } from "@/lib/tools/exam-prep/assessment-study-context"
+import { formatSyllabusCounts } from "@/lib/tools/exam-prep/overview"
 import { cn } from "@/lib/utils"
 import type { WorkspaceHomeData } from "@/lib/workspaces/workspace-home"
+import {
+  buildCopilotWorkflows,
+  type CockpitActiveExamData,
+  type CockpitAttemptItem,
+  type CockpitStudyQueueItem,
+} from "@/lib/workspaces/workspace-home-cockpit"
+import { ExamHorizonCard } from "./exam-horizon-card"
+import type { CockpitScheduledTestItem } from "./upcoming-tests-card"
+import { WorkspaceCockpitBody } from "./workspace-cockpit-body"
+import {
+  WorkspaceCockpitHeader,
+  type SwitcherExamTab,
+} from "./workspace-cockpit-header"
 
-const panel = "min-w-0 rounded-2xl border border-border bg-card"
-const actionLink =
-  "relative inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-const rowLink =
-  "relative flex min-h-12 min-w-0 items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-
-const submissionLabels = {
-  queued: "Awaiting grading",
-  grading: "Grading in progress",
-  scheduled: "Result scheduled for release",
-  failed: "Grading needs attention",
-  available: "Result ready",
+type LegacyExamShape = {
+  id: string
+  title: string
+  code?: string | null
+  subjects?: unknown[]
+  countdownLabel?: string | null
+  countdownTone?: SwitcherExamTab["countdownTone"]
 }
 
-function getNextMove(data: WorkspaceHomeData) {
-  const {
-    workspace,
-    activeAttempt,
-    exams,
-    papers,
-    scheduledTests,
-    latestResult,
-  } = data
-  const { slug, role } = workspace
-  const readOnly = role === "VIEWER"
-  if (activeAttempt && !readOnly) {
-    return {
-      label: "Test in progress",
-      title: activeAttempt.title,
-      description:
-        "The timer continues. Resume on a tablet or laptop with a large enough screen.",
-      action: "Resume test",
-      href: workspaceRoutes.mockTests.attempt(slug, activeAttempt.id),
-      icon: Clock3Icon,
-    }
-  }
+type LegacyAttemptShape = {
+  id: string
+  assessmentId?: string
+  title?: string
+  assessmentTitle?: string
+  status?: string
+  isShared?: boolean
+  score: number | null
+  maxScore: number | null
+  percentage?: number | null
+  startedAt: string
+  submittedAt?: string | null
+  evaluatedAt?: string | null
+  durationSeconds?: number | null
+  correctCount?: number | null
+  incorrectCount?: number | null
+  unansweredCount?: number | null
+  href?: string
+}
 
-  const due = scheduledTests.find((test) => test.scheduledFor === data.today)
-  if (due) {
-    return {
-      label: "Scheduled for today",
-      title: due.title,
-      description: due.subject.title,
-      scheduledTest: due,
-      action: "Open subject tests",
-      href: subjectTestsHref(slug, {
-        examId: due.examId,
-        subjectId: due.subject.id,
-      }),
-      icon: CalendarDaysIcon,
-    }
-  }
+type LegacyScheduledShape = {
+  id: string
+  title: string
+  scope?: string
+  status?: string
+  scheduledFor?: string | null
+  durationMinutes?: number | null
+  totalMarks?: number | null
+  examId: string
+  examTitle?: string
+  subjectId: string
+  subject?: string | { id: string; title: string }
+  subjectTitle?: string
+  href?: string
+}
 
-  const [exam] = exams
-  const subject = exam?.subjects[0]
-  if (exam) {
-    return {
-      label: "Study focus",
-      title: subject?.title ?? exam.title,
-      description: subject
-        ? exam.title
-        : "Open the study plan to see your subjects and recommended next steps.",
-      action: subject ? "Open subject" : "Open exam plan",
-      href: subject
-        ? workspaceRoutes.examPrep.subject(slug, exam.id, subject.id)
-        : workspaceRoutes.examPrep.exam(slug, exam.id),
-      icon: BookOpenIcon,
-    }
-  }
+type LegacyActiveAttemptShape = {
+  id: string
+  assessmentId?: string
+  assessmentTitle?: string
+  title?: string
+  startedAt?: string
+  deadlineAt?: string | null
+}
 
-  if (latestResult) {
-    return {
-      label: "Ready to review",
-      title: latestResult.title,
-      description:
-        "Review your answers and see where to focus your next practice session.",
-      action: "Review result",
-      href: workspaceRoutes.mockTests.analysis(slug, latestResult.id),
-      icon: ClipboardCheckIcon,
-    }
-  }
+type LegacyPendingSubmissionShape = {
+  id: string
+  assessmentId?: string
+  title: string
+  isShared?: boolean
+  submittedAt?: string
+  releaseAt?: string | null
+  processing: string | null
+}
 
-  const paper = papers.find((item) => item.status === "PUBLISHED")
-  if (paper) {
-    return {
-      label: "Practice",
-      title: paper.title,
-      description:
-        "Read the instructions and structure before you attempt the paper.",
-      action: "Open assessment",
-      href: workspaceRoutes.mockTests.detail(slug, paper.id),
-      icon: ClipboardCheckIcon,
-    }
-  }
+type LegacyPaperShape = {
+  id: string
+  title: string
+  status: string
+  durationMinutes?: number | null
+  totalMarks?: number | null
+  questionCount?: number
+}
 
-  if (data.hasExamPrep) {
-    return {
-      label: "Study plan",
-      title: readOnly ? "Explore Exam Prep" : "Plan your first exam",
-      description: readOnly
-        ? "Exams will appear here when a workspace editor adds them."
-        : "Add an exam and its subjects to give your study sessions a plan.",
-      action: readOnly ? "Open Exam Prep" : "New exam",
-      href: readOnly
-        ? workspaceRoutes.examPrep.home(slug)
-        : workspaceRoutes.examPrep.new(slug),
-      icon: BookOpenIcon,
-    }
-  }
+export type WorkspaceHomeInput = Omit<
+  WorkspaceHomeData,
+  | "selectedExamId"
+  | "activeExam"
+  | "studyQueue"
+  | "recentAttempts"
+  | "weakTopics"
+  | "mcpStatus"
+  | "exams"
+  | "latestResult"
+  | "scheduledTests"
+  | "activeAttempt"
+  | "pendingSubmission"
+  | "papers"
+> & {
+  selectedExamId?: string | null
+  activeExam?: CockpitActiveExamData | null
+  studyQueue?: CockpitStudyQueueItem[]
+  recentAttempts?: CockpitAttemptItem[]
+  weakTopics?: WorkspaceHomeData["weakTopics"]
+  mcpStatus?: WorkspaceHomeData["mcpStatus"]
+  exams: Array<WorkspaceHomeData["exams"][number] | LegacyExamShape>
+  latestResult: WorkspaceHomeData["latestResult"] | LegacyAttemptShape | null
+  scheduledTests: Array<
+    WorkspaceHomeData["scheduledTests"][number] | LegacyScheduledShape
+  >
+  activeAttempt:
+    | WorkspaceHomeData["activeAttempt"]
+    | LegacyActiveAttemptShape
+    | null
+  pendingSubmission:
+    | WorkspaceHomeData["pendingSubmission"]
+    | LegacyPendingSubmissionShape
+    | null
+  papers: Array<WorkspaceHomeData["papers"][number] | LegacyPaperShape>
+}
 
-  if (data.hasAssessments) {
-    return {
-      label: "Practice",
-      title: "Find a test to practice",
-      description: isCommunityDiscoveryEnabled()
-        ? "Browse the workspace papers or explore shared assessments in Community."
-        : "Browse workspace papers or create an assessment to start practicing.",
-      action: "Browse assessments",
-      href: workspaceRoutes.mockTests.home(slug),
-      icon: ClipboardCheckIcon,
-    }
-  }
-
+function normalizeAttempt(
+  workspaceSlug: string,
+  attempt: LegacyAttemptShape
+): CockpitAttemptItem {
+  const title = attempt.title ?? attempt.assessmentTitle ?? "Assessment"
+  const computedPercentage =
+    attempt.percentage !== undefined
+      ? attempt.percentage
+      : attempt.score !== null &&
+          attempt.maxScore !== null &&
+          attempt.maxScore > 0
+        ? Math.round((attempt.score / attempt.maxScore) * 1000) / 10
+        : null
   return {
-    label: "Getting started",
-    title: "Open your learning features",
-    description:
-      "Check the availability of Exam Prep and Assessments in your workspace.",
-    action: "View learning features",
-    href: workspaceRoutes.tools.home,
-    icon: CompassIcon,
+    id: attempt.id,
+    assessmentId: attempt.assessmentId ?? attempt.id,
+    title,
+    assessmentTitle: attempt.assessmentTitle ?? title,
+    isShared: Boolean(attempt.isShared),
+    score: attempt.score,
+    maxScore: attempt.maxScore,
+    percentage: computedPercentage,
+    evaluatedAt: attempt.evaluatedAt ?? attempt.submittedAt ?? attempt.startedAt,
+    startedAt: attempt.startedAt,
+    submittedAt: attempt.submittedAt ?? null,
+    durationSeconds: attempt.durationSeconds ?? null,
+    correctCount: attempt.correctCount ?? null,
+    incorrectCount: attempt.incorrectCount ?? null,
+    unansweredCount: attempt.unansweredCount ?? null,
+    href:
+      attempt.href ??
+      workspaceRoutes.mockTests.analysis(workspaceSlug, attempt.id),
   }
 }
 
-const scheduleDate = new Intl.DateTimeFormat("en", {
-  month: "short",
-  day: "numeric",
-  timeZone: "UTC",
-})
-
-export function WorkspaceHomeView({ data }: { data: WorkspaceHomeData }) {
-  const {
-    workspace,
-    hasExamPrep,
-    hasAssessments,
-    exams,
-    papers,
-    pendingSubmission,
-    scheduledTests,
-    latestResult,
-  } = data
+export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
+  const { workspace, hasExamPrep, hasAssessments, today } = data
   const slug = workspace.slug
   const canEdit = workspace.role !== "VIEWER"
-  const examHome = workspaceRoutes.examPrep.home(slug)
-  const paperHome = workspaceRoutes.mockTests.home(slug)
-  const next = getNextMove(data)
-  const upcoming = scheduledTests.filter(
-    (test) => test.id !== next.scheduledTest?.id
+  const communityEnabled = isCommunityDiscoveryEnabled()
+
+  const activeAttempt = data.activeAttempt
+    ? {
+        id: data.activeAttempt.id,
+        assessmentId: data.activeAttempt.assessmentId ?? data.activeAttempt.id,
+        assessmentTitle:
+          ("assessmentTitle" in data.activeAttempt
+            ? data.activeAttempt.assessmentTitle
+            : undefined) ??
+          ("title" in data.activeAttempt ? data.activeAttempt.title : undefined) ??
+          "In-progress test",
+        startedAt: data.activeAttempt.startedAt ?? today,
+        deadlineAt: data.activeAttempt.deadlineAt ?? null,
+      }
+    : null
+
+  const pendingSubmission = data.pendingSubmission
+    ? {
+        id: data.pendingSubmission.id,
+        assessmentId:
+          data.pendingSubmission.assessmentId ?? data.pendingSubmission.id,
+        title: data.pendingSubmission.title,
+        isShared: Boolean(data.pendingSubmission.isShared),
+        submittedAt: data.pendingSubmission.submittedAt ?? today,
+        releaseAt: data.pendingSubmission.releaseAt ?? null,
+        processing: data.pendingSubmission.processing,
+      }
+    : null
+
+  const activeExam = data.activeExam ?? null
+  const selectedExamId = data.selectedExamId ?? activeExam?.id ?? data.exams[0]?.id ?? null
+
+  const switcherExams: SwitcherExamTab[] = data.exams.map((exam) => ({
+    id: exam.id,
+    title: exam.title,
+    countdownLabel: "countdownLabel" in exam ? (exam.countdownLabel ?? null) : null,
+    countdownTone: "countdownTone" in exam ? (exam.countdownTone ?? null) : null,
+  }))
+
+  const normalizedRecentAttempts: CockpitAttemptItem[] = data.recentAttempts
+    ? data.recentAttempts
+    : data.latestResult
+      ? [normalizeAttempt(slug, data.latestResult)]
+      : []
+
+  const latestResult: CockpitAttemptItem | null = data.latestResult
+    ? normalizeAttempt(slug, data.latestResult)
+    : normalizedRecentAttempts[normalizedRecentAttempts.length - 1] ?? null
+
+  const scheduledTests: CockpitScheduledTestItem[] = data.scheduledTests.map(
+    (item) => {
+      const legacySubject = "subject" in item ? item.subject : undefined
+      const resolvedSubjectId =
+        item.subjectId ||
+        (legacySubject && typeof legacySubject === "object"
+          ? legacySubject.id
+          : "")
+      const resolvedSubjectTitle =
+        item.subjectTitle ??
+        (typeof legacySubject === "string"
+          ? legacySubject
+          : legacySubject?.title) ??
+        "Subject"
+      return {
+        id: item.id,
+        title: item.title,
+        scope: item.scope ?? "subject",
+        status: item.status ?? "scheduled",
+        scheduledFor: item.scheduledFor ?? null,
+        durationMinutes: item.durationMinutes ?? null,
+        totalMarks: item.totalMarks ?? null,
+        examId: item.examId,
+        examTitle: item.examTitle ?? "Exam",
+        subjectId: resolvedSubjectId,
+        subjectTitle: resolvedSubjectTitle,
+        href:
+          item.href ??
+          workspaceRoutes.examPrep.subject(slug, item.examId, resolvedSubjectId),
+      }
+    }
   )
 
+  const mcpActiveConnections = data.mcpStatus?.activeConnections ?? 0
+  const studyQueue = data.studyQueue ?? []
+  const weakTopics = data.weakTopics ?? []
+  const copilotWorkflows = buildCopilotWorkflows({
+    workspaceName: workspace.name,
+    activeExam,
+    weakTopics,
+    latestResult,
+  })
+
+  const activeExamSubjects = activeExam ? activeExam.subjects.slice(0, 6) : []
+
   return (
-    <main className="mx-auto w-full max-w-7xl min-w-0 px-4 pt-20 pb-28 sm:px-6 sm:pt-24 lg:px-10 lg:pb-14">
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
-        <div className="min-w-0">
-          <p className="text-sm wrap-anywhere text-muted-foreground">
-            {workspace.name}
-          </p>
-          <h1 className="mt-1 font-heading text-3xl font-semibold tracking-tight sm:text-4xl">
-            Workspace
-          </h1>
-        </div>
-        {canEdit && hasAssessments ? (
-          <Button
-            variant="outline"
-            className="min-h-11"
-            render={
-              <Link
-                href={workspaceRoutes.mockTests.new(slug)}
-                prefetch={false}
-              />
-            }
-          >
-            <PlusIcon aria-hidden="true" />
-            Create assessment
-          </Button>
-        ) : null}
-      </header>
+    <main className="mx-auto w-full max-w-6xl min-w-0 space-y-6 px-4 pt-20 pb-28 sm:pt-24 md:px-6 xl:px-10">
+      {/* 1. Top Exam Switcher & Live MCP Status Bar */}
+      <WorkspaceCockpitHeader
+        workspaceName={workspace.name}
+        workspaceSlug={slug}
+        exams={switcherExams}
+        selectedExamId={selectedExamId}
+        activeConnections={mcpActiveConnections}
+        hasExamPrep={hasExamPrep}
+        canEdit={canEdit}
+      />
 
-      <div
-        className={cn(
-          "grid gap-4",
-          (hasExamPrep || hasAssessments) &&
-            "lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
-        )}
-      >
-        <section
-          aria-labelledby="study-next-title"
-          className={cn(
-            "relative flex min-h-72 min-w-0 flex-col justify-between overflow-hidden rounded-2xl border border-brand-violet-line bg-card px-5 py-6 sm:min-h-84 sm:px-8 sm:py-8",
-            "bg-[radial-gradient(ellipse_at_top_right,var(--brand-violet-soft),transparent_72%)]"
-          )}
-        >
-          <div className="relative">
-            <div className="flex items-center gap-2 text-sm font-medium text-brand-violet-ink">
-              <next.icon className="size-4 shrink-0" aria-hidden="true" />
-              {next.scheduledTest ? (
-                <time dateTime={next.scheduledTest.scheduledFor}>
-                  {next.label}
-                </time>
-              ) : (
-                next.label
-              )}
+      {/* 2. Urgent Live CBT Banner (Conditional) */}
+      {activeAttempt ? (
+        <section aria-label="Active mock test">
+          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 sm:flex-row sm:items-center sm:px-5">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-destructive text-destructive-foreground">
+                <TimerIcon className="size-4.5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold tracking-wide text-destructive uppercase">
+                  Test in progress
+                </p>
+                <p className="truncate font-heading text-base font-bold text-foreground">
+                  {activeAttempt.assessmentTitle}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {activeAttempt.deadlineAt
+                    ? `The timer continues — due ${formatAttemptDate(activeAttempt.deadlineAt)} at ${formatAttemptTime(activeAttempt.deadlineAt)}`
+                    : `The timer continues — started ${formatAttemptDate(activeAttempt.startedAt)}`}
+                </p>
+              </div>
             </div>
-            <h2
-              id="study-next-title"
-              className="mt-6 max-w-2xl font-heading text-3xl leading-tight font-semibold tracking-tight wrap-anywhere sm:text-5xl"
-            >
-              {next.title}
-            </h2>
-            <p className="mt-3 max-w-md text-sm leading-relaxed wrap-anywhere text-muted-foreground sm:text-base">
-              {next.description}
-            </p>
-            {!canEdit && data.activeAttempt ? (
-              <p className="mt-3 text-xs text-muted-foreground">
-                Your read-only access prevents resuming an attempt.
-              </p>
-            ) : null}
+
+            {canEdit ? (
+              <Link
+                href={workspaceRoutes.mockTests.attempt(slug, activeAttempt.id)}
+                className={cn(
+                  buttonVariants({ size: "sm" }),
+                  "min-h-10 shrink-0 gap-1.5 bg-destructive text-destructive-foreground hover:bg-destructive/90 motion-reduce:transition-none"
+                )}
+              >
+                <span>Resume test</span>
+                <ArrowRightIcon className="size-4" aria-hidden="true" />
+                <NavigationLinkFeedback />
+              </Link>
+            ) : (
+              <span className="text-xs font-medium text-muted-foreground">
+                Access is read-only
+              </span>
+            )}
           </div>
-          <Button
-            className="relative mt-6 min-h-11 self-start"
-            render={<Link href={next.href} />}
-          >
-            {next.action}
-            <ArrowRightIcon aria-hidden="true" />
-            <NavigationLinkFeedback />
-          </Button>
         </section>
+      ) : null}
 
-        {hasExamPrep || hasAssessments ? (
-          <div className="grid min-w-0 auto-rows-auto gap-4">
-            {hasExamPrep ? (
-              <section
-                aria-labelledby="study-schedule-title"
-                className={cn(panel, "p-4 sm:p-5")}
-              >
-                <div className="flex items-center gap-2">
-                  <CalendarDaysIcon
-                    className="size-4 text-brand-violet-ink"
-                    aria-hidden="true"
-                  />
-                  <h2
-                    id="study-schedule-title"
-                    className="font-heading text-base font-semibold"
-                  >
-                    Coming up
-                  </h2>
-                </div>
-                {upcoming.length ? (
-                  <ul className="mt-2 divide-y divide-border">
-                    {upcoming.map((test) => (
-                      <li key={test.id}>
-                        <Link
-                          className={cn(rowLink, "px-1")}
-                          href={subjectTestsHref(slug, {
-                            examId: test.examId,
-                            subjectId: test.subject.id,
-                          })}
-                        >
-                          <span className="min-w-0">
-                            <span className="block font-medium wrap-anywhere">
-                              {test.title}
-                            </span>
-                            <span className="block text-xs wrap-anywhere text-muted-foreground">
-                              {test.subject.title}
-                            </span>
-                          </span>
-                          <time
-                            dateTime={test.scheduledFor}
-                            className="shrink-0 text-xs font-medium text-brand-violet-ink"
-                          >
-                            {test.scheduledFor === data.today
-                              ? "Today"
-                              : scheduleDate.format(
-                                  new Date(`${test.scheduledFor}T00:00:00Z`)
-                                )}
-                          </time>
-                          <NavigationLinkFeedback />
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                    {next.scheduledTest
-                      ? "No other tests scheduled."
-                      : "No upcoming tests. Schedule practice from a subject’s Tests tab."}
-                  </p>
-                )}
-              </section>
-            ) : null}
+      {/* Tool / Onboarding Empty States */}
+      {!hasExamPrep && !hasAssessments ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CompassIcon className="size-5" aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyTitle>Set up your study cockpit</EmptyTitle>
+            <EmptyDescription>
+              Install Exam Prep to track syllabi and revision, or Mock Tests to
+              author timed assessments and analyze scores.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+            <Link
+              href={workspaceRoutes.tools.detail("exam-prep")}
+              className={cn(buttonVariants({ size: "sm" }), "min-h-10")}
+            >
+              Explore Exam Prep
+              <NavigationLinkFeedback />
+            </Link>
+            <Link
+              href="/tools"
+              className={cn(
+                buttonVariants({ variant: "outline", size: "sm" }),
+                "min-h-10"
+              )}
+            >
+              Browse tools
+              <NavigationLinkFeedback />
+            </Link>
+          </EmptyContent>
+        </Empty>
+      ) : null}
 
-            {hasAssessments ? (
-              <section
-                aria-labelledby="study-result-title"
-                className={cn(panel, "flex flex-col justify-center p-4 sm:p-5")}
-              >
-                <div className="flex items-center gap-2">
-                  <ClipboardCheckIcon
-                    className="size-4 text-brand-violet-ink"
-                    aria-hidden="true"
-                  />
-                  <h2
-                    id="study-result-title"
-                    className="font-heading text-base font-semibold"
-                  >
-                    Latest result
-                  </h2>
-                </div>
-                {latestResult ? (
+      {!hasExamPrep && hasAssessments ? (
+        <>
+          <Card className="border-border/80 bg-card shadow-xs">
+            <CardContent className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
+              <div className="min-w-0 space-y-1">
+                <h2 className="font-heading text-lg font-bold text-foreground">
+                  Assessments workspace ready
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  {communityEnabled
+                    ? "Browse workspace papers, explore shared assessments in Community, or create an assessment to start practicing."
+                    : "Browse workspace papers or create an assessment to start practicing."}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={workspaceRoutes.mockTests.home(slug)}
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "min-h-9"
+                  )}
+                >
+                  Open Assessments
+                  <NavigationLinkFeedback />
+                </Link>
+                {canEdit ? (
                   <Link
-                    href={workspaceRoutes.mockTests.analysis(
-                      slug,
-                      latestResult.id
-                    )}
-                    className={cn(rowLink, "mt-2 px-1")}
+                    href={workspaceRoutes.mockTests.new(slug)}
+                    className={cn(buttonVariants({ size: "sm" }), "min-h-9 gap-1")}
                   >
-                    <span className="min-w-0">
-                      <span className="block font-medium wrap-anywhere">
-                        {latestResult.title}
-                      </span>
-                      <span className="block text-xs text-muted-foreground">
-                        Review answers
-                      </span>
-                    </span>
-                    <span className="shrink-0 font-heading text-lg font-semibold tabular-nums">
-                      <AttemptScoreValue
-                        score={latestResult.score}
-                        maxScore={latestResult.maxScore}
-                      />
-                    </span>
-                    <NavigationLinkFeedback />
-                  </Link>
-                ) : (
-                  <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                    Your latest score and answer review will appear here when
-                    the result is released.
-                  </p>
-                )}
-                {pendingSubmission ? (
-                  <Link
-                    href={workspaceRoutes.mockTests.analysis(
-                      slug,
-                      pendingSubmission.id
-                    )}
-                    className={cn(rowLink, "mt-2 border-t border-border px-1")}
-                  >
-                    <span className="min-w-0">
-                      <span className="block font-medium wrap-anywhere">
-                        {pendingSubmission.title}
-                      </span>
-                      <span className="block text-xs text-muted-foreground">
-                        {
-                          submissionLabels[
-                            pendingSubmission.processing ?? "queued"
-                          ]
-                        }
-                      </span>
-                    </span>
-                    <ArrowRightIcon
-                      className="size-4 shrink-0"
-                      aria-hidden="true"
-                    />
+                    <PlusIcon className="size-3.5" aria-hidden="true" />
+                    <span>Create assessment</span>
                     <NavigationLinkFeedback />
                   </Link>
                 ) : null}
-              </section>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
-      <div
-        className={cn(
-          "mt-9 grid items-start gap-6",
-          hasExamPrep &&
-            hasAssessments &&
-            "lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
-        )}
-      >
-        {hasExamPrep ? (
-          <section aria-labelledby="study-plan-title" className="min-w-0">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2">
-              <h2
-                id="study-plan-title"
-                className="font-heading text-xl font-semibold tracking-tight"
-              >
-                Study plans
-              </h2>
-              <div className="flex flex-wrap items-center">
-                {canEdit && exams.length ? (
-                  <Link
-                    className={actionLink}
-                    prefetch={false}
-                    href={workspaceRoutes.examPrep.new(slug)}
-                  >
-                    <PlusIcon className="size-4" aria-hidden="true" /> New exam
-                  </Link>
-                ) : null}
-                <Link className={actionLink} href={examHome}>
-                  All exams{" "}
-                  <ArrowRightIcon className="size-4" aria-hidden="true" />
+                <Link
+                  href={workspaceRoutes.tools.detail("exam-prep")}
+                  className={cn(
+                    buttonVariants({ variant: "ghost", size: "sm" }),
+                    "min-h-9"
+                  )}
+                >
+                  Add Exam Prep
                   <NavigationLinkFeedback />
                 </Link>
               </div>
-            </div>
-            {exams.length ? (
-              <ul className="grid gap-3 sm:grid-cols-2">
-                {exams.map((exam) => (
-                  <li key={exam.id} className={cn(panel, "p-3 sm:p-4")}>
-                    <BreadcrumbLink
-                      breadcrumb={{ label: exam.title }}
-                      href={workspaceRoutes.examPrep.exam(slug, exam.id)}
-                      className={cn(rowLink, "font-semibold")}
-                    >
-                      <span className="min-w-0 font-heading text-base wrap-anywhere">
-                        {exam.title}
-                      </span>
-                      <ArrowDownRightIcon
-                        className="size-4 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <NavigationLinkFeedback />
-                    </BreadcrumbLink>
-                    {exam.subjects.length ? (
-                      <ul className="mt-2 border-t border-border pt-1">
-                        {exam.subjects.map((subject) => (
-                          <li
-                            key={subject.id}
-                            className="flex items-center gap-1"
-                          >
-                            <BreadcrumbLink
-                              breadcrumb={examSubjectHint(
-                                slug,
-                                exam.id,
-                                exam.title,
-                                subject.title
-                              )}
-                              href={workspaceRoutes.examPrep.subject(
-                                slug,
-                                exam.id,
-                                subject.id
-                              )}
-                              className={cn(
-                                rowLink,
-                                "min-h-11 flex-1 wrap-anywhere"
-                              )}
-                            >
-                              {subject.title}
-                              <NavigationLinkFeedback />
-                            </BreadcrumbLink>
-                            <BreadcrumbLink
-                              breadcrumb={examSubjectHint(
-                                slug,
-                                exam.id,
-                                exam.title,
-                                subject.title
-                              )}
-                              href={subjectTestsHref(slug, {
-                                examId: exam.id,
-                                subjectId: subject.id,
-                              })}
-                              prefetch={false}
-                              aria-label={`Tests for ${subject.title} in ${exam.title}`}
-                              className={cn(
-                                actionLink,
-                                "text-xs text-muted-foreground"
-                              )}
-                            >
-                              Tests
-                            </BreadcrumbLink>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="px-3 pb-2 text-sm text-muted-foreground">
-                        No subjects added yet.
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className={cn(panel, "p-5 text-sm text-muted-foreground")}>
-                No study plans yet.
-              </p>
-            )}
-          </section>
-        ) : null}
+            </CardContent>
+          </Card>
 
-        {hasAssessments ? (
-          <section aria-labelledby="study-practice-title" className="min-w-0">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2">
-              <h2
-                id="study-practice-title"
-                className="font-heading text-xl font-semibold tracking-tight"
+          <WorkspaceCockpitBody
+            workspaceName={workspace.name}
+            workspaceSlug={slug}
+            activeExamId={null}
+            activeExamTitle={null}
+            studyQueue={studyQueue}
+            copilotWorkflows={copilotWorkflows}
+            mcpActiveConnections={mcpActiveConnections}
+            recentAttempts={normalizedRecentAttempts}
+            pendingSubmission={pendingSubmission}
+            scheduledTests={scheduledTests}
+            today={today}
+            hasExamPrep={false}
+            hasAssessments={hasAssessments}
+          />
+        </>
+      ) : null}
+
+      {hasExamPrep && !activeExam ? (
+        <>
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <GraduationCapIcon className="size-5" aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>Create your first exam</EmptyTitle>
+              <EmptyDescription>
+                Add an exam target to track Learn, Revise, Practice, and Test
+                readiness across your subjects in one daily study cockpit.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+              {canEdit ? (
+                <Link
+                  href={workspaceRoutes.examPrep.new(slug)}
+                  className={cn(buttonVariants({ size: "sm" }), "min-h-10 gap-1.5")}
+                >
+                  <PlusIcon className="size-4" aria-hidden="true" />
+                  <span>Create exam</span>
+                  <NavigationLinkFeedback />
+                </Link>
+              ) : null}
+              <Link
+                href={workspaceRoutes.examPrep.home(slug)}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "min-h-10"
+                )}
               >
-                Practice library
-              </h2>
-              <Link className={actionLink} href={paperHome}>
-                All papers{" "}
+                Open Exam Prep
+                <NavigationLinkFeedback />
+              </Link>
+            </EmptyContent>
+          </Empty>
+
+          {hasAssessments ? (
+            <WorkspaceCockpitBody
+              workspaceName={workspace.name}
+              workspaceSlug={slug}
+              activeExamId={null}
+              activeExamTitle={null}
+              studyQueue={studyQueue}
+              copilotWorkflows={copilotWorkflows}
+              mcpActiveConnections={mcpActiveConnections}
+              recentAttempts={normalizedRecentAttempts}
+              pendingSubmission={pendingSubmission}
+              scheduledTests={scheduledTests}
+              today={today}
+              hasExamPrep={true}
+              hasAssessments={true}
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      {/* Full Daily Study Cockpit when active exam exists */}
+      {hasExamPrep && activeExam ? (
+        <>
+          {/* 3. Exam Horizon / Overall Card */}
+          <section aria-label="Exam Horizon overview">
+            <ExamHorizonCard workspaceSlug={slug} exam={activeExam} />
+          </section>
+
+          {/* 4. Recommended Next (VERBATIM protected ExamSubjectRecommendations) */}
+          <section aria-label="Recommended next subjects">
+            <ExamSubjectRecommendations
+              workspaceSlug={slug}
+              examId={activeExam.id}
+              output={activeExam.recommendations}
+            />
+          </section>
+
+          {/* 5. Two-Column Operational Body */}
+          <section aria-label="Study operations">
+            <WorkspaceCockpitBody
+              workspaceName={workspace.name}
+              workspaceSlug={slug}
+              activeExamId={activeExam.id}
+              activeExamTitle={activeExam.title}
+              studyQueue={studyQueue}
+              copilotWorkflows={copilotWorkflows}
+              mcpActiveConnections={mcpActiveConnections}
+              recentAttempts={normalizedRecentAttempts}
+              pendingSubmission={pendingSubmission}
+              scheduledTests={scheduledTests}
+              today={today}
+              hasExamPrep={hasExamPrep}
+              hasAssessments={hasAssessments}
+            />
+          </section>
+
+          {/* 6. Full-Width Jump Into A Subject Section (VERBATIM protected SubjectCard) */}
+          <section aria-labelledby="jump-into-subject-heading" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2
+                  id="jump-into-subject-heading"
+                  className="font-heading text-lg font-bold tracking-tight text-foreground sm:text-xl"
+                >
+                  Jump into a subject
+                </h2>
+                <p className="text-xs text-muted-foreground font-mono tabular-nums">
+                  {formatSyllabusCounts(
+                    activeExam.subjectCount,
+                    activeExam.topicCount
+                  )}
+                </p>
+              </div>
+
+              <Link
+                href={workspaceRoutes.examPrep.exam(slug, activeExam.id)}
+                className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-medium text-brand-violet-ink transition-colors hover:bg-brand-violet-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
+              >
+                <span>View all {activeExam.subjectCount} subjects</span>
                 <ArrowRightIcon className="size-4" aria-hidden="true" />
                 <NavigationLinkFeedback />
               </Link>
             </div>
-            <div className={cn(panel, "p-2")}>
-              {papers.length ? (
-                <ul className="divide-y divide-border">
-                  {papers.map((paper) => (
-                    <li key={paper.id}>
-                      <BreadcrumbLink
-                        breadcrumb={{
-                          label: paper.title,
-                          id: workspaceRoutes.mockTests.detail(slug, paper.id),
-                        }}
-                        href={
-                          paper.status === "DRAFT" && canEdit
-                            ? workspaceRoutes.mockTests.edit(slug, paper.id)
-                            : workspaceRoutes.mockTests.detail(slug, paper.id)
-                        }
-                        prefetch={paper.status === "DRAFT" ? false : undefined}
-                        className={rowLink}
-                      >
-                        <span className="min-w-0">
-                          <span className="block font-medium wrap-anywhere">
-                            {paper.title}
-                          </span>
-                          <span className="text-xs text-muted-foreground">
-                            {paper.questionCount}{" "}
-                            {paper.questionCount === 1
-                              ? "question"
-                              : "questions"}
-                            {paper.durationMinutes !== null
-                              ? ` · ${paper.durationMinutes} min`
-                              : ""}
-                          </span>
-                        </span>
-                        {paper.status === "DRAFT" ? (
-                          <Badge variant="secondary">Draft</Badge>
-                        ) : (
-                          <ArrowRightIcon
-                            className="size-4 shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <NavigationLinkFeedback />
-                      </BreadcrumbLink>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="p-3 text-sm text-muted-foreground">
-                  {isCommunityDiscoveryEnabled()
-                    ? "No papers yet. Browse Community to find a test."
-                    : canEdit
-                      ? "No papers yet. Create your first paper to begin."
-                      : "No workspace papers are available yet."}
-                </p>
-              )}
-              <nav
-                aria-label="Assessment resources"
-                className="flex flex-wrap gap-x-2 border-t border-border pt-1"
-              >
+
+            {activeExamSubjects.length > 0 ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {activeExamSubjects.map((subject) => (
+                  <SubjectCard
+                    key={subject.id}
+                    workspaceSlug={slug}
+                    examId={activeExam.id}
+                    subject={subject}
+                  />
+                ))}
+              </div>
+            ) : (
+              <Empty variant="compact" className="border border-dashed border-border bg-card py-10">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <BookOpenIcon className="size-5" aria-hidden="true" />
+                  </EmptyMedia>
+                  <EmptyTitle className="text-base">
+                    No subjects in {activeExam.title} yet
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    Add your first syllabus subject to unlock per-subject
+                    progress tracking and smart recommendations.
+                  </EmptyDescription>
+                </EmptyHeader>
                 <Link
-                  className={actionLink}
-                  href={workspaceRoutes.mockTests.questions(slug)}
+                  href={workspaceRoutes.examPrep.exam(slug, activeExam.id)}
+                  className={cn(buttonVariants({ size: "sm" }), "min-h-9")}
                 >
-                  Question bank
+                  Open syllabus
+                  <NavigationLinkFeedback />
                 </Link>
-                {isCommunityDiscoveryEnabled() ? (
-                  <Link
-                    className={actionLink}
-                    href={`${paperHome}?tab=community`}
-                  >
-                    Community
-                  </Link>
-                ) : null}
-                <Link className={actionLink} href={`${paperHome}?tab=attempts`}>
-                  Attempt history
-                </Link>
-              </nav>
-            </div>
+              </Empty>
+            )}
           </section>
-        ) : null}
-      </div>
+        </>
+      ) : null}
     </main>
   )
 }

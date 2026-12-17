@@ -2,6 +2,8 @@
 import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { WorkspaceHomeView } from "@/components/workspace/workspace-home"
+import { buildActiveExamSnapshot } from "@/lib/workspaces/workspace-home-cockpit"
+import type { SubjectWithRelations } from "@/types/progressapp/domain"
 import {
   getAssessmentDestination,
   getAssessmentLibraryLinks,
@@ -13,15 +15,6 @@ import {
   isNavbarDestinationActive,
   resolveNavigationWorkspace,
 } from "@/components/navigation/navbar-data"
-
-const result = {
-  id: "result",
-  title: "My completed test",
-  status: "evaluated",
-  score: 0,
-  maxScore: 60,
-  startedAt: "2026-11-10T00:00:00.000Z",
-} as const
 
 const data: WorkspaceHomeData = {
   workspace: {
@@ -38,24 +31,148 @@ const data: WorkspaceHomeData = {
   hasAssessments: true,
   activeAttempt: null,
   today: "2026-11-12",
+  selectedExamId: "exam",
   scheduledTests: [],
-  latestResult: result,
+  studyQueue: [],
+  recentAttempts: [
+    {
+      id: "result",
+      assessmentId: "paper",
+      title: "My completed test",
+      assessmentTitle: "My completed test",
+      isShared: false,
+      score: 0,
+      maxScore: 60,
+      percentage: 0,
+      evaluatedAt: "2026-11-10T00:00:00.000Z",
+      startedAt: "2026-11-10T00:00:00.000Z",
+      submittedAt: "2026-11-10T00:00:00.000Z",
+      durationSeconds: 1800,
+      correctCount: 0,
+      incorrectCount: 0,
+      unansweredCount: 60,
+      href: "/workspace/my%20space/assessments/attempts/result/analysis",
+    },
+  ],
+  latestResult: {
+    id: "result",
+    assessmentId: "paper",
+    title: "My completed test",
+    assessmentTitle: "My completed test",
+    isShared: false,
+    score: 0,
+    maxScore: 60,
+    percentage: 0,
+    evaluatedAt: "2026-11-10T00:00:00.000Z",
+    startedAt: "2026-11-10T00:00:00.000Z",
+    submittedAt: "2026-11-10T00:00:00.000Z",
+    durationSeconds: 1800,
+    correctCount: 0,
+    incorrectCount: 0,
+    unansweredCount: 60,
+    href: "/workspace/my%20space/assessments/attempts/result/analysis",
+  },
   pendingSubmission: null,
+  weakTopics: [],
+  mcpStatus: { activeConnections: 0 },
   exams: [
     {
       id: "exam",
       title: "GATE DA",
-      code: "DA",
-      subjects: [{ id: "subject", title: "Linear Algebra" }],
+      examCode: "DA",
+      expectedStartDate: "2026-12-31",
+      officialStartAt: null,
+      scheduleStatus: "expected",
+      daysLeft: 49,
+      dateLabel: "Dec 31, 2026",
+      countdownLabel: "49d left",
+      countdownTone: "upcoming",
+      scheduleStatusLabel: "Expected",
+      updatedAt: "2026-11-10T00:00:00.000Z",
     },
   ],
+  activeExam: buildActiveExamSnapshot({
+    exam: {
+      id: "exam",
+      title: "GATE DA",
+      examCode: "DA",
+      expectedStartDate: "2026-12-31",
+      officialStartAt: null,
+      scheduleStatus: "expected",
+    },
+    rawSubjects: [
+      {
+        id: "subject",
+        name: "Linear Algebra",
+        weightage: 15,
+        isRequired: true,
+        expectedMarks: null,
+        foundationLevel: "Beginner",
+        overallProgress: 0,
+        learningProgress: 0,
+        revisionProgress: 0,
+        practiceProgress: 0,
+        testProgress: 0,
+        position: 0,
+        userId: "user",
+        createdAt: new Date("2026-11-01T00:00:00.000Z"),
+        updatedAt: new Date("2026-11-10T00:00:00.000Z"),
+        chapterCount: 1,
+        topicCount: 1,
+        chapters: [
+          {
+            id: "chapter",
+            name: "Eigenvalues",
+            important: true,
+            overallProgress: 0,
+            learningProgress: 0,
+            revisionProgress: 0,
+            practiceProgress: 0,
+            testProgress: 0,
+            position: 0,
+            subjectId: "subject",
+            createdAt: new Date("2026-11-01T00:00:00.000Z"),
+            updatedAt: new Date("2026-11-10T00:00:00.000Z"),
+            topicCount: 1,
+            topics: [
+              {
+                id: "topic-1",
+                name: "Spectral theorem",
+                important: true,
+                learningStatus: true,
+                revisionCount: 0,
+                practiceCount: 0,
+                testCount: 0,
+                position: 0,
+                learningCompletedAt: new Date("2026-11-09T00:00:00.000Z"),
+                lastRevised: null,
+                lastPracticed: null,
+                nextRevision: null,
+                chapterId: "chapter",
+                createdAt: new Date("2026-11-01T00:00:00.000Z"),
+                updatedAt: new Date("2026-11-10T00:00:00.000Z"),
+              },
+            ],
+            testRecords: [],
+            subject: null as unknown as SubjectWithRelations,
+          },
+        ],
+        tests: [],
+        mockTests: [],
+      },
+    ],
+    timeZone: "Asia/Kolkata",
+    referenceDateIso: "2026-11-12",
+    now: new Date("2026-11-12T06:00:00.000Z"),
+  }),
   papers: [
     {
       id: "draft",
       title: "My draft",
-      status: "DRAFT",
+      status: "draft",
       questionCount: 30,
       durationMinutes: 90,
+      totalMarks: 100,
     },
   ],
 }
@@ -149,30 +266,33 @@ describe("workspace-first navigation", () => {
 })
 
 describe("workspace home outcomes", () => {
-  test("opens subjects and draft builders directly while preserving zero scores", () => {
+  test("opens subjects and assessment history directly while preserving zero scores", () => {
     const html = renderToStaticMarkup(<WorkspaceHomeView data={data} />)
     expect(html).toContain(
       "/workspace/my%20space/exam-prep/exam/subjects/subject"
     )
-    expect(html).toContain("subjects/subject?stage=test")
-    expect(html).toContain("/workspace/my%20space/assessments/draft/edit")
     expect(html).not.toContain("tab=community")
     expect(html).toContain("tab=attempts")
     expect(html).toContain("0 / 60")
-    expect(html).not.toContain("Today")
+    expect(html).toContain("0%")
     expect(html).not.toContain("Goals &amp; Paths")
   })
 
   test("read-only members do not receive create or edit commands", () => {
     const html = renderToStaticMarkup(
       <WorkspaceHomeView
-        data={{ ...data, workspace: { ...data.workspace, role: "VIEWER" } }}
+        data={{
+          ...data,
+          exams: [],
+          activeExam: null,
+          workspace: { ...data.workspace, role: "VIEWER" },
+        }}
       />
     )
     expect(html).not.toContain("Create assessment")
     expect(html).not.toContain("New exam")
+    expect(html).not.toContain("Create exam")
     expect(html).not.toContain("/assessments/draft/edit")
-    expect(html).toContain("/assessments/draft")
   })
 
   test("missing tools have setup guidance instead of dead tool links", () => {
@@ -183,12 +303,14 @@ describe("workspace home outcomes", () => {
           hasExamPrep: false,
           hasAssessments: false,
           exams: [],
+          activeExam: null,
           papers: [],
+          recentAttempts: [],
           latestResult: null,
         }}
       />
     )
-    expect(html).toContain("Open your learning features")
+    expect(html).toContain("Set up your study cockpit")
     expect(html).toContain('href="/tools"')
     expect(html).not.toContain('href="/workspace/my%20space/assessments')
     expect(html).not.toContain('href="/workspace/my%20space/exam-prep')
@@ -199,7 +321,13 @@ describe("workspace home outcomes", () => {
       <WorkspaceHomeView
         data={{
           ...data,
-          activeAttempt: { id: "ongoing", title: "Current test" },
+          activeAttempt: {
+            id: "ongoing",
+            assessmentId: "paper",
+            assessmentTitle: "Current test",
+            startedAt: "2026-11-12T08:00:00.000Z",
+            deadlineAt: null,
+          },
         }}
       />
     )
@@ -207,7 +335,7 @@ describe("workspace home outcomes", () => {
     expect(html).toContain("The timer continues")
     expect(html).not.toContain("attempts/new")
     expect(html.indexOf("Current test")).toBeLessThan(
-      html.indexOf("Study plans")
+      html.indexOf("Exam Horizon")
     )
   })
 
@@ -216,10 +344,15 @@ describe("workspace home outcomes", () => {
       <WorkspaceHomeView
         data={{
           ...data,
+          recentAttempts: [],
           latestResult: null,
           pendingSubmission: {
             id: "pending",
+            assessmentId: "paper",
             title: "Submitted paper",
+            isShared: false,
+            submittedAt: "2026-11-12T09:00:00.000Z",
+            releaseAt: "2026-11-13T09:00:00.000Z",
             processing: "scheduled",
           },
         }}
@@ -230,7 +363,7 @@ describe("workspace home outcomes", () => {
     expect(html).not.toContain("Review answers")
   })
 
-  test("places a test scheduled for the workspace's today before ordinary study", () => {
+  test("renders scheduled test for workspace today with dateTime attribute and subjectTestsHref", () => {
     const html = renderToStaticMarkup(
       <WorkspaceHomeView
         data={{
@@ -239,18 +372,24 @@ describe("workspace home outcomes", () => {
             {
               id: "scheduled",
               title: "Timed algebra review",
+              scope: "subject",
+              status: "scheduled",
               scheduledFor: data.today,
+              durationMinutes: 60,
+              totalMarks: 50,
               examId: "exam",
-              subject: { id: "subject", title: "Linear Algebra" },
+              examTitle: "GATE DA",
+              subjectId: "subject",
+              subjectTitle: "Linear Algebra",
+              href: "/workspace/my%20space/exam-prep/exam/subjects/subject?stage=test",
             },
           ],
         }}
       />
     )
-    expect(html).toContain("Scheduled for today")
-    expect(html).toContain("Open subject tests")
+    expect(html).toContain("Today")
+    expect(html).toContain("subjects/subject?stage=test")
     expect(html).toMatch(new RegExp(`datetime="${data.today}"`, "i"))
-    expect(html).not.toContain("Study focus")
   })
 
   test("read-only access cannot resume either a pinned or recent attempt", () => {
@@ -259,7 +398,13 @@ describe("workspace home outcomes", () => {
         data={{
           ...data,
           workspace: { ...data.workspace, role: "VIEWER" },
-          activeAttempt: { id: "pinned", title: "Pinned test" },
+          activeAttempt: {
+            id: "pinned",
+            assessmentId: "paper",
+            assessmentTitle: "Pinned test",
+            startedAt: "2026-11-12T08:00:00.000Z",
+            deadlineAt: null,
+          },
         }}
       />
     )
