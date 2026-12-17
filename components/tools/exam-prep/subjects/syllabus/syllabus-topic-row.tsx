@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useEffect, useCallback, useState } from "react"
+import { memo, useRef, useEffect, useCallback, useState } from "react"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import { StarIcon } from "lucide-react"
@@ -28,23 +28,33 @@ import { TopicProgressStepper } from "./topic-progress-stepper"
 import type { NavigationTarget } from "../recommendations"
 
 type SyllabusTopicRowProps = {
+  chapterId: string
   topic: BaseTopic
   progressPolicy?: SubjectProgressPolicy
   stage: SyllabusStage
   pending: boolean
-  navigationTarget?: NavigationTarget | null
+  isNavigationTarget?: boolean
   onNavigationComplete?: () => void
-  onProgress: (topic: BaseTopic, value: boolean | number) => void
-  onUpdate: (update: SyllabusItemUpdate) => Promise<void>
-  onDelete: () => Promise<void>
+  onProgress: (
+    chapterId: string,
+    topic: BaseTopic,
+    value: boolean | number
+  ) => void
+  onUpdate: (
+    chapterId: string,
+    topicId: string,
+    update: SyllabusItemUpdate
+  ) => Promise<void>
+  onDelete: (chapterId: string, topicId: string) => Promise<void>
 }
 
-export function SyllabusTopicRow({
+export const SyllabusTopicRow = memo(function SyllabusTopicRow({
+  chapterId,
   topic,
   progressPolicy,
   stage,
   pending,
-  navigationTarget,
+  isNavigationTarget = false,
   onNavigationComplete,
   onProgress,
   onUpdate,
@@ -59,9 +69,32 @@ export function SyllabusTopicRow({
     transition,
   } = useSortable({ id: topic.id })
 
-  const isTarget = navigationTarget?.topicId === topic.id
   const [highlighted, setHighlighted] = useState(false)
   const localRef = useRef<HTMLDivElement | null>(null)
+
+  const handleCheckedChange = useCallback(
+    (checked: boolean | "indeterminate") => {
+      onProgress(chapterId, topic, checked === true)
+    },
+    [onProgress, chapterId, topic]
+  )
+
+  const handleStepChange = useCallback(
+    (nextCount: number) => {
+      onProgress(chapterId, topic, nextCount)
+    },
+    [onProgress, chapterId, topic]
+  )
+
+  const handleRowUpdate = useCallback(
+    (update: SyllabusItemUpdate) => onUpdate(chapterId, topic.id, update),
+    [onUpdate, chapterId, topic.id]
+  )
+
+  const handleRowDelete = useCallback(
+    () => onDelete(chapterId, topic.id),
+    [onDelete, chapterId, topic.id]
+  )
 
   const setCombinedRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -75,7 +108,7 @@ export function SyllabusTopicRow({
     let delayTimer: ReturnType<typeof setTimeout> | undefined
     let highlightTimer: ReturnType<typeof setTimeout> | undefined
 
-    if (isTarget && onNavigationComplete) {
+    if (isNavigationTarget && onNavigationComplete) {
       delayTimer = setTimeout(() => {
         const element = localRef.current
         if (element) {
@@ -100,7 +133,7 @@ export function SyllabusTopicRow({
       if (highlightTimer) clearTimeout(highlightTimer)
       setHighlighted(false)
     }
-  }, [isTarget, onNavigationComplete])
+  }, [isNavigationTarget, onNavigationComplete])
 
   const count = getTopicStageCount(topic, stage)
   let required = 1
@@ -135,7 +168,7 @@ export function SyllabusTopicRow({
         {stage === "learning" ? (
           <Checkbox
             checked={topic.learningStatus}
-            onCheckedChange={(checked) => onProgress(topic, checked === true)}
+            onCheckedChange={handleCheckedChange}
             aria-describedby={pending ? `topic-saving-${topic.id}` : undefined}
             aria-label={`Mark ${topic.name} as learned`}
             className="data-checked:!border-success data-checked:!bg-success data-checked:!text-success-foreground dark:data-checked:!bg-success"
@@ -180,7 +213,7 @@ export function SyllabusTopicRow({
             required={required}
             pending={pending}
             locked={!topic.learningStatus}
-            onChange={(nextCount) => onProgress(topic, nextCount)}
+            onChange={handleStepChange}
           />
         </div>
       )}
@@ -191,10 +224,10 @@ export function SyllabusTopicRow({
           hoverGroup="topic"
           name={topic.name}
           important={topic.important}
-          onUpdate={onUpdate}
-          onDelete={onDelete}
+          onUpdate={handleRowUpdate}
+          onDelete={handleRowDelete}
         />
       </div>
     </div>
   )
-}
+})

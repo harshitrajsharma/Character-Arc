@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { DndContext, closestCenter } from "@dnd-kit/core"
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { BookOpenIcon, CalendarIcon } from "lucide-react"
@@ -49,6 +49,10 @@ export function SubjectSyllabus({
   const { subject, upsertScheduledTest } = useSubjectProgress()
   const syllabus = useSubjectSyllabus(workspaceSlug, stage, onStageChange)
   const [isSchedulePlannerOpen, setIsSchedulePlannerOpen] = useState(false)
+  const chapterIds = useMemo(
+    () => syllabus.chapters.map((chapter) => chapter.id),
+    [syllabus.chapters]
+  )
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby="syllabus-heading">
@@ -93,7 +97,7 @@ export function SubjectSyllabus({
           onDragEnd={syllabus.handleChapterDragEnd}
         >
           <SortableContext
-            items={syllabus.chapters.map((chapter) => chapter.id)}
+            items={chapterIds}
             strategy={verticalListSortingStrategy}
           >
             <div className="flex flex-col gap-3">
@@ -110,7 +114,11 @@ export function SubjectSyllabus({
                     syllabus.pendingTopicsByChapter.get(chapter.id) ??
                     noPendingTopics
                   }
-                  navigationTarget={navigationTarget}
+                  navigationTarget={
+                    navigationTarget?.chapterId === chapter.id
+                      ? navigationTarget
+                      : null
+                  }
                   onNavigationComplete={onNavigationComplete}
                   onTopicsChange={syllabus.updateTopics}
                   onTopicProgress={syllabus.handleTopicProgress}

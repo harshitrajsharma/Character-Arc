@@ -1,7 +1,10 @@
 // @ts-expect-error Bun supplies this module at test runtime; Bun types are not installed.
 import { describe, expect, mock, test } from "bun:test"
 
-import { createTopicProgressQueue } from "@/components/tools/exam-prep/subjects/syllabus/topic-progress-queue"
+import {
+  areTopicProgressStatesEqual,
+  createTopicProgressQueue,
+} from "@/components/tools/exam-prep/subjects/syllabus/topic-progress-queue"
 import { readTopicProgress } from "@/lib/tools/exam-prep/progress/topic-progress-state"
 import type { TopicProgressState } from "@/lib/tools/exam-prep/progress/topic-progress-state"
 import type { BaseTopic } from "@/types/progressapp/domain"
@@ -31,9 +34,11 @@ function createHarness() {
   )
   const reportError = mock((_error: unknown) => {})
   const learned = mock((_scope: unknown) => {})
+  const clearPending = mock((_scope: unknown) => {})
   const enqueue = createTopicProgressQueue({
     save,
     publish,
+    clearPending,
     reportError,
     learned,
   })
@@ -41,7 +46,16 @@ function createHarness() {
     requests[index]!.resolve(readTopicProgress(state))
     await requests[index]!.promise
   }
-  return { requests, save, publish, reportError, learned, enqueue, acknowledge }
+  return {
+    requests,
+    save,
+    publish,
+    clearPending,
+    reportError,
+    learned,
+    enqueue,
+    acknowledge,
+  }
 }
 
 describe("syllabus progress queue", () => {
@@ -122,5 +136,58 @@ describe("syllabus progress queue", () => {
     expect(reportError).toHaveBeenCalledWith(error)
     expect(publish.mock.lastCall?.[1].practiceCount).toBe(1)
     expect(publish.mock.lastCall?.[2]).toBe(false)
+  })
+
+  test("skips redundant publish when confirmed progress matches optimistic state and only clears pending", async () => {
+    const { enqueue, save, publish, clearPending, acknowledge } = createHarness()
+    const topic = {
+      ...makeTopic(),
+      learningStatus: true,
+      testCount: 1,
+      learningCompletedAt: new Date("2026-01-01T00:00:00.000Z"),
+    }
+
+    enqueue("chapter", topic, { stage: "test", value: 2 })
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(publish.mock.lastCall?.[1].testCount).toBe(2)
+    expect(publish.mock.lastCall?.[2]).toBe(true)
+
+    await acknowledge(0, {
+      learningStatus: true,
+      testCount: 2,
+      learningCompletedAt: "2026-01-01T00:00:00.000Z",
+    })
+
+    // Confirmed progress matches optimistic state -> do not re-emit state update, only clear pending.
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(clearPending).toHaveBeenCalledTimes(1)
+    expect(clearPending).toHaveBeenCalledWith({
+      chapterId: "chapter",
+      topicId: "topic",
+    })
+  })
+
+  test("checks exact equality across counts and timestamps via areTopicProgressStatesEqual", () => {
+    const base = readTopicProgress({
+      learningStatus: true,
+      revisionCount: 2,
+      practiceCount: 1,
+      testCount: 0,
+      learningCompletedAt: "2026-02-01T00:00:00.000Z",
+      lastRevised: "2026-02-02T00:00:00.000Z",
+      lastPracticed: "2026-02-03T00:00:00.000Z",
+      nextRevision: "2026-02-06T00:00:00.000Z",
+    })
+    expect(areTopicProgressStatesEqual(base, { ...base })).toBe(true)
+    expect(
+      areTopicProgressStatesEqual(base, {
+        ...base,
+        lastRevised: new Date("2026-02-02T00:00:01.000Z"),
+      })
+    ).toBe(false)
+    expect(
+      areTopicProgressStatesEqual(base, { ...base, practiceCount: 2 })
+    ).toBe(false)
   })
 })

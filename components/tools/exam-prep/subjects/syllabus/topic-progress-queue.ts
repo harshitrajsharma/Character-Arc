@@ -19,13 +19,38 @@ type PendingTopic = {
   scope: TopicScope
   startedLearned: boolean
   confirmed: TopicProgressState
+  lastPublished: TopicProgressState | null
   inFlight?: PendingChange
   waiting: PendingChange[]
+}
+
+function sameInstant(
+  left: Date | null | undefined,
+  right: Date | null | undefined
+): boolean {
+  return (left?.getTime() ?? null) === (right?.getTime() ?? null)
+}
+
+export function areTopicProgressStatesEqual(
+  left: TopicProgressState,
+  right: TopicProgressState
+): boolean {
+  return (
+    left.learningStatus === right.learningStatus &&
+    left.revisionCount === right.revisionCount &&
+    left.practiceCount === right.practiceCount &&
+    left.testCount === right.testCount &&
+    sameInstant(left.learningCompletedAt, right.learningCompletedAt) &&
+    sameInstant(left.lastRevised, right.lastRevised) &&
+    sameInstant(left.lastPracticed, right.lastPracticed) &&
+    sameInstant(left.nextRevision, right.nextRevision)
+  )
 }
 
 export function createTopicProgressQueue({
   save,
   publish,
+  clearPending,
   reportError,
   learned,
 }: {
@@ -35,6 +60,7 @@ export function createTopicProgressQueue({
     progress: TopicProgressState,
     pending: boolean
   ) => void
+  clearPending?: (scope: TopicScope) => void
   reportError: (error: unknown) => void
   learned: (scope: TopicScope) => void
 }) {
@@ -49,6 +75,7 @@ export function createTopicProgressQueue({
     for (const { stage, value, changedAt } of entry.waiting) {
       progress = applyTopicProgress(progress, stage, value, changedAt)
     }
+    entry.lastPublished = progress
     publish(entry.scope, progress, true)
   }
 
@@ -82,7 +109,15 @@ export function createTopicProgressQueue({
     }
 
     pending.delete(entry.scope.topicId)
-    publish(entry.scope, entry.confirmed, false)
+    if (
+      clearPending &&
+      entry.lastPublished !== null &&
+      areTopicProgressStatesEqual(entry.lastPublished, entry.confirmed)
+    ) {
+      clearPending(entry.scope)
+    } else {
+      publish(entry.scope, entry.confirmed, false)
+    }
     if (!entry.startedLearned && entry.confirmed.learningStatus)
       learned(entry.scope)
   }
@@ -99,19 +134,21 @@ export function createTopicProgressQueue({
       return
     }
 
+    const initialConfirmed: TopicProgressState = {
+      learningStatus: topic.learningStatus,
+      revisionCount: topic.revisionCount,
+      practiceCount: topic.practiceCount,
+      testCount: topic.testCount,
+      learningCompletedAt: topic.learningCompletedAt,
+      lastRevised: topic.lastRevised,
+      lastPracticed: topic.lastPracticed,
+      nextRevision: topic.nextRevision,
+    }
     const entry: PendingTopic = {
       scope: { chapterId, topicId: topic.id },
       startedLearned: topic.learningStatus,
-      confirmed: {
-        learningStatus: topic.learningStatus,
-        revisionCount: topic.revisionCount,
-        practiceCount: topic.practiceCount,
-        testCount: topic.testCount,
-        learningCompletedAt: topic.learningCompletedAt,
-        lastRevised: topic.lastRevised,
-        lastPracticed: topic.lastPracticed,
-        nextRevision: topic.nextRevision,
-      },
+      confirmed: initialConfirmed,
+      lastPublished: initialConfirmed,
       waiting: [next],
     }
     pending.set(topic.id, entry)

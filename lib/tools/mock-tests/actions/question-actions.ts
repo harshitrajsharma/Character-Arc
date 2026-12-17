@@ -22,12 +22,15 @@ import {
   workspaceSlugSchema,
 } from "./common"
 
-function revalidateMockTests(workspaceSlug: string) {
-  revalidatePath("/dashboard")
-  revalidatePath(workspaceRoutes.home(workspaceSlug))
-  revalidatePath(workspaceRoutes.examPrep.home(workspaceSlug), "layout")
+function revalidateMockTests(
+  workspaceSlug: string,
+  options?: { targetsCount?: number }
+) {
   revalidatePath(workspaceRoutes.mockTests.home(workspaceSlug))
   revalidatePath(workspaceRoutes.mockTests.questions(workspaceSlug))
+  if (options?.targetsCount && options.targetsCount > 0) {
+    revalidatePath(workspaceRoutes.examPrep.home(workspaceSlug))
+  }
 }
 
 const questionPayloadSchema = z.object({
@@ -131,7 +134,9 @@ export async function createAssessmentQuestionAction(
         }),
       })
       .parse(result.data)
-    revalidateMockTests(workspaceSlug)
+    revalidateMockTests(workspaceSlug, {
+      targetsCount: payload.targets?.length,
+    })
     revalidatePath(
       workspaceRoutes.mockTests.edit(workspaceSlug, parsed.assessmentId)
     )
@@ -268,7 +273,9 @@ export async function createQuestionAction(
     idempotencyKey: parsed.idempotencyKey ?? createIdempotencyKey(),
   })
   const { question } = questionResultSchema.parse(result.data)
-  revalidateMockTests(parsed.workspaceSlug)
+  revalidateMockTests(parsed.workspaceSlug, {
+    targetsCount: parsed.targets?.length,
+  })
   return { questionId: question.id, runId: result.runId }
 }
 
@@ -309,7 +316,9 @@ export async function updateQuestionAction(
     idempotencyKey: parsed.idempotencyKey ?? createIdempotencyKey(),
   })
   const { question } = questionResultSchema.parse(result.data)
-  revalidateMockTests(parsed.workspaceSlug)
+  revalidateMockTests(parsed.workspaceSlug, {
+    targetsCount: parsed.targets?.length,
+  })
   return { questionId: question.id, runId: result.runId }
 }
 

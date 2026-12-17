@@ -1441,127 +1441,171 @@ export async function executeExamPrepCreateTopic(
   }
 }
 
+async function executeExamPrepTopicProgressMutation(args: {
+  input: ExecuteToolActionInput
+  principal: ToolExecutionPrincipal
+  handlerVersion: string
+  actionKey: string
+  actionInput: Record<string, unknown>
+  topicId: string
+  fallbackError: string
+  computeNextProperties: (
+    properties: Record<string, unknown>,
+    now: Date
+  ) => Record<string, unknown>
+}): Promise<ToolActionResult> {
+  const actorId = args.principal.actorId
+  if (!actorId) {
+    throw new ToolActionExecutionError(
+      "Workspace write access is required.",
+      "FORBIDDEN"
+    )
+  }
+
+  const runId = crypto.randomUUID()
+
+  try {
+    const result = await withExamPrepSerializableTransaction(
+      args.input,
+      async (tx) => {
+        const [installation, block] = await Promise.all([
+          tx.toolInstallation.findFirstOrThrow({
+            where: {
+              id: args.input.installationId,
+              workspaceId: args.input.workspaceId,
+              status: "ACTIVE",
+            },
+            include: { toolRelease: true },
+          }),
+          tx.block.findFirst({
+            where: {
+              id: args.topicId,
+              workspaceId: args.input.workspaceId,
+              originToolInstallationId: args.input.installationId,
+              status: BlockStatus.ACTIVE,
+              archivedAt: null,
+              blockType: { key: "exam-prep.topic" },
+            },
+          }),
+        ])
+        if (!block) throw new Error("Topic not found.")
+
+        const now = new Date()
+        const properties = (block.properties as Record<string, unknown>) ?? {}
+        const nextProperties = args.computeNextProperties(properties, now)
+
+        const [updateResult, run] = await Promise.all([
+          tx.block.updateMany({
+            where: {
+              id: args.topicId,
+              workspaceId: args.input.workspaceId,
+              originToolInstallationId: args.input.installationId,
+              status: BlockStatus.ACTIVE,
+              archivedAt: null,
+              blockType: { key: "exam-prep.topic" },
+            },
+            data: {
+              properties: nextProperties as Prisma.InputJsonValue,
+              revision: { increment: 1 },
+            },
+          }),
+          tx.toolRun.create({
+            data: {
+              id: runId,
+              workspaceId: args.input.workspaceId,
+              installationId: args.input.installationId,
+              toolReleaseId: installation.toolReleaseId,
+              actorId,
+              actionKey: args.actionKey,
+              handlerVersion: args.handlerVersion,
+              invocationSource: args.principal.invocationSource,
+              credentialId: args.principal.credential?.id,
+              credentialSource: args.principal.credential?.source,
+              status: ToolRunStatus.RUNNING,
+              idempotencyKey: args.input.idempotencyKey,
+              inputHash: hashInput(args.actionInput),
+              manifestHash: hashInput(installation.toolRelease.manifest),
+              startedAt: now,
+              payload: {
+                create: {
+                  input: args.actionInput as Prisma.InputJsonValue,
+                },
+              },
+            },
+          }),
+        ])
+        if (updateResult.count !== 1) throw new Error("Topic not found.")
+
+        const output = {
+          rootBlockId: args.topicId,
+          createdBlockIds: [],
+          evidenceIds: [],
+        }
+        await tx.toolRun.update({
+          where: { id: run.id },
+          data: {
+            status: ToolRunStatus.SUCCEEDED,
+            completedAt: new Date(),
+            payload: {
+              update: {
+                output,
+              },
+            },
+          },
+        })
+        return { runId: run.id, properties: nextProperties }
+      }
+    )
+
+    return {
+      runId: result.runId,
+      status: "succeeded",
+      rootBlockId: args.topicId,
+      createdBlockIds: [],
+      evidenceIds: [],
+      ...(args.principal.invocationSource === "web"
+        ? { data: { topicProgress: serializeTopicProgress(result.properties) } }
+        : {}),
+    }
+  } catch (error) {
+    if (error instanceof ToolActionExecutionError) throw error
+    throw new ToolActionExecutionError(
+      error instanceof Error && error.message
+        ? error.message
+        : args.fallbackError,
+      "RUN_FAILED"
+    )
+  }
+}
+
 export async function executeExamPrepTopicSetLearning(
   input: ExecuteToolActionInput,
   principal: ToolExecutionPrincipal,
   handlerVersion: string
 ): Promise<ToolActionResult> {
-  const actorId = principal.actorId
-  if (!actorId)
-    throw new ToolActionExecutionError(
-      "Workspace write access is required.",
-      "FORBIDDEN"
-    )
-
-  const runId = crypto.randomUUID()
   const actionInput = input.input as any
-  const topicId = actionInput.topicId
-
-  try {
-    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
-      const installation = await tx.toolInstallation.findFirstOrThrow({
-        where: {
-          id: input.installationId,
-          workspaceId: input.workspaceId,
-          status: "ACTIVE",
-        },
-        include: { toolRelease: true },
-      })
-
-      const run = await tx.toolRun.create({
-        data: {
-          id: runId,
-          workspaceId: input.workspaceId,
-          installationId: input.installationId,
-          toolReleaseId: installation.toolReleaseId,
-          actorId,
-          actionKey: "topic.set-learning",
-          handlerVersion,
-          invocationSource: principal.invocationSource,
-          credentialId: principal.credential?.id,
-          credentialSource: principal.credential?.source,
-          status: ToolRunStatus.RUNNING,
-          idempotencyKey: input.idempotencyKey,
-          inputHash: hashInput(actionInput),
-          manifestHash: hashInput(installation.toolRelease.manifest),
-          startedAt: new Date(),
-          payload: {
-            create: {
-              input: actionInput as Prisma.InputJsonValue,
-            },
-          },
-        },
-      })
-
-      const block = await tx.block.findFirst({
-        where: {
-          id: topicId,
-          workspaceId: input.workspaceId,
-          originToolInstallationId: input.installationId,
-          status: BlockStatus.ACTIVE,
-          archivedAt: null,
-          blockType: { key: "exam-prep.topic" },
-        },
-      })
-      if (!block) throw new Error("Topic not found")
-
-      const props = (block.properties as any) || {}
+  return executeExamPrepTopicProgressMutation({
+    input,
+    principal,
+    handlerVersion,
+    actionKey: "topic.set-learning",
+    actionInput,
+    topicId: actionInput.topicId,
+    fallbackError: "Failed",
+    computeNextProperties: (properties, now) => {
       const learned = Boolean(actionInput.learned)
-      const wasLearned = props.learningStatus === true
-      props.learningStatus = learned
-      props.learningCompletedAt = learned
-        ? wasLearned && typeof props.learningCompletedAt === "string"
-          ? props.learningCompletedAt
-          : new Date().toISOString()
-        : null
-
-      const updateResult = await tx.block.updateMany({
-        where: {
-          id: topicId,
-          workspaceId: input.workspaceId,
-          originToolInstallationId: input.installationId,
-          status: BlockStatus.ACTIVE,
-          archivedAt: null,
-          blockType: { key: "exam-prep.topic" },
-        },
-        data: { properties: props, revision: { increment: 1 } },
-      })
-      if (updateResult.count !== 1) throw new Error("Topic not found")
-
-      const output = {
-        rootBlockId: topicId,
-        createdBlockIds: [],
-        evidenceIds: [],
+      const wasLearned = properties.learningStatus === true
+      return {
+        ...properties,
+        learningStatus: learned,
+        learningCompletedAt: learned
+          ? wasLearned && typeof properties.learningCompletedAt === "string"
+            ? properties.learningCompletedAt
+            : now.toISOString()
+          : null,
       }
-      await tx.toolRun.update({
-        where: { id: run.id },
-        data: {
-          status: ToolRunStatus.SUCCEEDED,
-          completedAt: new Date(),
-          payload: {
-            update: {
-              output,
-            },
-          },
-        },
-      })
-      return { runId: run.id, properties: props }
-    })
-
-    return {
-      runId: result.runId,
-      status: "succeeded",
-      rootBlockId: topicId,
-      createdBlockIds: [],
-      evidenceIds: [],
-      ...(principal.invocationSource === "web"
-        ? { data: { topicProgress: serializeTopicProgress(result.properties) } }
-        : {}),
-    }
-  } catch (error: any) {
-    if (error instanceof ToolActionExecutionError) throw error
-    throw new ToolActionExecutionError(error.message || "Failed", "RUN_FAILED")
-  }
+    },
+  })
 }
 
 export async function executeExamPrepTopicSetProgress(
@@ -1569,45 +1613,25 @@ export async function executeExamPrepTopicSetProgress(
   principal: ToolExecutionPrincipal,
   handlerVersion: string
 ): Promise<ToolActionResult> {
-  const actorId = principal.actorId
-  if (!actorId)
-    throw new ToolActionExecutionError(
-      "Workspace write access is required.",
-      "FORBIDDEN"
-    )
-
-  const runId = crypto.randomUUID()
   const actionInput = input.input as {
     topicId: string
     stage: "revision" | "practice" | "test"
     count: number
   }
   const progressField = `${actionInput.stage}Count` as
-    "revisionCount" | "practiceCount" | "testCount"
+    | "revisionCount"
+    | "practiceCount"
+    | "testCount"
 
-  try {
-    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
-      const installation = await tx.toolInstallation.findFirstOrThrow({
-        where: {
-          id: input.installationId,
-          workspaceId: input.workspaceId,
-          status: "ACTIVE",
-        },
-        include: { toolRelease: true },
-      })
-      const block = await tx.block.findFirst({
-        where: {
-          id: actionInput.topicId,
-          workspaceId: input.workspaceId,
-          originToolInstallationId: input.installationId,
-          status: BlockStatus.ACTIVE,
-          archivedAt: null,
-          blockType: { key: "exam-prep.topic" },
-        },
-      })
-      if (!block) throw new Error("Topic not found.")
-
-      const properties = (block.properties as Record<string, unknown>) ?? {}
+  return executeExamPrepTopicProgressMutation({
+    input,
+    principal,
+    handlerVersion,
+    actionKey: "topic.set-progress",
+    actionInput,
+    topicId: actionInput.topicId,
+    fallbackError: "Failed to update topic progress.",
+    computeNextProperties: (properties, now) => {
       if (actionInput.count > 100) {
         throw new Error("Topic progress supports at most 100 completed steps.")
       }
@@ -1616,34 +1640,7 @@ export async function executeExamPrepTopicSetProgress(
           "Mark this topic as learned before recording further progress."
         )
       }
-
-      const run = await tx.toolRun.create({
-        data: {
-          id: runId,
-          workspaceId: input.workspaceId,
-          installationId: input.installationId,
-          toolReleaseId: installation.toolReleaseId,
-          actorId,
-          actionKey: "topic.set-progress",
-          handlerVersion,
-          invocationSource: principal.invocationSource,
-          credentialId: principal.credential?.id,
-          credentialSource: principal.credential?.source,
-          status: ToolRunStatus.RUNNING,
-          idempotencyKey: input.idempotencyKey,
-          inputHash: hashInput(actionInput),
-          manifestHash: hashInput(installation.toolRelease.manifest),
-          startedAt: new Date(),
-          payload: {
-            create: {
-              input: actionInput as Prisma.InputJsonValue,
-            },
-          },
-        },
-      })
-
-      const now = new Date()
-      const nextProperties = {
+      return {
         ...properties,
         [progressField]: actionInput.count,
         ...(actionInput.stage === "revision" &&
@@ -1660,58 +1657,8 @@ export async function executeExamPrepTopicSetProgress(
           ? { lastPracticed: now.toISOString() }
           : {}),
       }
-      const updateResult = await tx.block.updateMany({
-        where: {
-          id: block.id,
-          workspaceId: input.workspaceId,
-          originToolInstallationId: input.installationId,
-          status: BlockStatus.ACTIVE,
-          archivedAt: null,
-          blockType: { key: "exam-prep.topic" },
-        },
-        data: { properties: nextProperties, revision: { increment: 1 } },
-      })
-      if (updateResult.count !== 1) throw new Error("Topic not found.")
-
-      const output = {
-        rootBlockId: block.id,
-        createdBlockIds: [],
-        evidenceIds: [],
-      }
-      await tx.toolRun.update({
-        where: { id: run.id },
-        data: {
-          status: ToolRunStatus.SUCCEEDED,
-          completedAt: new Date(),
-          payload: {
-            update: {
-              output,
-            },
-          },
-        },
-      })
-      return { runId: run.id, properties: nextProperties }
-    })
-
-    return {
-      runId: result.runId,
-      status: "succeeded",
-      rootBlockId: actionInput.topicId,
-      createdBlockIds: [],
-      evidenceIds: [],
-      ...(principal.invocationSource === "web"
-        ? { data: { topicProgress: serializeTopicProgress(result.properties) } }
-        : {}),
-    }
-  } catch (error) {
-    if (error instanceof ToolActionExecutionError) throw error
-    throw new ToolActionExecutionError(
-      error instanceof Error
-        ? error.message
-        : "Failed to update topic progress.",
-      "RUN_FAILED"
-    )
-  }
+    },
+  })
 }
 
 export function createExamPrepTopicRecordEventExecutor(
@@ -1723,126 +1670,34 @@ export function createExamPrepTopicRecordEventExecutor(
     principal: ToolExecutionPrincipal,
     handlerVersion: string
   ): Promise<ToolActionResult> {
-    const actorId = principal.actorId
-    if (!actorId)
-      throw new ToolActionExecutionError(
-        "Workspace write access is required.",
-        "FORBIDDEN"
-      )
-
-    const runId = crypto.randomUUID()
     const actionInput = input.input as any
-    const topicId = actionInput.topicId
-
-    try {
-      const result = await withExamPrepSerializableTransaction(input, async (tx) => {
-        const installation = await tx.toolInstallation.findFirstOrThrow({
-          where: {
-            id: input.installationId,
-            workspaceId: input.workspaceId,
-            status: "ACTIVE",
-          },
-          include: { toolRelease: true },
-        })
-
-        const run = await tx.toolRun.create({
-          data: {
-            id: runId,
-            workspaceId: input.workspaceId,
-            installationId: input.installationId,
-            toolReleaseId: installation.toolReleaseId,
-            actorId,
-            actionKey,
-            handlerVersion,
-            invocationSource: principal.invocationSource,
-            credentialId: principal.credential?.id,
-            credentialSource: principal.credential?.source,
-            status: ToolRunStatus.RUNNING,
-            idempotencyKey: input.idempotencyKey,
-            inputHash: hashInput(actionInput),
-            manifestHash: hashInput(installation.toolRelease.manifest),
-            startedAt: new Date(),
-            payload: {
-              create: {
-                input: actionInput as Prisma.InputJsonValue,
-              },
-            },
-          },
-        })
-
-        const block = await tx.block.findFirst({
-          where: {
-            id: topicId,
-            workspaceId: input.workspaceId,
-            originToolInstallationId: input.installationId,
-            status: BlockStatus.ACTIVE,
-            archivedAt: null,
-            blockType: { key: "exam-prep.topic" },
-          },
-        })
-        if (!block) throw new Error("Topic not found")
-
-        const props = (block.properties as any) || {}
-        if (props.learningStatus !== true) {
+    return executeExamPrepTopicProgressMutation({
+      input,
+      principal,
+      handlerVersion,
+      actionKey,
+      actionInput,
+      topicId: actionInput.topicId,
+      fallbackError: "Failed",
+      computeNextProperties: (properties, now) => {
+        if (properties.learningStatus !== true) {
           throw new Error(
             "Mark this topic as learned before recording further progress."
           )
         }
-        const recordedAt = new Date().toISOString()
-        props[eventField] = Math.min((props[eventField] || 0) + 1, 5)
-        if (eventField === "revisionCount") props.lastRevised = recordedAt
-        if (eventField === "practiceCount") props.lastPracticed = recordedAt
-
-        const updateResult = await tx.block.updateMany({
-          where: {
-            id: topicId,
-            workspaceId: input.workspaceId,
-            originToolInstallationId: input.installationId,
-            status: BlockStatus.ACTIVE,
-            archivedAt: null,
-            blockType: { key: "exam-prep.topic" },
-          },
-          data: { properties: props, revision: { increment: 1 } },
-        })
-        if (updateResult.count !== 1) throw new Error("Topic not found")
-
-        const output = {
-          rootBlockId: topicId,
-          createdBlockIds: [],
-          evidenceIds: [],
+        const recordedAt = now.toISOString()
+        const prevCount =
+          typeof properties[eventField] === "number" ? properties[eventField] : 0
+        return {
+          ...properties,
+          [eventField]: Math.min(prevCount + 1, 5),
+          ...(eventField === "revisionCount" ? { lastRevised: recordedAt } : {}),
+          ...(eventField === "practiceCount"
+            ? { lastPracticed: recordedAt }
+            : {}),
         }
-        await tx.toolRun.update({
-          where: { id: run.id },
-          data: {
-            status: ToolRunStatus.SUCCEEDED,
-            completedAt: new Date(),
-            payload: {
-              update: {
-                output,
-              },
-            },
-          },
-        })
-        return { runId: run.id, properties: props }
-      })
-
-      return {
-        runId: result.runId,
-        status: "succeeded",
-        rootBlockId: topicId,
-        createdBlockIds: [],
-        evidenceIds: [],
-        ...(principal.invocationSource === "web"
-          ? { data: { topicProgress: serializeTopicProgress(result.properties) } }
-          : {}),
-      }
-    } catch (error: any) {
-      if (error instanceof ToolActionExecutionError) throw error
-      throw new ToolActionExecutionError(
-        error.message || "Failed",
-        "RUN_FAILED"
-      )
-    }
+      },
+    })
   }
 }
 
@@ -2149,30 +2004,32 @@ function createExamPrepReorderExecutor(
 
     try {
       const result = await withExamPrepSerializableTransaction(input, async (tx) => {
-        const installation = await tx.toolInstallation.findFirstOrThrow({
-          where: {
-            id: input.installationId,
-            workspaceId: input.workspaceId,
-            status: "ACTIVE",
-            toolDefinition: { key: "core.exam-prep" },
-          },
-          include: { toolRelease: true },
-        })
-        await tx.block.findFirstOrThrow({
-          where: {
-            id: parentId,
-            workspaceId: input.workspaceId,
-            originToolInstallationId: input.installationId,
-            status: BlockStatus.ACTIVE,
-            archivedAt: null,
-            blockType: { key: parentBlockTypeKey },
-          },
-          select: { id: true },
-        })
-        const relationType = await tx.blockRelationType.findUniqueOrThrow({
-          where: { key: relationTypeKey },
-          select: { id: true },
-        })
+        const [installation, , relationType] = await Promise.all([
+          tx.toolInstallation.findFirstOrThrow({
+            where: {
+              id: input.installationId,
+              workspaceId: input.workspaceId,
+              status: "ACTIVE",
+              toolDefinition: { key: "core.exam-prep" },
+            },
+            include: { toolRelease: true },
+          }),
+          tx.block.findFirstOrThrow({
+            where: {
+              id: parentId,
+              workspaceId: input.workspaceId,
+              originToolInstallationId: input.installationId,
+              status: BlockStatus.ACTIVE,
+              archivedAt: null,
+              blockType: { key: parentBlockTypeKey },
+            },
+            select: { id: true },
+          }),
+          tx.blockRelationType.findUniqueOrThrow({
+            where: { key: relationTypeKey },
+            select: { id: true },
+          }),
+        ])
         const relations = await tx.blockRelation.findMany({
           where: {
             workspaceId: input.workspaceId,
@@ -2186,57 +2043,61 @@ function createExamPrepReorderExecutor(
               blockType: { key: childBlockTypeKey },
             },
           },
-          select: { id: true, toBlockId: true },
+          select: { id: true, toBlockId: true, position: true },
         })
-        const currentIds = new Set(
-          relations.map((relation) => relation.toBlockId)
+        const relationByItemId = new Map(
+          relations.map((relation) => [relation.toBlockId, relation])
         )
         if (
           new Set(orderedIds).size !== orderedIds.length ||
-          currentIds.size !== orderedIds.length ||
-          orderedIds.some((id) => !currentIds.has(id))
+          relationByItemId.size !== orderedIds.length ||
+          orderedIds.some((id) => !relationByItemId.has(id))
         ) {
           throw new Error(
             "The submitted order does not match the current items."
           )
         }
 
-        const run = await tx.toolRun.create({
-          data: {
-            id: runId,
-            workspaceId: input.workspaceId,
-            installationId: input.installationId,
-            toolReleaseId: installation.toolReleaseId,
-            actorId,
-            actionKey,
-            handlerVersion,
-            invocationSource: principal.invocationSource,
-            credentialId: principal.credential?.id,
-            credentialSource: principal.credential?.source,
-            status: ToolRunStatus.RUNNING,
-            idempotencyKey: input.idempotencyKey,
-            inputHash: hashInput(actionInput),
-            manifestHash: hashInput(installation.toolRelease.manifest),
-            startedAt: new Date(),
-            payload: {
-              create: {
-                input: actionInput as Prisma.InputJsonValue,
+        const changedUpdates: Array<{ id: string; position: number }> = []
+        for (let position = 0; position < orderedIds.length; position += 1) {
+          const relation = relationByItemId.get(orderedIds[position])!
+          if (relation.position !== position) {
+            changedUpdates.push({ id: relation.id, position })
+          }
+        }
+
+        const [run] = await Promise.all([
+          tx.toolRun.create({
+            data: {
+              id: runId,
+              workspaceId: input.workspaceId,
+              installationId: input.installationId,
+              toolReleaseId: installation.toolReleaseId,
+              actorId,
+              actionKey,
+              handlerVersion,
+              invocationSource: principal.invocationSource,
+              credentialId: principal.credential?.id,
+              credentialSource: principal.credential?.source,
+              status: ToolRunStatus.RUNNING,
+              idempotencyKey: input.idempotencyKey,
+              inputHash: hashInput(actionInput),
+              manifestHash: hashInput(installation.toolRelease.manifest),
+              startedAt: new Date(),
+              payload: {
+                create: {
+                  input: actionInput as Prisma.InputJsonValue,
+                },
               },
             },
-          },
-        })
-
-        await Promise.all(
-          orderedIds.map((itemId, position) => {
-            const relation = relations.find(
-              (candidate) => candidate.toBlockId === itemId
-            )
-            return tx.blockRelation.update({
-              where: { id: relation!.id },
-              data: { position },
+          }),
+          ...changedUpdates.map((update) =>
+            tx.blockRelation.update({
+              where: { id: update.id },
+              data: { position: update.position },
             })
-          })
-        )
+          ),
+        ])
 
         const output = {
           rootBlockId: parentId,

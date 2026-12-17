@@ -1745,23 +1745,26 @@ export const executeMockTestsAssessmentReorderQuestions = {
           input.workspaceId,
           actionInput.assessmentId
         )
-        const actualRevision = await requireAssessmentRevision(tx, {
-          workspaceId: input.workspaceId,
-          assessmentId: actionInput.assessmentId,
-          expectedRevision: actionInput.expectedRevision,
-        })
-
-        const current = await tx.assessmentQuestion.findMany({
-          where: {
-            assessmentId: actionInput.assessmentId,
+        const [actualRevision, current] = await Promise.all([
+          requireAssessmentRevision(tx, {
             workspaceId: input.workspaceId,
-          },
-          select: { questionId: true },
-        })
-        const currentIds = new Set(current.map((row) => row.questionId))
+            assessmentId: actionInput.assessmentId,
+            expectedRevision: actionInput.expectedRevision,
+          }),
+          tx.assessmentQuestion.findMany({
+            where: {
+              assessmentId: actionInput.assessmentId,
+              workspaceId: input.workspaceId,
+            },
+            select: { questionId: true, position: true },
+          }),
+        ])
+        const positionByQuestionId = new Map(
+          current.map((row) => [row.questionId, row.position])
+        )
         if (
-          actionInput.questionIds.length !== currentIds.size ||
-          actionInput.questionIds.some((id) => !currentIds.has(id))
+          actionInput.questionIds.length !== positionByQuestionId.size ||
+          actionInput.questionIds.some((id) => !positionByQuestionId.has(id))
         ) {
           throw new ToolActionExecutionError(
             "questionIds must match the test's current question set.",
@@ -1769,43 +1772,51 @@ export const executeMockTestsAssessmentReorderQuestions = {
           )
         }
 
-        // Two-phase reorder so a swap can never collide with the unique
-        // [assessmentId, position] index: first shift every question out of the
-        // 0..n-1 band, then assign the final positions. Positions are ≤ 9999 and
-        // n ≤ 200, so the +10000 offset is collision-safe for both passes.
-        await tx.assessmentQuestion.updateMany({
-          where: {
-            assessmentId: actionInput.assessmentId,
-            workspaceId: input.workspaceId,
-          },
-          data: { position: { increment: 10000 } },
-        })
-        for (
-          let index = 0;
-          index < actionInput.questionIds.length;
-          index += 1
-        ) {
-          await tx.assessmentQuestion.update({
-            where: {
-              assessmentId_questionId: {
-                assessmentId: actionInput.assessmentId,
-                questionId: actionInput.questionIds[index],
-              },
-            },
-            data: { position: index },
-          })
-        }
-        await bumpAssessmentRevision(
-          tx,
-          actionInput.assessmentId,
-          actualRevision
-        )
+        const changed = actionInput.questionIds
+          .map((questionId, position) => ({ questionId, position }))
+          .filter(
+            ({ questionId, position }) =>
+              positionByQuestionId.get(questionId) !== position
+          )
 
+        if (changed.length > 0) {
+          // Two-phase diff reorder so swaps among changed rows never collide with
+          // the unique [assessmentId, position] index while unchanged rows stay untouched.
+          await tx.assessmentQuestion.updateMany({
+            where: {
+              assessmentId: actionInput.assessmentId,
+              workspaceId: input.workspaceId,
+              questionId: { in: changed.map((item) => item.questionId) },
+            },
+            data: { position: { increment: 10000 } },
+          })
+          await Promise.all(
+            changed.map(({ questionId, position }) =>
+              tx.assessmentQuestion.update({
+                where: {
+                  assessmentId_questionId: {
+                    assessmentId: actionInput.assessmentId,
+                    questionId,
+                  },
+                },
+                data: { position },
+              })
+            )
+          )
+          await bumpAssessmentRevision(
+            tx,
+            actionInput.assessmentId,
+            actualRevision
+          )
+        }
+
+        const nextRevision =
+          changed.length > 0 ? actualRevision + 1 : actualRevision
         const data = {
           assessment: {
             id: actionInput.assessmentId,
             questionOrder: actionInput.questionIds,
-            revision: actualRevision + 1,
+            revision: nextRevision,
           },
         }
         await completeMockTestsRun(tx, reservation.runId, {

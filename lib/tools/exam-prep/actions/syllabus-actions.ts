@@ -66,19 +66,18 @@ function revalidateExamPrep(
   examId?: string,
   subjectId?: string
 ) {
-  revalidatePath("/dashboard")
-  revalidatePath(workspaceRoutes.examPrep.home(workspaceSlug), "layout")
-  if (examId) {
+  if (examId && subjectId) {
+    revalidatePath(workspaceRoutes.examPrep.exam(workspaceSlug, examId))
     revalidatePath(
-      workspaceRoutes.examPrep.exam(workspaceSlug, examId),
-      "layout"
+      workspaceRoutes.examPrep.subject(workspaceSlug, examId, subjectId)
     )
-    if (subjectId) {
-      revalidatePath(
-        workspaceRoutes.examPrep.subject(workspaceSlug, examId, subjectId)
-      )
-    }
+    return
   }
+  if (examId) {
+    revalidatePath(workspaceRoutes.examPrep.exam(workspaceSlug, examId), "layout")
+    return
+  }
+  revalidatePath(workspaceRoutes.examPrep.home(workspaceSlug))
 }
 
 const reorderChaptersSchema = z.object({
@@ -251,7 +250,6 @@ export async function reorderChaptersAction(
     subjectId: parsed.subjectId,
     chapterIds: parsed.chapterIds,
   })
-  revalidateExamPrep(parsed.workspaceSlug)
 }
 
 export async function reorderTopicsAction(
@@ -262,7 +260,6 @@ export async function reorderTopicsAction(
     chapterId: parsed.chapterId,
     topicIds: parsed.topicIds,
   })
-  revalidateExamPrep(parsed.workspaceSlug)
 }
 
 export async function updateSyllabusItemAction(
@@ -275,7 +272,6 @@ export async function updateSyllabusItemAction(
     title: parsed.name,
     important: parsed.important,
   })
-  revalidateExamPrep(parsed.workspaceSlug)
 }
 
 export async function deleteSyllabusItemAction(
@@ -286,7 +282,6 @@ export async function deleteSyllabusItemAction(
   await executeExamPrepMutation(parsed.workspaceSlug, `${parsed.kind}.delete`, {
     [idKey]: parsed.id,
   })
-  revalidateExamPrep(parsed.workspaceSlug)
 }
 
 const topicStageSchema = z.object({
