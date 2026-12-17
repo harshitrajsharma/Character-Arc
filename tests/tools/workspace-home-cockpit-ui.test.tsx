@@ -2,18 +2,22 @@
 import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import WorkspaceLoading from "@/app/(app)/workspace/[workspaceSlug]/loading"
-import { AiCopilotCard } from "@/components/workspace/ai-copilot-card"
 import { ExamHorizonCard } from "@/components/workspace/exam-horizon-card"
-import { StudyQueueCard } from "@/components/workspace/study-queue-card"
+import { ReadyTestsCard } from "@/components/workspace/ready-tests-card"
 import { TestTrajectoryCard } from "@/components/workspace/test-trajectory-card"
+import { UpcomingTestsCard } from "@/components/workspace/upcoming-tests-card"
+import { WorkspaceCockpitHeader } from "@/components/workspace/workspace-cockpit-header"
 import { WorkspaceHomeView } from "@/components/workspace/workspace-home"
-import { getAssistantPromptLaunchDescriptors } from "@/lib/mcp/oauth/assistant-onboarding"
 import {
-  buildActiveExamSnapshot,
-  buildCopilotWorkflows,
-  buildStudyQueue,
+  buildExamHorizonSummary,
   computeTrajectoryStats,
-  type CockpitAttemptItem,
+  filterTrajectoryPoints,
+  formatTrajectoryAxisLabels,
+  getDefaultTrajectoryRange,
+  mergeAndSortTrajectoryPoints,
+  prioritizeReadyTests,
+  type HomeReadyTestItem,
+  type UnifiedTestTrajectoryPoint,
 } from "@/lib/workspaces/workspace-home-cockpit"
 import type {
   BaseTopic,
@@ -21,6 +25,7 @@ import type {
 } from "@/types/progressapp/domain"
 
 const NOW = new Date("2026-12-17T10:00:00.000Z")
+const NOW_ISO = NOW.toISOString()
 
 function makeTopic(
   id: string,
@@ -97,22 +102,17 @@ function makeSubject(
   }
 }
 
-const sampleSubjects: SubjectWithRelations[] = Array.from(
-  { length: 7 },
-  (_, index) =>
-    makeSubject(`subj-${index + 1}`, `Subject ${index + 1}`, 15, [
-      makeTopic(
-        `topic-${index + 1}-a`,
-        `Topic ${index + 1}A`,
-        index < 2,
-        index === 0 ? 3 : 0,
-        index === 0 ? 3 : 0
-      ),
-      makeTopic(`topic-${index + 1}-b`, `Topic ${index + 1}B`, false),
-    ])
-)
+const sampleSubjects: SubjectWithRelations[] = [
+  makeSubject("subj-1", "Algorithms", 60, [
+    makeTopic("t-1", "Graphs", true, 3, 3),
+    makeTopic("t-2", "Dynamic Programming", false),
+  ]),
+  makeSubject("subj-2", "Linear Algebra", 40, [
+    makeTopic("t-3", "Eigenvalues", false),
+  ]),
+]
 
-const sampleActiveExam = buildActiveExamSnapshot({
+const exam1 = buildExamHorizonSummary({
   exam: {
     id: "exam-csit",
     title: "GATE CSIT",
@@ -127,133 +127,223 @@ const sampleActiveExam = buildActiveExamSnapshot({
   now: NOW,
 })
 
-const sampleAttempts: CockpitAttemptItem[] = [
-  {
-    id: "att-1",
-    assessmentId: "paper-1",
-    title: "Diagnostic Mock #1",
-    assessmentTitle: "Diagnostic Mock #1",
-    isShared: false,
-    score: 32,
-    maxScore: 100,
-    percentage: 32,
-    evaluatedAt: "2026-12-01T10:00:00.000Z",
-    startedAt: "2026-12-01T09:00:00.000Z",
-    submittedAt: "2026-12-01T10:00:00.000Z",
-    durationSeconds: 1800,
-    correctCount: 10,
-    incorrectCount: 8,
-    unansweredCount: 12,
-    href: "/workspace/prep/assessments/attempts/att-1/analysis",
+const exam2 = buildExamHorizonSummary({
+  exam: {
+    id: "exam-da",
+    title: "GATE DA",
+    examCode: "DA",
+    expectedStartDate: "2027-02-14",
+    officialStartAt: null,
+    scheduleStatus: "announced",
   },
-  {
-    id: "att-2",
-    assessmentId: "paper-2",
-    title: "Full Syllabus Mock #2",
-    assessmentTitle: "Full Syllabus Mock #2",
-    isShared: false,
-    score: 68,
-    maxScore: 100,
-    percentage: 68,
-    evaluatedAt: "2026-12-15T10:00:00.000Z",
-    startedAt: "2026-12-15T09:00:00.000Z",
-    submittedAt: "2026-12-15T10:00:00.000Z",
-    durationSeconds: 2400,
-    correctCount: 21,
-    incorrectCount: 3,
-    unansweredCount: 6,
-    href: "/workspace/prep/assessments/attempts/att-2/analysis",
-  },
-]
+  rawSubjects: [
+    makeSubject("subj-da-1", "Probability", 100, [
+      makeTopic("t-da-1", "Bayes", true),
+    ]),
+  ],
+  timeZone: "Asia/Kolkata",
+  referenceDateIso: "2026-12-17",
+  now: NOW,
+})
 
-describe("Workspace Home Cockpit pure calculations & workflows", () => {
-  test("computes stage spectrum counts, trajectory stats, study queue priorities, and 4 copilot workflows", () => {
-    expect(sampleActiveExam.daysLeft).toBe(51)
-    expect(sampleActiveExam.dateLabel).toBe("Feb 6, 2027")
-    expect(sampleActiveExam.subjectCount).toBe(7)
-    expect(sampleActiveExam.topicCount).toBe(14)
-    expect(sampleActiveExam.stageMetrics.map((m) => m.label)).toEqual([
-      "Learn",
-      "Revise",
-      "Practice",
-      "Test",
+const sampleTrajectoryPoints: UnifiedTestTrajectoryPoint[] =
+  mergeAndSortTrajectoryPoints(
+    [
+      {
+        id: "cbt-old",
+        source: "cbt",
+        kind: "cbt",
+        examId: "exam-csit",
+        examTitle: "GATE CSIT",
+        subjectTitle: null,
+        title: "Old CBT Diagnostic",
+        score: 10,
+        maxScore: 40,
+        percentage: 25,
+        dateIso: "2026-10-20T10:00:00.000Z",
+        href: "/workspace/prep/assessments/attempts/cbt-old/analysis",
+      },
+      {
+        id: "cbt-recent",
+        source: "cbt",
+        kind: "cbt",
+        examId: "exam-csit",
+        examTitle: "GATE CSIT",
+        subjectTitle: null,
+        title: "GATE CSIT Full Mock #1",
+        score: 19.34,
+        maxScore: 30,
+        percentage: 64.5,
+        dateIso: "2026-12-15T10:00:00.000Z",
+        href: "/workspace/prep/assessments/attempts/cbt-recent/analysis",
+      },
+    ],
+    [
+      {
+        id: "log-subj",
+        source: "logged",
+        kind: "subject",
+        examId: "exam-da",
+        examTitle: "GATE DA",
+        subjectTitle: "Probability",
+        title: "Probability Subject Test",
+        score: 18,
+        maxScore: 20,
+        percentage: 90,
+        dateIso: "2026-12-08T10:00:00.000Z",
+        href: "/workspace/prep/exam-prep/exam-da/subjects/subj-da-1",
+      },
+      {
+        id: "log-ch",
+        source: "logged",
+        kind: "chapter",
+        examId: "exam-csit",
+        examTitle: "GATE CSIT",
+        subjectTitle: "Algorithms",
+        title: "DP Chapter Checkpoint",
+        score: 14,
+        maxScore: 20,
+        percentage: 70,
+        dateIso: "2026-12-16T10:00:00.000Z",
+        href: "/workspace/prep/exam-prep/exam-csit/subjects/subj-1",
+      },
+    ]
+  )
+
+const sampleReadyTests: HomeReadyTestItem[] = prioritizeReadyTests({
+  workspaceSlug: "prep",
+  canEdit: true,
+  assessments: [
+    {
+      id: "taken-paper",
+      title: "Earlier Full Syllabus Mock",
+      durationMinutes: 60,
+      totalMarks: 100,
+      questionCount: 30,
+      isUntaken: false,
+    },
+    {
+      id: "new-mcp-drill",
+      title: "AI Weak-Topic Drill",
+      durationMinutes: 15,
+      totalMarks: 10,
+      questionCount: 5,
+      isUntaken: true,
+    },
+  ],
+})
+
+function expectAllLinksClippedRelative(html: string) {
+  const anchorMatches = html.match(/<a\b[^>]*>/g) ?? []
+  expect(anchorMatches.length).toBeGreaterThan(0)
+  for (const tag of anchorMatches) {
+    expect(tag).toContain("relative")
+    expect(tag).toContain("overflow-hidden")
+  }
+}
+
+describe("Unified Test Trajectory calculations & client filters", () => {
+  test("merges CBT & logged records chronologically, picks default range, filters by time/type/exam, and computes live KPIs", () => {
+    expect(sampleTrajectoryPoints.map((p) => p.id)).toEqual([
+      "cbt-old",
+      "log-subj",
+      "cbt-recent",
+      "log-ch",
+    ])
+    expect(getDefaultTrajectoryRange(sampleTrajectoryPoints, NOW_ISO)).toBe(
+      "30d"
+    )
+    expect(
+      getDefaultTrajectoryRange([sampleTrajectoryPoints[0]], NOW_ISO)
+    ).toBe("all")
+
+    // 7d window keeps tests on Dec 15 & Dec 16; 14d includes Dec 8 logged test
+    const last7d = filterTrajectoryPoints(sampleTrajectoryPoints, {
+      range: "7d",
+      typeFilter: "all",
+      examFilter: "all",
+      nowIso: NOW_ISO,
+    })
+    expect(last7d.map((p) => p.id)).toEqual(["cbt-recent", "log-ch"])
+
+    const last14d = filterTrajectoryPoints(sampleTrajectoryPoints, {
+      range: "14d",
+      typeFilter: "all",
+      examFilter: "all",
+      nowIso: NOW_ISO,
+    })
+    expect(last14d.map((p) => p.id)).toEqual([
+      "log-subj",
+      "cbt-recent",
+      "log-ch",
     ])
 
-    const stats = computeTrajectoryStats(sampleAttempts)
-    expect(stats).toEqual({
-      avgPercent: 50,
-      bestPercent: 68,
-      attemptCount: 2,
+    // Filter by type: chapter
+    const chaptersOnly = filterTrajectoryPoints(sampleTrajectoryPoints, {
+      range: "all",
+      typeFilter: "chapter",
+      examFilter: "all",
+      nowIso: NOW_ISO,
+    })
+    expect(chaptersOnly.map((p) => p.id)).toEqual(["log-ch"])
+
+    // Filter by exam: exam-da
+    const examDaOnly = filterTrajectoryPoints(sampleTrajectoryPoints, {
+      range: "all",
+      typeFilter: "all",
+      examFilter: "exam-da",
+      nowIso: NOW_ISO,
+    })
+    expect(examDaOnly.map((p) => p.id)).toEqual(["log-subj"])
+
+    // Live KPI calculation for 30d window: log-subj (90), cbt-recent (64.5), log-ch (70)
+    const last30d = filterTrajectoryPoints(sampleTrajectoryPoints, {
+      range: "30d",
+      typeFilter: "all",
+      examFilter: "all",
+      nowIso: NOW_ISO,
+    })
+    expect(computeTrajectoryStats(last30d)).toEqual({
+      avgPercent: 75,
+      bestPercent: 90,
+      totalCount: 3,
+      cbtCount: 1,
+      loggedCount: 2,
     })
 
-    expect(
-      computeTrajectoryStats([
-        { ...sampleAttempts[0], score: -5, percentage: -5 },
-      ])
-    ).toEqual({
-      avgPercent: -5,
-      bestPercent: -5,
-      attemptCount: 1,
-    })
+    // Smart X-axis disambiguation: distinct calendar days show date, same calendar day shows HH:mm
+    const distinctLabels = formatTrajectoryAxisLabels(
+      last30d,
+      "Asia/Kolkata"
+    )
+    expect(distinctLabels).toEqual(["Dec 8", "Dec 15", "Dec 16"])
 
-    const queue = buildStudyQueue({
-      workspaceSlug: "prep",
-      activeExamId: sampleActiveExam.id,
-      rawSubjects: sampleSubjects,
-      recommendations: sampleActiveExam.recommendations,
-      weakTopics: [
+    const sameDayLabels = formatTrajectoryAxisLabels(
+      [
         {
-          blockId: "topic-2-a",
-          title: "Topic 2A",
-          blockTypeKey: "exam-prep.topic",
-          proficiency: 34,
-          confidence: 0.4,
-          evidenceCount: 2,
+          ...sampleTrajectoryPoints[0],
+          id: "same-1",
+          dateIso: "2026-12-17T04:45:00.000Z", // 10:15 IST
+        },
+        {
+          ...sampleTrajectoryPoints[1],
+          id: "same-2",
+          dateIso: "2026-12-17T08:50:00.000Z", // 14:20 IST
+        },
+        {
+          ...sampleTrajectoryPoints[2],
+          id: "other-day",
+          dateIso: "2026-12-15T10:00:00.000Z", // Dec 15 IST
         },
       ],
-      latestResult: sampleAttempts[1],
-      now: NOW,
-      limit: 5,
-    })
-
-    expect(queue.length).toBeGreaterThanOrEqual(3)
-    expect(queue.length).toBeLessThanOrEqual(5)
-    expect(queue[0]?.stage).toBe("Test")
-    expect(
-      queue.some(
-        (item) => item.stage === "Revise" && item.title === "Topic 2A"
-      )
-    ).toBe(true)
-
-    const workflows = buildCopilotWorkflows({
-      workspaceName: "Prep Hub",
-      activeExam: sampleActiveExam,
-      weakTopics: [
-        {
-          blockId: "topic-2-a",
-          title: "Deadlocks",
-          blockTypeKey: "exam-prep.topic",
-          proficiency: 30,
-          confidence: 0.5,
-          evidenceCount: 2,
-        },
-      ],
-      latestResult: sampleAttempts[1],
-    })
-    expect(workflows.map((w) => w.id)).toEqual([
-      "weak-topic-drill",
-      "daily-plan",
-      "custom-mock",
-      "diagnose-mistakes",
-    ])
-    expect(workflows[0]?.prompt).toContain("GATE CSIT")
-    expect(workflows[0]?.prompt).toContain("Deadlocks")
-    expect(workflows[3]?.prompt).toContain("Full Syllabus Mock #2")
+      "Asia/Kolkata"
+    )
+    expect(sameDayLabels).toEqual(["10:15", "14:20", "Dec 15"])
   })
 })
 
-describe("Workspace Home Cockpit UI composition & interactions", () => {
-  test("renders switcher tabs, live MCP status pill, Exam Horizon card, reused ExamSubjectRecommendations & SubjectCard (max 6), and Cockpit body", () => {
+describe("Minimal Workspace Home UI composition & big segmented cards", () => {
+  test("renders compact header, stacked Exam Horizon cards, Unified Test Trajectory card, and 2-column Ready/Upcoming row", () => {
     const html = renderToStaticMarkup(
       <WorkspaceHomeView
         data={{
@@ -271,253 +361,251 @@ describe("Workspace Home Cockpit UI composition & interactions", () => {
           hasAssessments: true,
           activeAttempt: null,
           today: "2026-12-17",
-          selectedExamId: "exam-csit",
-          exams: [
-            {
-              id: "exam-csit",
-              title: "GATE CSIT",
-              examCode: "CS",
-              expectedStartDate: "2027-02-06",
-              officialStartAt: null,
-              scheduleStatus: "expected",
-              daysLeft: 51,
-              dateLabel: "Feb 6, 2027",
-              countdownLabel: "51d left",
-              countdownTone: "upcoming",
-              scheduleStatusLabel: "Expected",
-              updatedAt: "2026-12-17T00:00:00.000Z",
-            },
-            {
-              id: "exam-da",
-              title: "GATE DA",
-              examCode: "DA",
-              expectedStartDate: "2027-02-14",
-              officialStartAt: null,
-              scheduleStatus: "announced",
-              daysLeft: 59,
-              dateLabel: "Feb 14, 2027",
-              countdownLabel: "59d left",
-              countdownTone: "upcoming",
-              scheduleStatusLabel: "Announced",
-              updatedAt: "2026-12-16T00:00:00.000Z",
-            },
-          ],
-          activeExam: sampleActiveExam,
-          studyQueue: [
-            {
-              id: "q-1",
-              stage: "Revise",
-              title: "Deadlocks",
-              meta: "Subject 2 · 30% proficiency",
-              href: "/workspace/prep/exam-prep/exam-csit/subjects/subj-2?stage=revision",
-            },
-          ],
-          recentAttempts: sampleAttempts,
-          latestResult: sampleAttempts[1],
+          nowIso: NOW_ISO,
+          exams: [exam1, exam2],
+          trajectoryTests: sampleTrajectoryPoints,
+          readyTests: sampleReadyTests,
           pendingSubmission: null,
           scheduledTests: [],
-          weakTopics: [],
           mcpStatus: { activeConnections: 2 },
-          papers: [],
         }}
       />
     )
 
-    // Switcher bar (only shown when >1 exam) + calm AI pill + All exams
-    expect(html).toContain("/workspace/prep?exam=exam-csit")
-    expect(html).toContain("/workspace/prep?exam=exam-da")
-    expect(html).toContain('aria-current="page"')
+    // Minimal compact header & single container
+    expect(html).toContain(">Prep Hub</h1>")
     expect(html).toContain("AI connected · 2")
-    expect(html).not.toContain("MCP Connected")
     expect(html).toContain('href="/workspace/prep/exam-prep"')
+    expect(html).not.toContain('aria-label="Exam switcher"')
+    expect(html).not.toContain("Recommended next")
+    expect(html).not.toContain("Jump into a subject")
+    expect(html).not.toContain("AI Study Assistant")
 
-    // Exam Horizon card + canonical 4-stage spectrum colors without duplicate countdown pill
-    const horizonHtml = renderToStaticMarkup(
-      <ExamHorizonCard workspaceSlug="prep" exam={sampleActiveExam} />
-    )
-    expect(horizonHtml).toContain("51 days left")
-    expect(horizonHtml).not.toContain("51d left")
+    // Stacked clickable Horizon cards without nested Stage readiness chrome
+    expect(html).toContain("GATE CSIT")
+    expect(html).toContain("GATE DA")
     expect(html).toContain("51 days left")
-    expect(html).toContain("Feb 6, 2027 · Expected")
-    expect(html).toContain("7 subjects · 14 topics")
-    expect(html).toContain("Stage readiness")
+    expect(html).toContain("59 days left")
+    expect(html).not.toContain("Stage readiness")
+    expect(html).toContain("text-brand-cyan-ink")
     expect(html).toContain("bg-brand-cyan")
     expect(html).toContain("bg-brand-neon")
     expect(html).toContain("bg-brand-amber")
     expect(html).toContain("bg-brand-violet")
 
-    // Reused protected ExamSubjectRecommendations + top-6 SubjectCard grid
-    expect(html).toContain("Recommended next")
-    expect(html).toContain("Jump into a subject")
-    expect(html).toContain("View all 7 subjects")
-    expect(html).toContain("Subject 6")
-    expect(html).not.toContain(">Subject 7<")
+    // Full-width Unified Test Trajectory big segmented card with bar chart, Avg line, KPI rail
+    expect(html).toContain("Test trajectory")
+    expect(html).toContain("3 tests")
+    expect(html).toContain('aria-label="Time range"')
+    expect(html).toContain("Filter by test type")
+    expect(html).toContain("All types")
+    expect(html).toContain("Filter by exam")
+    expect(html).toContain("All exams")
+    expect(html).toContain("Best score")
+    expect(html).toContain("Tests taken")
+    expect(html).toContain("Avg 75%")
+    expect(html).toContain("1 CBT · 2 logged")
+    expect(html).toContain("DP Chapter Checkpoint") // Latest point auto-selected
+    expect(html).toContain("Open subject")
+
+    // 2-Column Bottom Row: Ready to take + Upcoming tests
+    expect(html).toContain("Ready to take")
+    expect(html).toContain("AI Weak-Topic Drill")
+    expect(html).toContain(">New<")
+    expect(html).toContain("5 Qs · 15m · 10 marks")
+    expect(html).toContain("Upcoming tests")
+
+    expectAllLinksClippedRelative(html)
   })
 
-  test("omits redundant exam switcher bar when only one exam exists", () => {
-    const singleExamHtml = renderToStaticMarkup(
-      <WorkspaceHomeView
-        data={{
-          workspace: {
-            id: "ws-1",
-            userId: "u-1",
-            name: "Prep Hub",
-            slug: "prep",
-            kind: "PERSONAL",
-            role: "OWNER",
-            timezone: "Asia/Kolkata",
-          },
-          installations: [],
-          hasExamPrep: true,
-          hasAssessments: true,
-          activeAttempt: null,
-          today: "2026-12-17",
-          selectedExamId: "exam-csit",
-          exams: [
-            {
-              id: "exam-csit",
-              title: "GATE CSIT",
-              examCode: "CS",
-              expectedStartDate: "2027-02-06",
-              officialStartAt: null,
-              scheduleStatus: "expected",
-              daysLeft: 51,
-              dateLabel: "Feb 6, 2027",
-              countdownLabel: "51d left",
-              countdownTone: "upcoming",
-              scheduleStatusLabel: "Expected",
-              updatedAt: "2026-12-17T00:00:00.000Z",
-            },
-          ],
-          activeExam: sampleActiveExam,
-          studyQueue: [],
-          recentAttempts: [],
-          latestResult: null,
-          pendingSubmission: null,
-          scheduledTests: [],
-          weakTopics: [],
-          mcpStatus: { activeConnections: 0 },
-          papers: [],
+  test("TestTrajectoryCard handles CBT point selection, pending submission, zero-match filter reset, and empty states", () => {
+    const selectedCbtHtml = renderToStaticMarkup(
+      <TestTrajectoryCard
+        workspaceSlug="prep"
+        points={sampleTrajectoryPoints}
+        examOptions={[
+          { id: "exam-csit", title: "GATE CSIT" },
+          { id: "exam-da", title: "GATE DA" },
+        ]}
+        nowIso={NOW_ISO}
+        pendingSubmission={{
+          id: "pending-1",
+          assessmentId: "paper-3",
+          title: "Pending Mock",
+          submittedAt: "2026-12-17T09:00:00.000Z",
+          releaseAt: null,
+          processing: null,
         }}
+        hasAssessments={true}
+        hasExamPrep={true}
+        initialSelectedId="cbt-recent"
       />
     )
-    expect(singleExamHtml).not.toContain('aria-label="Exam switcher"')
-    expect(singleExamHtml).toContain("Connect AI")
-  })
+    expect(selectedCbtHtml).toContain("GATE CSIT Full Mock #1")
+    expect(selectedCbtHtml).toContain("19.34 / 30 · 65%")
+    expect(selectedCbtHtml).toContain("View analysis")
+    expect(selectedCbtHtml).toContain("Pending Mock")
+    expectAllLinksClippedRelative(selectedCbtHtml)
 
-  test("AiCopilotCard supports tab switching, Reset on edited prompt, and reuses ChatGPT/Claude/Gemini assistant launch helpers", () => {
-    const workflows = buildCopilotWorkflows({
-      workspaceName: "Prep Hub",
-      activeExam: sampleActiveExam,
-      weakTopics: [],
-      latestResult: sampleAttempts[1],
-    })
-    const editedHtml = renderToStaticMarkup(
-      <AiCopilotCard
-        workspaceName="Prep Hub"
-        workspaceSlug="prep"
-        scopeKey="exam-csit"
-        examTitle="GATE CSIT"
-        mcpActiveConnections={1}
-        workflows={workflows}
-        activeWorkflowId="custom-mock"
-        onWorkflowChange={() => {}}
-        initialDrafts={{
-          "exam-csit:custom-mock": "Custom prompt override",
-        }}
-      />
-    )
-
-    expect(editedHtml).toContain("Custom prompt override")
-    expect(editedHtml).toContain("Reset")
-    expect(editedHtml).toContain("Copy prompt")
-    expect(editedHtml).toContain("Open in ChatGPT")
-    expect(editedHtml).toContain("Open in Claude")
-    expect(editedHtml).toContain("Open in Gemini")
-
-    const launchDescriptors = getAssistantPromptLaunchDescriptors(
-      "Custom prompt override"
-    )
-    expect(launchDescriptors[0]?.launchMethod).toBe("url-prefill")
-    expect(launchDescriptors[0]?.launchUrl).toBe(
-      "https://chatgpt.com/?q=Custom%20prompt%20override"
-    )
-    expect(launchDescriptors[1]?.launchMethod).toBe("url-prefill")
-    expect(launchDescriptors[1]?.launchUrl).toBe(
-      "https://claude.ai/new?q=Custom%20prompt%20override"
-    )
-    expect(launchDescriptors[2]?.launchMethod).toBe("clipboard-handoff")
-    expect(launchDescriptors[2]?.launchUrl).toBe(
-      "https://gemini.google.com/app"
-    )
-  })
-
-  test("TestTrajectoryCard updates Selected Attempt Inspector and renders empty CTA; StudyQueueCard renders checked state", () => {
-    const selectedHtml = renderToStaticMarkup(
+    const singleExamCardHtml = renderToStaticMarkup(
       <TestTrajectoryCard
         workspaceSlug="prep"
-        attempts={sampleAttempts}
+        points={[sampleTrajectoryPoints[0]]}
+        examOptions={[{ id: "exam-csit", title: "GATE CSIT" }]}
+        nowIso={NOW_ISO}
         pendingSubmission={null}
         hasAssessments={true}
-        initialSelectedAttemptId="att-1"
+        hasExamPrep={true}
       />
     )
-    expect(selectedHtml).toContain("50%") // Avg Score (32+68)/2
-    expect(selectedHtml).toContain("68%") // Best
-    expect(selectedHtml).toContain("Diagnostic Mock #1")
-    expect(selectedHtml).toContain("32 / 100")
-    expect(selectedHtml).toContain(
-      "/workspace/prep/assessments/attempts/att-1/analysis"
-    )
+    expect(singleExamCardHtml).not.toContain("Filter by exam")
+    expect(singleExamCardHtml).not.toContain("trajectory-avg-line")
+    expect(singleExamCardHtml).toContain("1 test")
+    expect(singleExamCardHtml).toContain("bg-destructive") // 25% bar uses low-score destructive accent when selected
 
-    const emptyHtml = renderToStaticMarkup(
+    const sameDayDisambiguationHtml = renderToStaticMarkup(
       <TestTrajectoryCard
         workspaceSlug="prep"
-        attempts={[]}
-        pendingSubmission={null}
-        hasAssessments={true}
-        onSelectCustomMock={() => {}}
-      />
-    )
-    expect(emptyHtml).toContain("No evaluated tests yet")
-    expect(emptyHtml).toContain("Custom Mock in AI Assistant")
-
-    const singleAttemptHtml = renderToStaticMarkup(
-      <TestTrajectoryCard
-        workspaceSlug="prep"
-        attempts={[sampleAttempts[0]]}
-        pendingSubmission={null}
-        hasAssessments={true}
-      />
-    )
-    expect(singleAttemptHtml).toContain("One evaluated attempt recorded")
-    expect(singleAttemptHtml).not.toContain("Score trajectory across last")
-
-    const queueHtml = renderToStaticMarkup(
-      <StudyQueueCard
-        workspaceSlug="prep"
-        activeExamId="exam-csit"
-        items={[
+        points={[
           {
-            id: "task-1",
-            stage: "Learn",
-            title: "Graph Traversal",
-            meta: "Algorithms · Chapter 1",
-            href: "/workspace/prep/exam-prep/exam-csit/subjects/subj-1",
+            ...sampleTrajectoryPoints[0],
+            id: "sd-1",
+            percentage: 2,
+            dateIso: "2026-12-17T04:45:00.000Z",
           },
           {
-            id: "task-2",
-            stage: "Practice",
-            title: "DP Memoization",
-            meta: "Algorithms · Chapter 2",
-            href: "/workspace/prep/exam-prep/exam-csit/subjects/subj-2",
+            ...sampleTrajectoryPoints[2],
+            id: "sd-2",
+            percentage: 80,
+            dateIso: "2026-12-17T11:30:00.000Z",
           },
         ]}
-        initialCheckedIds={{ "task-1": true }}
+        examOptions={[{ id: "exam-csit", title: "GATE CSIT" }]}
+        nowIso={NOW_ISO}
+        timeZone="Asia/Kolkata"
+        pendingSubmission={null}
+        hasAssessments={true}
+        hasExamPrep={true}
       />
     )
-    expect(queueHtml).toContain("1/2 done")
-    expect(queueHtml).toContain("line-through")
+    expect(sameDayDisambiguationHtml).toContain(">10:15<")
+    expect(sameDayDisambiguationHtml).toContain(">17:00<")
+    expect(sameDayDisambiguationHtml).toContain("height:5%") // minimum visible bar height for 2% score
+    expect(sameDayDisambiguationHtml).toContain("trajectory-avg-line")
+
+    const emptyTrajectoryHtml = renderToStaticMarkup(
+      <TestTrajectoryCard
+        workspaceSlug="prep"
+        points={[]}
+        examOptions={[]}
+        nowIso={NOW_ISO}
+        pendingSubmission={null}
+        hasAssessments={true}
+        hasExamPrep={false}
+      />
+    )
+    expect(emptyTrajectoryHtml).toContain("No evaluated or logged tests yet")
+    expectAllLinksClippedRelative(emptyTrajectoryHtml)
+  })
+
+  test("every Workspace Home component link with NavigationLinkFeedback renders relative overflow-hidden", () => {
+    expectAllLinksClippedRelative(
+      renderToStaticMarkup(
+        <WorkspaceCockpitHeader
+          workspaceName="Prep Hub"
+          workspaceSlug="prep"
+          examCount={0}
+          activeConnections={0}
+          hasExamPrep={true}
+          canEdit={true}
+        />
+      )
+    )
+
+    expectAllLinksClippedRelative(
+      renderToStaticMarkup(<ExamHorizonCard workspaceSlug="prep" exam={exam1} />)
+    )
+
+    expectAllLinksClippedRelative(
+      renderToStaticMarkup(
+        <ReadyTestsCard
+          workspaceSlug="prep"
+          readyTests={sampleReadyTests}
+          canEdit={true}
+        />
+      )
+    )
+
+    expectAllLinksClippedRelative(
+      renderToStaticMarkup(
+        <ReadyTestsCard workspaceSlug="prep" readyTests={[]} canEdit={true} />
+      )
+    )
+
+    expectAllLinksClippedRelative(
+      renderToStaticMarkup(
+        <UpcomingTestsCard
+          workspaceSlug="prep"
+          activeExamId="exam-csit"
+          today="2026-12-17"
+          scheduledTests={[
+            {
+              id: "sched-1",
+              title: "Topic Quiz",
+              scope: "subject",
+              status: "scheduled",
+              scheduledFor: "2026-12-17",
+              durationMinutes: 30,
+              totalMarks: 25,
+              examId: "exam-csit",
+              examTitle: "GATE CSIT",
+              subjectId: "subj-1",
+              subjectTitle: "Algorithms",
+              href: "/workspace/prep/exam-prep/exam-csit/subjects/subj-1?stage=test",
+            },
+          ]}
+        />
+      )
+    )
+
+    expectAllLinksClippedRelative(
+      renderToStaticMarkup(
+        <UpcomingTestsCard
+          workspaceSlug="prep"
+          activeExamId="exam-csit"
+          today="2026-12-17"
+          scheduledTests={[]}
+        />
+      )
+    )
+
+    expectAllLinksClippedRelative(
+      renderToStaticMarkup(
+        <WorkspaceHomeView
+          data={{
+            workspace: {
+              id: "ws-1",
+              userId: "u-1",
+              name: "Prep Hub",
+              slug: "prep",
+              kind: "PERSONAL",
+              role: "OWNER",
+              timezone: "Asia/Kolkata",
+            },
+            installations: [],
+            hasExamPrep: false,
+            hasAssessments: false,
+            activeAttempt: null,
+            today: "2026-12-17",
+            exams: [],
+            trajectoryTests: [],
+            readyTests: [],
+            scheduledTests: [],
+            pendingSubmission: null,
+          }}
+        />
+      )
+    )
   })
 
   test("WorkspaceLoading skeleton exposes accessible status and motion-reduce classes", () => {

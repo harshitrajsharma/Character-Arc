@@ -1,23 +1,32 @@
 "use client"
 
-import { useId, useState } from "react"
+import { useMemo, useState } from "react"
 import Link from "next/link"
-import {
-  ArrowRightIcon,
-  BarChart3Icon,
-  ClockIcon,
-  SparklesIcon,
-} from "lucide-react"
+import { ArrowRightIcon, BarChart3Icon, ClockIcon } from "lucide-react"
 import { NavigationLinkFeedback } from "@/components/navigation/navigation-link-feedback"
 import { AttemptScoreValue } from "@/components/tools/mock-tests/attempt-presentation"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { formatAttemptDate } from "@/lib/dates/attempt-date"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { formatAttemptDate, formatAttemptTime } from "@/lib/dates/attempt-date"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { cn } from "@/lib/utils"
 import {
   computeTrajectoryStats,
-  type CockpitAttemptItem,
+  filterTrajectoryPoints,
+  formatTrajectoryAxisLabels,
+  getDefaultTrajectoryRange,
+  type TrajectoryTestKind,
+  type TrajectoryTimeRange,
+  type TrajectoryTypeFilter,
+  type UnifiedTestTrajectoryPoint,
 } from "@/lib/workspaces/workspace-home-cockpit"
 
 type PendingSubmissionReceipt = {
@@ -29,148 +38,606 @@ type PendingSubmissionReceipt = {
   processing: string | null
 }
 
-type PlottedPoint = {
-  attempt: CockpitAttemptItem
-  x: number
-  y: number
-  displayPercent: number
-  shortDate: string
-  isLowScore: boolean
+type ExamOption = {
+  id: string
+  title: string
 }
 
-const CHART_WIDTH = 360
-const CHART_HEIGHT = 112
-const PLOT_LEFT = 34
-const PLOT_RIGHT = 344
-const PLOT_TOP = 14
-const PLOT_BOTTOM = 94
+const TIME_RANGE_OPTIONS: ReadonlyArray<{
+  value: TrajectoryTimeRange
+  label: string
+}> = [
+  { value: "7d", label: "7d" },
+  { value: "14d", label: "14d" },
+  { value: "30d", label: "30d" },
+  { value: "all", label: "All" },
+]
 
-const axisDateFormatter = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-})
+const TYPE_FILTER_OPTIONS: ReadonlyArray<{
+  value: TrajectoryTypeFilter
+  label: string
+}> = [
+  { value: "all", label: "All types" },
+  { value: "cbt", label: "CBT Mock" },
+  { value: "subject", label: "Subject" },
+  { value: "chapter", label: "Chapter" },
+  { value: "multi_chapter", label: "Multi-chapter" },
+]
 
-function formatAxisDate(iso: string): string {
-  const parsed = new Date(iso)
-  return Number.isNaN(parsed.getTime()) ? "—" : axisDateFormatter.format(parsed)
+const KIND_META: Record<
+  TrajectoryTestKind,
+  { label: string; badgeClass: string }
+> = {
+  cbt: {
+    label: "CBT",
+    badgeClass: "bg-brand-violet-soft text-brand-violet-ink",
+  },
+  subject: {
+    label: "Subject",
+    badgeClass: "bg-brand-neon-soft text-brand-neon-ink",
+  },
+  chapter: {
+    label: "Chapter",
+    badgeClass: "bg-brand-amber-soft text-brand-amber-ink",
+  },
+  multi_chapter: {
+    label: "Multi-ch",
+    badgeClass: "bg-brand-cyan-soft text-brand-cyan-ink",
+  },
 }
 
-function plotTrajectoryPoints(
-  attempts: readonly CockpitAttemptItem[]
-): PlottedPoint[] {
-  if (attempts.length === 0) return []
-  const percentages = attempts.map((attempt) => attempt.percentage ?? 0)
-  const minVal = Math.min(0, ...percentages)
-  const maxVal = Math.max(100, ...percentages)
-  const range = Math.max(1, maxVal - minVal)
-
-  return attempts.map((attempt, index) => {
-    const rawPct = attempt.percentage ?? 0
-    const x =
-      attempts.length === 1
-        ? (PLOT_LEFT + PLOT_RIGHT) / 2
-        : PLOT_LEFT +
-          (index / (attempts.length - 1)) * (PLOT_RIGHT - PLOT_LEFT)
-    const normalizedY = (rawPct - minVal) / range
-    const y = PLOT_BOTTOM - normalizedY * (PLOT_BOTTOM - PLOT_TOP)
-
-    return {
-      attempt,
-      x: Math.round(x * 10) / 10,
-      y: Math.round(y * 10) / 10,
-      displayPercent: Math.round(rawPct),
-      shortDate: formatAxisDate(attempt.evaluatedAt ?? attempt.startedAt),
-      isLowScore: attempt.percentage !== null && attempt.percentage < 40,
-    }
-  })
-}
+const LOW_SCORE_THRESHOLD = 25
 
 export function TestTrajectoryCard({
   workspaceSlug,
-  attempts,
+  points,
+  examOptions,
+  nowIso,
+  timeZone = "Asia/Kolkata",
   pendingSubmission,
   hasAssessments,
-  onSelectCustomMock,
-  initialSelectedAttemptId,
+  hasExamPrep,
+  initialSelectedId,
 }: {
   workspaceSlug: string
-  attempts: readonly CockpitAttemptItem[]
+  points: readonly UnifiedTestTrajectoryPoint[]
+  examOptions: readonly ExamOption[]
+  nowIso: string
+  timeZone?: string
   pendingSubmission: PendingSubmissionReceipt | null
   hasAssessments: boolean
-  onSelectCustomMock?: () => void
-  initialSelectedAttemptId?: string
+  hasExamPrep: boolean
+  initialSelectedId?: string
 }) {
-  const gradientId = useId()
-  const [selectedAttemptId, setSelectedAttemptId] = useState<string | null>(
-    initialSelectedAttemptId ?? null
+  const defaultRange = useMemo(
+    () => getDefaultTrajectoryRange(points, nowIso),
+    [points, nowIso]
   )
 
-  const stats = computeTrajectoryStats(attempts)
-  const plotted = plotTrajectoryPoints(attempts)
-  const selectedAttempt =
-    attempts.find((attempt) => attempt.id === selectedAttemptId) ??
-    attempts[attempts.length - 1] ??
+  const [range, setRange] = useState<TrajectoryTimeRange>(defaultRange)
+  const [typeFilter, setTypeFilter] = useState<TrajectoryTypeFilter>("all")
+  const [examFilter, setExamFilter] = useState<string>("all")
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialSelectedId ?? null
+  )
+
+  const examFilterItems = useMemo(() => {
+    const byId = new Map<string, string>()
+    for (const opt of examOptions) {
+      byId.set(opt.id, opt.title)
+    }
+    for (const point of points) {
+      if (point.examId && point.examTitle && !byId.has(point.examId)) {
+        byId.set(point.examId, point.examTitle)
+      }
+    }
+    const items = Array.from(byId, ([value, label]) => ({ value, label }))
+    if (items.length <= 1) return []
+    return [{ value: "all", label: "All exams" }, ...items]
+  }, [examOptions, points])
+
+  const filtered = useMemo(
+    () =>
+      filterTrajectoryPoints(points, {
+        range,
+        typeFilter,
+        examFilter,
+        nowIso,
+      }),
+    [points, range, typeFilter, examFilter, nowIso]
+  )
+
+  const stats = useMemo(() => computeTrajectoryStats(filtered), [filtered])
+  const axisLabels = useMemo(
+    () => formatTrajectoryAxisLabels(filtered, timeZone),
+    [filtered, timeZone]
+  )
+
+  const selectedPoint =
+    filtered.find((point) => point.id === selectedId) ??
+    filtered[filtered.length - 1] ??
     null
 
-  const minAxisLabel = `${Math.round(Math.min(0, ...attempts.map((a) => a.percentage ?? 0)))}%`
-  const maxAxisLabel = `${Math.round(Math.max(100, ...attempts.map((a) => a.percentage ?? 0)))}%`
-
-  const linePath =
-    plotted.length > 1
-      ? plotted
-          .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`)
-          .join(" ")
-      : ""
-  const areaPath =
-    plotted.length > 1
-      ? `${linePath} L ${plotted[plotted.length - 1].x} ${PLOT_BOTTOM} L ${plotted[0].x} ${PLOT_BOTTOM} Z`
-      : ""
-
   const assessmentsHome = workspaceRoutes.mockTests.home(workspaceSlug)
-  const attemptHistoryHref = `${assessmentsHome}?tab=attempts`
+  const hasActiveFilters =
+    range !== defaultRange || typeFilter !== "all" || examFilter !== "all"
+
+  const avgClampedPct =
+    stats.avgPercent !== null
+      ? Math.max(0, Math.min(100, stats.avgPercent))
+      : null
+
+  function resetFilters() {
+    setRange(defaultRange)
+    setTypeFilter("all")
+    setExamFilter("all")
+    setSelectedId(null)
+  }
 
   return (
     <section
       aria-labelledby="test-trajectory-heading"
-      className="overflow-hidden rounded-2xl border border-border bg-card"
+      className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card"
     >
-      <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
-        <div className="min-w-0">
-          <h2
-            id="test-trajectory-heading"
-            className="font-heading text-base font-semibold text-foreground"
-          >
-            Test Trajectory
-          </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Recent evaluated scores and quick answer review.
-          </p>
+      {/* Segment 1: Single Unified Header & Filter Toolbar */}
+      <div className="flex flex-col gap-3 p-4 sm:px-5 sm:py-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2
+              id="test-trajectory-heading"
+              className="font-heading text-base font-semibold tracking-tight text-foreground"
+            >
+              Test trajectory
+            </h2>
+            <span className="rounded-lg bg-muted px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums">
+              {filtered.length} {filtered.length === 1 ? "test" : "tests"}
+            </span>
+          </div>
+
+          {hasAssessments ? (
+            <Link
+              href={assessmentsHome}
+              className="relative inline-flex h-8 shrink-0 items-center gap-1 overflow-hidden rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none lg:hidden"
+            >
+              <span>All tests</span>
+              <ArrowRightIcon className="size-3.5" aria-hidden="true" />
+              <NavigationLinkFeedback />
+            </Link>
+          ) : null}
         </div>
 
-        {hasAssessments ? (
-          <Link
-            href={attemptHistoryHref}
-            className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground motion-reduce:transition-none"
-          >
-            <span>All tests</span>
-            <ArrowRightIcon className="size-3.5" aria-hidden="true" />
-            <NavigationLinkFeedback />
-          </Link>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {points.length > 0 ? (
+            <>
+              <div
+                role="group"
+                aria-label="Time range"
+                className="inline-flex h-8 items-center rounded-lg border border-border bg-muted/50 p-0.5"
+              >
+                {TIME_RANGE_OPTIONS.map((option) => {
+                  const isSelected = option.value === range
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        setRange(option.value)
+                        setSelectedId(null)
+                      }}
+                      className={cn(
+                        "inline-flex h-full items-center rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
+                        isSelected
+                          ? "bg-card font-semibold text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div
+                className={cn(
+                  "grid w-full gap-2 sm:flex sm:w-auto sm:items-center",
+                  examFilterItems.length > 1 ? "grid-cols-2" : "grid-cols-1"
+                )}
+              >
+                <Select
+                  items={[...TYPE_FILTER_OPTIONS]}
+                  value={typeFilter}
+                  onValueChange={(next) => {
+                    if (!next) return
+                    setTypeFilter(next as TrajectoryTypeFilter)
+                    setSelectedId(null)
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    aria-label="Filter by test type"
+                    className="h-8! w-full justify-between rounded-lg! border-border bg-muted/50 px-2.5 text-xs font-medium text-foreground sm:w-auto"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end" alignItemWithTrigger={false}>
+                    <SelectGroup>
+                      {TYPE_FILTER_OPTIONS.map((opt) => (
+                        <SelectItem
+                          key={opt.value}
+                          value={opt.value}
+                          className="text-xs"
+                        >
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+
+                {examFilterItems.length > 1 ? (
+                  <Select
+                    items={examFilterItems}
+                    value={examFilter}
+                    onValueChange={(next) => {
+                      if (!next) return
+                      setExamFilter(next)
+                      setSelectedId(null)
+                    }}
+                  >
+                    <SelectTrigger
+                      size="sm"
+                      aria-label="Filter by exam"
+                      className="h-8! w-full justify-between rounded-lg! border-border bg-muted/50 px-2.5 text-xs font-medium text-foreground sm:max-w-44 sm:w-auto"
+                    >
+                      <SelectValue className="truncate" />
+                    </SelectTrigger>
+                    <SelectContent align="end" alignItemWithTrigger={false}>
+                      <SelectGroup>
+                        {examFilterItems.map((opt) => (
+                          <SelectItem
+                            key={opt.value}
+                            value={opt.value}
+                            className="text-xs"
+                          >
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+
+          {hasAssessments ? (
+            <Link
+              href={assessmentsHome}
+              className="relative hidden h-8 shrink-0 items-center gap-1 overflow-hidden rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none lg:inline-flex"
+            >
+              <span>All tests</span>
+              <ArrowRightIcon className="size-3.5" aria-hidden="true" />
+              <NavigationLinkFeedback />
+            </Link>
+          ) : null}
+        </div>
       </div>
 
+      {/* Segment 2: Split Body (Left KPI Rail + Right Full-Width Rounded Bar Chart) */}
+      <div className="grid grid-cols-1 divide-y divide-border lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+        {/* Left KPI Rail: left-aligned */}
+        <div className="grid grid-cols-3 divide-x divide-border lg:col-span-3 lg:grid-cols-1 lg:divide-x-0 lg:divide-y">
+          <div className="px-3.5 py-3 text-left lg:px-5 lg:py-4">
+            <p className="text-[11px] font-medium text-muted-foreground">
+              Average
+            </p>
+            <p className="mt-1 font-mono text-xl font-semibold tracking-tight text-foreground tabular-nums lg:text-2xl">
+              {stats.avgPercent !== null ? `${stats.avgPercent}%` : "—"}
+            </p>
+          </div>
+
+          <div className="px-3.5 py-3 text-left lg:px-5 lg:py-4">
+            <p className="text-[11px] font-medium text-muted-foreground">
+              Best score
+            </p>
+            <p
+              className={cn(
+                "mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums lg:text-2xl",
+                stats.bestPercent !== null
+                  ? "text-success-ink"
+                  : "text-foreground"
+              )}
+            >
+              {stats.bestPercent !== null ? `${stats.bestPercent}%` : "—"}
+            </p>
+          </div>
+
+          <div className="px-3.5 py-3 text-left lg:px-5 lg:py-4">
+            <p className="text-[11px] font-medium text-muted-foreground">
+              Tests taken
+            </p>
+            <p className="mt-1 font-mono text-xl font-semibold tracking-tight text-foreground tabular-nums lg:text-2xl">
+              {stats.totalCount}
+            </p>
+            <p className="mt-0.5 hidden font-mono text-[11px] text-muted-foreground tabular-nums lg:block">
+              {stats.cbtCount} CBT · {stats.loggedCount} logged
+            </p>
+          </div>
+        </div>
+
+        {/* Right Full-Width Rounded Bar Chart */}
+        <div className="p-4 sm:p-5 lg:col-span-9">
+          {points.length === 0 ? (
+            <div className="flex h-52 flex-col items-start justify-center gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                  <BarChart3Icon className="size-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    No evaluated or logged tests yet
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Take a CBT assessment or log subject test scores to track
+                    your progress.
+                  </p>
+                </div>
+              </div>
+
+              {hasAssessments ? (
+                <Link
+                  href={assessmentsHome}
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "relative h-8 shrink-0 overflow-hidden rounded-lg text-xs motion-reduce:transition-none"
+                  )}
+                >
+                  Open Assessments
+                  <NavigationLinkFeedback />
+                </Link>
+              ) : hasExamPrep ? (
+                <Link
+                  href={workspaceRoutes.examPrep.home(workspaceSlug)}
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "relative h-8 shrink-0 overflow-hidden rounded-lg text-xs motion-reduce:transition-none"
+                  )}
+                >
+                  Open Exam Prep
+                  <NavigationLinkFeedback />
+                </Link>
+              ) : null}
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="flex h-52 flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-muted-foreground">
+                No tests match these filters
+              </p>
+              {hasActiveFilters ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={resetFilters}
+                  className="h-8 rounded-lg text-xs motion-reduce:transition-none"
+                >
+                  Reset filters
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <div
+              className="flex h-52 w-full items-stretch"
+              role="group"
+              aria-label={`Test scores bar chart across ${filtered.length} ${filtered.length === 1 ? "test" : "tests"}`}
+            >
+              {/* Y-axis labels aligned to 100%, 50%, 0% plot area */}
+              <div
+                aria-hidden="true"
+                className="flex w-8 shrink-0 flex-col justify-between pt-5 pb-6 text-right font-mono text-[10px] leading-none text-muted-foreground tabular-nums select-none"
+              >
+                <span>100%</span>
+                <span>50%</span>
+                <span>0%</span>
+              </div>
+
+              {/* Full-width plot area + horizontally scrollable bars when >10 tests */}
+              <div className="relative flex min-w-0 flex-1 flex-col pl-2">
+                {/* Guide lines & Average reference line */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-5 right-0 bottom-6 left-2"
+                >
+                  <div className="absolute inset-x-0 top-0 border-t border-dashed border-border" />
+                  <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-border" />
+                  <div className="absolute inset-x-0 bottom-0 border-b border-border" />
+
+                  {filtered.length >= 2 && avgClampedPct !== null ? (
+                    <div
+                      data-testid="trajectory-avg-line"
+                      className="absolute inset-x-0 border-t border-dashed border-brand-violet/75"
+                      style={{ bottom: `${avgClampedPct}%` }}
+                    >
+                      <span
+                        className={cn(
+                          "absolute right-0 rounded-md bg-brand-violet-soft px-1.5 py-0.5 font-mono text-[10px] leading-tight font-semibold text-brand-violet-ink tabular-nums",
+                          avgClampedPct >= 86
+                            ? "top-1"
+                            : "-translate-y-full -mt-0.5"
+                        )}
+                      >
+                        Avg {stats.avgPercent}%
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Interactive Rounded Bars */}
+                <div
+                  className={cn(
+                    "relative z-10 flex h-full w-full items-end gap-2 sm:gap-2.5",
+                    filtered.length > 10 &&
+                      "scrollbar-none overflow-x-auto [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                  )}
+                >
+                  {filtered.map((point, index) => {
+                    const isSelected = selectedPoint?.id === point.id
+                    const rawPct = point.percentage ?? 0
+                    const clampedBarPct = Math.max(5, Math.min(100, rawPct))
+                    const displayPct = Math.round(rawPct)
+                    const isLowScore = rawPct < LOW_SCORE_THRESHOLD
+                    const axisLabel = axisLabels[index] ?? "—"
+
+                    return (
+                      <button
+                        key={point.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        aria-label={`Select ${point.title}: ${displayPct}% (${axisLabel})`}
+                        onClick={() => setSelectedId(point.id)}
+                        className={cn(
+                          "group flex h-full flex-col items-center justify-end rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
+                          filtered.length > 10
+                            ? "w-11 shrink-0"
+                            : "min-w-0 flex-1"
+                        )}
+                      >
+                        {/* Exact 100%-to-0% plot track with % label directly above bar */}
+                        <div className="relative mt-5 w-full flex-1">
+                          <span
+                            className={cn(
+                              "pointer-events-none absolute inset-x-0 mb-1 text-center font-mono text-[11px] leading-none tabular-nums transition-colors motion-reduce:transition-none",
+                              isSelected
+                                ? "font-semibold text-foreground"
+                                : "text-muted-foreground group-hover:text-foreground"
+                            )}
+                            style={{ bottom: `${clampedBarPct}%` }}
+                          >
+                            {displayPct}%
+                          </span>
+
+                          <div
+                            className={cn(
+                              "absolute inset-x-0 bottom-0 rounded-t-md transition-colors motion-reduce:transition-none",
+                              isSelected
+                                ? isLowScore
+                                  ? "bg-destructive ring-2 ring-destructive/30 ring-offset-1 ring-offset-card"
+                                  : "bg-brand-violet ring-2 ring-brand-violet/30 ring-offset-1 ring-offset-card"
+                                : isLowScore
+                                  ? "border border-b-0 border-destructive/50 bg-destructive/30 group-hover:bg-destructive/45"
+                                  : "border border-b-0 border-brand-violet-line bg-brand-violet/30 group-hover:bg-brand-violet/45"
+                            )}
+                            style={{ height: `${clampedBarPct}%` }}
+                          />
+                        </div>
+
+                        <span
+                          className={cn(
+                            "flex h-6 w-full items-center justify-center truncate font-mono text-[10px] leading-none tabular-nums",
+                            isSelected
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground"
+                          )}
+                        >
+                          {axisLabel}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Segment 3: Selected Test Inspector Footer */}
+      {selectedPoint ? (
+        <div
+          data-testid="selected-test-inspector"
+          className="flex flex-col gap-3 bg-muted/25 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <Badge
+                variant="secondary"
+                className={cn(
+                  "rounded-lg px-2 py-0 text-[11px] font-medium",
+                  KIND_META[selectedPoint.kind].badgeClass
+                )}
+              >
+                {KIND_META[selectedPoint.kind].label}
+              </Badge>
+              <time dateTime={selectedPoint.dateIso}>
+                {formatAttemptDate(selectedPoint.dateIso)} ·{" "}
+                {formatAttemptTime(selectedPoint.dateIso)}
+              </time>
+              {selectedPoint.examTitle || selectedPoint.subjectTitle ? (
+                <span className="truncate">
+                  ·{" "}
+                  {[selectedPoint.examTitle, selectedPoint.subjectTitle]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-1 truncate text-sm font-semibold text-foreground">
+              {selectedPoint.title}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
+            <Badge
+              variant="secondary"
+              className={cn(
+                "rounded-lg font-mono text-xs tabular-nums",
+                selectedPoint.percentage !== null &&
+                  selectedPoint.percentage < LOW_SCORE_THRESHOLD
+                  ? "bg-destructive/10 text-destructive"
+                  : "bg-brand-violet-soft text-brand-violet-ink"
+              )}
+            >
+              <AttemptScoreValue
+                score={selectedPoint.score}
+                maxScore={selectedPoint.maxScore}
+              />
+              {selectedPoint.percentage !== null
+                ? ` · ${Math.round(selectedPoint.percentage)}%`
+                : null}
+            </Badge>
+
+            <Link
+              href={selectedPoint.href}
+              className="relative inline-flex h-8 shrink-0 items-center gap-1 overflow-hidden rounded-lg px-2.5 text-xs font-medium text-brand-violet-ink transition-colors hover:bg-brand-violet-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
+            >
+              <span>
+                {selectedPoint.source === "cbt"
+                  ? "View analysis"
+                  : "Open subject"}
+              </span>
+              <ArrowRightIcon className="size-3.5" aria-hidden="true" />
+              <NavigationLinkFeedback />
+            </Link>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Conditional Pending Submission Status Strip */}
       {pendingSubmission ? (
         <Link
           href={workspaceRoutes.mockTests.analysis(
             workspaceSlug,
             pendingSubmission.id
           )}
-          className="flex items-center justify-between gap-3 border-b border-border bg-brand-amber-soft px-5 py-3 text-xs text-brand-amber-ink transition-opacity hover:opacity-90 motion-reduce:transition-none"
+          className="relative flex items-center justify-between gap-3 overflow-hidden bg-brand-amber-soft px-4 py-2.5 text-xs text-brand-amber-ink transition-opacity hover:opacity-90 motion-reduce:transition-none sm:px-5"
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <ClockIcon className="size-4 shrink-0" aria-hidden="true" />
             <div className="min-w-0">
-              <p className="truncate font-semibold">{pendingSubmission.title}</p>
+              <p className="truncate font-semibold">
+                {pendingSubmission.title}
+              </p>
               <p className="truncate opacity-85">
                 {pendingSubmission.processing === "scheduled"
                   ? "Result scheduled for release"
@@ -181,307 +648,6 @@ export function TestTrajectoryCard({
           <ArrowRightIcon className="size-3.5 shrink-0" aria-hidden="true" />
           <NavigationLinkFeedback />
         </Link>
-      ) : null}
-
-      {attempts.length > 0 && selectedAttempt ? (
-        <>
-          {/* Integrated 3-column summary strip (no nested card) */}
-          <div className="grid grid-cols-3 divide-x divide-border border-b border-border bg-muted/20 text-center">
-            <div className="px-2 py-2.5">
-              <p className="text-[11px] font-medium text-muted-foreground">
-                Average
-              </p>
-              <p className="mt-0.5 font-heading text-lg font-semibold text-foreground tabular-nums">
-                {stats.avgPercent !== null ? `${stats.avgPercent}%` : "—"}
-              </p>
-            </div>
-            <div className="px-2 py-2.5">
-              <p className="text-[11px] font-medium text-muted-foreground">
-                Best
-              </p>
-              <p className="mt-0.5 font-heading text-lg font-semibold text-foreground tabular-nums">
-                {stats.bestPercent !== null ? `${stats.bestPercent}%` : "—"}
-              </p>
-            </div>
-            <div className="px-2 py-2.5">
-              <p className="text-[11px] font-medium text-muted-foreground">
-                Attempts
-              </p>
-              <p className="mt-0.5 font-heading text-lg font-semibold text-foreground tabular-nums">
-                {stats.attemptCount}
-              </p>
-            </div>
-          </div>
-
-          {plotted.length > 1 ? (
-            <div className="px-5 pt-4 pb-3">
-              <svg
-                viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-                className="h-28 w-full overflow-visible"
-                role="img"
-                aria-label={`Score trajectory across last ${attempts.length} evaluated attempts`}
-              >
-                <defs>
-                  <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                    <stop
-                      offset="0%"
-                      stopColor="var(--brand-violet)"
-                      stopOpacity="0.22"
-                    />
-                    <stop
-                      offset="100%"
-                      stopColor="var(--brand-violet)"
-                      stopOpacity="0.01"
-                    />
-                  </linearGradient>
-                </defs>
-
-                {[
-                  { y: PLOT_TOP, label: maxAxisLabel },
-                  { y: (PLOT_TOP + PLOT_BOTTOM) / 2, label: "50%" },
-                  { y: PLOT_BOTTOM, label: minAxisLabel },
-                ].map((tick) => (
-                  <g key={tick.y}>
-                    <text
-                      x={0}
-                      y={tick.y + 3}
-                      className="fill-muted-foreground font-mono text-[9px]"
-                    >
-                      {tick.label}
-                    </text>
-                    <line
-                      x1={PLOT_LEFT}
-                      x2={PLOT_RIGHT}
-                      y1={tick.y}
-                      y2={tick.y}
-                      stroke="var(--border)"
-                      strokeDasharray="3 3"
-                      strokeWidth="1"
-                    />
-                  </g>
-                ))}
-
-                <path d={areaPath} fill={`url(#${gradientId})`} />
-                <path
-                  d={linePath}
-                  fill="none"
-                  stroke="var(--brand-violet)"
-                  strokeWidth="2.25"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-
-                {plotted.map((point) => {
-                  const isSelected = point.attempt.id === selectedAttempt.id
-                  return (
-                    <g
-                      key={point.attempt.id}
-                      onClick={() => setSelectedAttemptId(point.attempt.id)}
-                      className="cursor-pointer"
-                    >
-                      {isSelected ? (
-                        <circle
-                          cx={point.x}
-                          cy={point.y}
-                          r={8.5}
-                          fill="none"
-                          stroke="var(--brand-violet)"
-                          strokeOpacity="0.4"
-                          strokeWidth="2"
-                        />
-                      ) : null}
-                      <circle
-                        cx={point.x}
-                        cy={point.y}
-                        r={isSelected ? 5 : 4}
-                        fill={
-                          point.isLowScore
-                            ? "var(--destructive)"
-                            : "var(--brand-violet)"
-                        }
-                        stroke="var(--card)"
-                        strokeWidth="2"
-                      />
-                    </g>
-                  )
-                })}
-              </svg>
-
-              {/* X-axis date & percentage point selectors */}
-              <div
-                className="mt-1 grid gap-1"
-                style={{
-                  gridTemplateColumns: `repeat(${plotted.length}, minmax(0, 1fr))`,
-                }}
-                role="group"
-                aria-label="Select evaluated attempt"
-              >
-                {plotted.map((point) => {
-                  const isSelected = point.attempt.id === selectedAttempt.id
-                  return (
-                    <button
-                      key={point.attempt.id}
-                      type="button"
-                      aria-pressed={isSelected}
-                      aria-label={`Select ${point.attempt.title}: ${point.displayPercent}%`}
-                      onClick={() => setSelectedAttemptId(point.attempt.id)}
-                      className={cn(
-                        "flex min-h-9 flex-col items-center justify-center rounded-md px-1 py-1 text-center transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
-                        isSelected
-                          ? "bg-brand-violet-soft font-semibold text-brand-violet-ink"
-                          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                      )}
-                    >
-                      <span className="font-mono text-[11px] leading-tight tabular-nums">
-                        {point.displayPercent}%
-                      </span>
-                      <span className="truncate text-[10px] leading-tight opacity-80">
-                        {point.shortDate}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          ) : (
-            <p className="px-5 pt-3.5 text-xs text-muted-foreground">
-              One evaluated attempt recorded. Complete another test to compare
-              progress over time.
-            </p>
-          )}
-
-          {/* Divider-separated Attempt Inspector band */}
-          <div
-            data-testid="selected-attempt-inspector"
-            className="mt-3 border-t border-border bg-muted/15 px-5 py-4"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs text-muted-foreground">
-                  {formatAttemptDate(
-                    selectedAttempt.evaluatedAt ?? selectedAttempt.startedAt
-                  )}
-                </p>
-                <p className="mt-0.5 truncate text-sm font-semibold text-foreground">
-                  {selectedAttempt.title}
-                </p>
-              </div>
-              <Badge
-                variant="secondary"
-                className={cn(
-                  "shrink-0 rounded-full font-mono text-xs tabular-nums",
-                  selectedAttempt.percentage !== null &&
-                    selectedAttempt.percentage < 40
-                    ? "bg-destructive/10 text-destructive"
-                    : "bg-brand-violet-soft text-brand-violet-ink"
-                )}
-              >
-                {selectedAttempt.percentage !== null
-                  ? `${Math.round(selectedAttempt.percentage)}%`
-                  : "Evaluated"}
-              </Badge>
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                <span className="font-mono font-semibold text-foreground tabular-nums">
-                  <AttemptScoreValue
-                    score={selectedAttempt.score}
-                    maxScore={selectedAttempt.maxScore}
-                  />
-                </span>
-                {selectedAttempt.correctCount !== null &&
-                selectedAttempt.incorrectCount !== null ? (
-                  <span className="font-mono tabular-nums">
-                    · {selectedAttempt.correctCount} right /{" "}
-                    {selectedAttempt.incorrectCount} wrong
-                  </span>
-                ) : null}
-              </div>
-
-              <Link
-                href={selectedAttempt.href}
-                className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-brand-violet-ink transition-colors hover:bg-brand-violet-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
-              >
-                <span>View analysis</span>
-                <ArrowRightIcon className="size-3.5" aria-hidden="true" />
-                <NavigationLinkFeedback />
-              </Link>
-            </div>
-          </div>
-        </>
-      ) : (
-        <div className="flex flex-col items-start gap-3 px-5 py-6">
-          <div className="flex items-center gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-              <BarChart3Icon className="size-4" aria-hidden="true" />
-            </span>
-            <div>
-              <p className="text-sm font-medium text-foreground">
-                No evaluated tests yet
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Finish an assessment or draft a targeted practice mock to plot
-                your score trend.
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            {onSelectCustomMock ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={onSelectCustomMock}
-                className="min-h-9 gap-1.5 rounded-full"
-              >
-                <SparklesIcon className="size-3.5" aria-hidden="true" />
-                <span>Custom Mock in AI Assistant</span>
-              </Button>
-            ) : null}
-            {hasAssessments ? (
-              <Link
-                href={assessmentsHome}
-                className={cn(
-                  buttonVariants({ variant: "outline", size: "sm" }),
-                  "min-h-9 rounded-full"
-                )}
-              >
-                Open Assessments
-                <NavigationLinkFeedback />
-              </Link>
-            ) : (
-              <Link
-                href={workspaceRoutes.tools.detail("mock-tests")}
-                className={cn(
-                  buttonVariants({ variant: "outline", size: "sm" }),
-                  "min-h-9 rounded-full"
-                )}
-              >
-                Explore Mock Tests
-                <NavigationLinkFeedback />
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
-
-      {hasAssessments ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3 text-xs">
-          <Link
-            href={workspaceRoutes.mockTests.questions(workspaceSlug)}
-            className="font-medium text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none"
-          >
-            Question bank
-            <NavigationLinkFeedback />
-          </Link>
-          <Link
-            href={attemptHistoryHref}
-            className="font-medium text-muted-foreground transition-colors hover:text-foreground motion-reduce:transition-none"
-          >
-            Attempt history
-            <NavigationLinkFeedback />
-          </Link>
-        </div>
       ) : null}
     </section>
   )

@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { WorkspaceHomeView } from "@/components/workspace/workspace-home"
-import { buildActiveExamSnapshot } from "@/lib/workspaces/workspace-home-cockpit"
+import { buildExamHorizonSummary } from "@/lib/workspaces/workspace-home-cockpit"
 import type { SubjectWithRelations } from "@/types/progressapp/domain"
 import {
   getAssessmentDestination,
@@ -31,149 +31,112 @@ const data: WorkspaceHomeData = {
   hasAssessments: true,
   activeAttempt: null,
   today: "2026-11-12",
-  selectedExamId: "exam",
+  nowIso: "2026-11-12T06:00:00.000Z",
   scheduledTests: [],
-  studyQueue: [],
-  recentAttempts: [
+  readyTests: [
+    {
+      id: "draft",
+      title: "Mock Paper #1",
+      durationMinutes: 60,
+      totalMarks: 60,
+      questionCount: 30,
+      isUntaken: true,
+      href: "/assessments/start/my%20space/draft",
+    },
+  ],
+  trajectoryTests: [
     {
       id: "result",
-      assessmentId: "paper",
+      source: "cbt",
+      kind: "cbt",
+      examId: "exam",
+      examTitle: "GATE DA",
+      subjectTitle: null,
       title: "My completed test",
-      assessmentTitle: "My completed test",
-      isShared: false,
       score: 0,
       maxScore: 60,
       percentage: 0,
-      evaluatedAt: "2026-11-10T00:00:00.000Z",
-      startedAt: "2026-11-10T00:00:00.000Z",
-      submittedAt: "2026-11-10T00:00:00.000Z",
-      durationSeconds: 1800,
-      correctCount: 0,
-      incorrectCount: 0,
-      unansweredCount: 60,
+      dateIso: "2026-11-10T00:00:00.000Z",
       href: "/workspace/my%20space/assessments/attempts/result/analysis",
     },
   ],
-  latestResult: {
-    id: "result",
-    assessmentId: "paper",
-    title: "My completed test",
-    assessmentTitle: "My completed test",
-    isShared: false,
-    score: 0,
-    maxScore: 60,
-    percentage: 0,
-    evaluatedAt: "2026-11-10T00:00:00.000Z",
-    startedAt: "2026-11-10T00:00:00.000Z",
-    submittedAt: "2026-11-10T00:00:00.000Z",
-    durationSeconds: 1800,
-    correctCount: 0,
-    incorrectCount: 0,
-    unansweredCount: 60,
-    href: "/workspace/my%20space/assessments/attempts/result/analysis",
-  },
   pendingSubmission: null,
-  weakTopics: [],
   mcpStatus: { activeConnections: 0 },
   exams: [
-    {
-      id: "exam",
-      title: "GATE DA",
-      examCode: "DA",
-      expectedStartDate: "2026-12-31",
-      officialStartAt: null,
-      scheduleStatus: "expected",
-      daysLeft: 49,
-      dateLabel: "Dec 31, 2026",
-      countdownLabel: "49d left",
-      countdownTone: "upcoming",
-      scheduleStatusLabel: "Expected",
-      updatedAt: "2026-11-10T00:00:00.000Z",
-    },
-  ],
-  activeExam: buildActiveExamSnapshot({
-    exam: {
-      id: "exam",
-      title: "GATE DA",
-      examCode: "DA",
-      expectedStartDate: "2026-12-31",
-      officialStartAt: null,
-      scheduleStatus: "expected",
-    },
-    rawSubjects: [
-      {
-        id: "subject",
-        name: "Linear Algebra",
-        weightage: 15,
-        isRequired: true,
-        expectedMarks: null,
-        foundationLevel: "Beginner",
-        overallProgress: 0,
-        learningProgress: 0,
-        revisionProgress: 0,
-        practiceProgress: 0,
-        testProgress: 0,
-        position: 0,
-        userId: "user",
-        createdAt: new Date("2026-11-01T00:00:00.000Z"),
-        updatedAt: new Date("2026-11-10T00:00:00.000Z"),
-        chapterCount: 1,
-        topicCount: 1,
-        chapters: [
-          {
-            id: "chapter",
-            name: "Eigenvalues",
-            important: true,
-            overallProgress: 0,
-            learningProgress: 0,
-            revisionProgress: 0,
-            practiceProgress: 0,
-            testProgress: 0,
-            position: 0,
-            subjectId: "subject",
-            createdAt: new Date("2026-11-01T00:00:00.000Z"),
-            updatedAt: new Date("2026-11-10T00:00:00.000Z"),
-            topicCount: 1,
-            topics: [
-              {
-                id: "topic-1",
-                name: "Spectral theorem",
-                important: true,
-                learningStatus: true,
-                revisionCount: 0,
-                practiceCount: 0,
-                testCount: 0,
-                position: 0,
-                learningCompletedAt: new Date("2026-11-09T00:00:00.000Z"),
-                lastRevised: null,
-                lastPracticed: null,
-                nextRevision: null,
-                chapterId: "chapter",
-                createdAt: new Date("2026-11-01T00:00:00.000Z"),
-                updatedAt: new Date("2026-11-10T00:00:00.000Z"),
-              },
-            ],
-            testRecords: [],
-            subject: null as unknown as SubjectWithRelations,
-          },
-        ],
-        tests: [],
-        mockTests: [],
+    buildExamHorizonSummary({
+      exam: {
+        id: "exam",
+        title: "GATE DA",
+        examCode: "DA",
+        expectedStartDate: "2026-12-31",
+        officialStartAt: null,
+        scheduleStatus: "expected",
       },
-    ],
-    timeZone: "Asia/Kolkata",
-    referenceDateIso: "2026-11-12",
-    now: new Date("2026-11-12T06:00:00.000Z"),
-  }),
-  papers: [
-    {
-      id: "draft",
-      title: "My draft",
-      status: "draft",
-      questionCount: 30,
-      durationMinutes: 90,
-      totalMarks: 100,
-    },
+      rawSubjects: [
+        {
+          id: "subject",
+          name: "Linear Algebra",
+          weightage: 15,
+          isRequired: true,
+          expectedMarks: null,
+          foundationLevel: "Beginner",
+          overallProgress: 0,
+          learningProgress: 0,
+          revisionProgress: 0,
+          practiceProgress: 0,
+          testProgress: 0,
+          position: 0,
+          userId: "user",
+          createdAt: new Date("2026-11-01T00:00:00.000Z"),
+          updatedAt: new Date("2026-11-10T00:00:00.000Z"),
+          chapterCount: 1,
+          topicCount: 1,
+          chapters: [
+            {
+              id: "chapter",
+              name: "Eigenvalues",
+              important: true,
+              overallProgress: 0,
+              learningProgress: 0,
+              revisionProgress: 0,
+              practiceProgress: 0,
+              testProgress: 0,
+              position: 0,
+              subjectId: "subject",
+              createdAt: new Date("2026-11-01T00:00:00.000Z"),
+              updatedAt: new Date("2026-11-10T00:00:00.000Z"),
+              topicCount: 1,
+              topics: [
+                {
+                  id: "topic-1",
+                  name: "Spectral theorem",
+                  important: true,
+                  learningStatus: true,
+                  revisionCount: 0,
+                  practiceCount: 0,
+                  testCount: 0,
+                  position: 0,
+                  learningCompletedAt: new Date("2026-11-09T00:00:00.000Z"),
+                  lastRevised: null,
+                  lastPracticed: null,
+                  nextRevision: null,
+                  chapterId: "chapter",
+                  createdAt: new Date("2026-11-01T00:00:00.000Z"),
+                  updatedAt: new Date("2026-11-10T00:00:00.000Z"),
+                },
+              ],
+              testRecords: [],
+              subject: null as unknown as SubjectWithRelations,
+            },
+          ],
+          tests: [],
+          mockTests: [],
+        },
+      ],
+      timeZone: "Asia/Kolkata",
+      referenceDateIso: "2026-11-12",
+      now: new Date("2026-11-12T06:00:00.000Z"),
+    }),
   ],
 }
 
@@ -266,13 +229,11 @@ describe("workspace-first navigation", () => {
 })
 
 describe("workspace home outcomes", () => {
-  test("opens subjects and assessment history directly while preserving zero scores", () => {
+  test("opens exams and assessment analysis links directly while preserving zero scores", () => {
     const html = renderToStaticMarkup(<WorkspaceHomeView data={data} />)
-    expect(html).toContain(
-      "/workspace/my%20space/exam-prep/exam/subjects/subject"
-    )
+    expect(html).toContain("/workspace/my%20space/exam-prep/exam")
     expect(html).not.toContain("tab=community")
-    expect(html).toContain("tab=attempts")
+    expect(html).toContain("/workspace/my%20space/assessments")
     expect(html).toContain("0 / 60")
     expect(html).toContain("0%")
     expect(html).not.toContain("Goals &amp; Paths")
@@ -284,7 +245,7 @@ describe("workspace home outcomes", () => {
         data={{
           ...data,
           exams: [],
-          activeExam: null,
+          readyTests: [],
           workspace: { ...data.workspace, role: "VIEWER" },
         }}
       />
@@ -303,14 +264,12 @@ describe("workspace home outcomes", () => {
           hasExamPrep: false,
           hasAssessments: false,
           exams: [],
-          activeExam: null,
-          papers: [],
-          recentAttempts: [],
-          latestResult: null,
+          trajectoryTests: [],
+          readyTests: [],
         }}
       />
     )
-    expect(html).toContain("Set up your study cockpit")
+    expect(html).toContain("Set up your study workspace")
     expect(html).toContain('href="/tools"')
     expect(html).not.toContain('href="/workspace/my%20space/assessments')
     expect(html).not.toContain('href="/workspace/my%20space/exam-prep')
@@ -335,7 +294,7 @@ describe("workspace home outcomes", () => {
     expect(html).toContain("The timer continues")
     expect(html).not.toContain("attempts/new")
     expect(html.indexOf("Current test")).toBeLessThan(
-      html.indexOf("Stage readiness")
+      html.indexOf("49 days left")
     )
   })
 
@@ -344,8 +303,7 @@ describe("workspace home outcomes", () => {
       <WorkspaceHomeView
         data={{
           ...data,
-          recentAttempts: [],
-          latestResult: null,
+          trajectoryTests: [],
           pendingSubmission: {
             id: "pending",
             assessmentId: "paper",

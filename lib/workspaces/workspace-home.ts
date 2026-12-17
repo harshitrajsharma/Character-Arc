@@ -1,23 +1,28 @@
 import "server-only"
 
 import { cache } from "react"
-import { formatDateInTimeZone, formatIsoLocalDate, parseIsoLocalDate } from "@/lib/dates/local-date"
+import {
+  formatDateInTimeZone,
+  formatIsoLocalDate,
+  parseIsoLocalDate,
+} from "@/lib/dates/local-date"
 import { prisma } from "@/lib/prisma"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
-import { getExamDashboardData } from "@/lib/tools/definitions/exam-prep/dashboard-queries"
-import { getWeakTopics } from "@/lib/tools/definitions/mock-tests/repository"
+import { getExamsDashboardSubjectsBatch } from "@/lib/tools/definitions/exam-prep/dashboard-queries"
 import { subjectTestsHref } from "@/lib/tools/exam-prep/assessment-study-context"
-import { formatExamDateAndCountdown } from "@/lib/tools/exam-prep/overview"
 import { gradingStatus } from "@/lib/tools/mock-tests/submission-receipt"
 import {
   getAuthorizedActiveToolInstallations,
   getWorkspaceIdentity,
 } from "./workspace-access"
 import {
-  buildActiveExamSnapshot,
-  buildStudyQueue,
+  buildExamHorizonSummary,
+  mergeAndSortTrajectoryPoints,
   normalizeExamScheduleStatus,
-  type CockpitAttemptItem,
+  normalizeTrajectoryTestScope,
+  prioritizeReadyTests,
+  type HomeExamHorizonItem,
+  type UnifiedTestTrajectoryPoint,
 } from "./workspace-home-cockpit"
 
 function toNumber(value: unknown): number | null {
@@ -34,14 +39,12 @@ function computeAttemptPercentage(
   return Math.round((score / maxScore) * 1000) / 10
 }
 
-export async function getWorkspaceHome(
-  workspaceSlug: string,
-  options?: { selectedExamId?: string }
-) {
+export async function getWorkspaceHome(workspaceSlug: string) {
   const [workspace, installations] = await Promise.all([
     getWorkspaceIdentity(workspaceSlug),
     getAuthorizedActiveToolInstallations(workspaceSlug),
   ])
+
   const examPrep = installations.find(
     (item) => item.toolDefinition.key === "core.exam-prep"
   )
@@ -50,18 +53,21 @@ export async function getWorkspaceHome(
   )
   const hasExamPrep = Boolean(examPrep)
   const hasAssessments = Boolean(mockTests)
+  const canEdit = workspace.role !== "VIEWER"
+
   const now = new Date()
   const today = formatDateInTimeZone(now, workspace.timezone)
   const todayUtcDate = parseIsoLocalDate(today)
 
   const [
     examsRaw,
-    recentAttemptsRaw,
+    cbtAttemptsRaw,
+    testRecordsRaw,
     pendingSubmissionRaw,
     activeAttemptRaw,
-    weakTopics,
+    readyTestsRaw,
+    scheduledTestsRaw,
     activeMcpConnections,
-    papersRaw,
   ] = await Promise.all([
     examPrep
       ? prisma.block.findMany({
@@ -76,7 +82,7 @@ export async function getWorkspaceHome(
                 some: {
                   workspaceId: workspace.id,
                   userId: workspace.userId,
-                  status: "ARCHIVED",
+                  status: { in: ["ARCHIVED", "PAUSED"] },
                 },
               },
             },
@@ -95,7 +101,7 @@ export async function getWorkspaceHome(
             },
           },
           orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-          take: 10,
+          take: 6,
         })
       : Promise.resolve([]),
 
@@ -114,30 +120,45 @@ export async function getWorkspaceHome(
           select: {
             id: true,
             assessmentId: true,
-            workspaceId: true,
             score: true,
             maxScore: true,
-            correctCount: true,
-            incorrectCount: true,
-            unansweredCount: true,
-            timeSpentSeconds: true,
-            startedAt: true,
-            submittedAt: true,
             evaluatedAt: true,
+            startedAt: true,
             version: { select: { title: true } },
             assessment: {
               select: {
-                workspaceId: true,
+                examBlockId: true,
+                examBlock: { select: { title: true } },
                 block: { select: { title: true } },
               },
             },
           },
-          orderBy: [
-            { evaluatedAt: "desc" },
-            { submittedAt: "desc" },
-            { startedAt: "desc" },
-          ],
-          take: 6,
+          orderBy: [{ evaluatedAt: "desc" }, { startedAt: "desc" }],
+          take: 100,
+        })
+      : Promise.resolve([]),
+
+    examPrep
+      ? prisma.testRecord.findMany({
+          where: {
+            workspaceId: workspace.id,
+            userId: workspace.userId,
+          },
+          select: {
+            id: true,
+            title: true,
+            marksObtained: true,
+            totalMarks: true,
+            scope: true,
+            examId: true,
+            subjectId: true,
+            attemptedAt: true,
+            createdAt: true,
+            exam: { select: { title: true } },
+            subject: { select: { title: true } },
+          },
+          orderBy: [{ attemptedAt: "desc" }, { createdAt: "desc" }],
+          take: 100,
         })
       : Promise.resolve([]),
 
@@ -196,24 +217,12 @@ export async function getWorkspaceHome(
         })
       : Promise.resolve(null),
 
-    hasExamPrep || hasAssessments
-      ? getWeakTopics(workspace.id, workspace.userId, 5)
-      : Promise.resolve([]),
-
-    prisma.mcpConnection.count({
-      where: {
-        workspaceId: workspace.id,
-        userId: workspace.userId,
-        revokedAt: null,
-        providerRevokedAt: null,
-      },
-    }),
-
     mockTests
       ? prisma.assessment.findMany({
           where: {
             workspaceId: workspace.id,
-            status: { not: "ARCHIVED" },
+            status: "PUBLISHED",
+            questions: { some: {} },
             block: {
               originToolInstallationId: mockTests.id,
               status: "ACTIVE",
@@ -222,62 +231,19 @@ export async function getWorkspaceHome(
           },
           select: {
             blockId: true,
-            status: true,
             durationMinutes: true,
             totalMarks: true,
             block: { select: { title: true, updatedAt: true } },
             _count: { select: { questions: true } },
+            attempts: {
+              where: { userId: workspace.userId, workspaceId: workspace.id },
+              select: { id: true },
+              take: 1,
+            },
           },
-          orderBy: [{ block: { updatedAt: "desc" } }],
-          take: 4,
+          orderBy: [{ publishedAt: "desc" }, { block: { updatedAt: "desc" } }],
+          take: 12,
         })
-      : Promise.resolve([]),
-  ])
-
-  const exams = examsRaw.map((row) => {
-    const expectedStartDate = row.examDetails?.expectedStartDate
-      ? formatIsoLocalDate(row.examDetails.expectedStartDate)
-      : null
-    const officialStartAt =
-      row.examDetails?.officialStartAt?.toISOString() ?? null
-    const scheduleStatus = normalizeExamScheduleStatus(
-      row.examDetails?.scheduleStatus
-    )
-    const dateSummary = formatExamDateAndCountdown(
-      { expectedStartDate, officialStartAt, scheduleStatus },
-      { now, referenceDateIso: today, timeZone: workspace.timezone }
-    )
-    return {
-      id: row.id,
-      title: row.title,
-      examCode: row.examDetails?.examCode ?? null,
-      expectedStartDate,
-      officialStartAt,
-      scheduleStatus,
-      daysLeft: dateSummary.countdown?.daysRemaining ?? null,
-      dateLabel: dateSummary.dateLabel,
-      countdownLabel: dateSummary.countdown?.label ?? null,
-      countdownTone: dateSummary.countdown?.tone ?? null,
-      scheduleStatusLabel: dateSummary.scheduleStatusLabel,
-      updatedAt: row.updatedAt.toISOString(),
-    }
-  })
-
-  const activeExamMeta =
-    (options?.selectedExamId
-      ? exams.find((exam) => exam.id === options.selectedExamId)
-      : undefined) ??
-    exams[0] ??
-    null
-
-  const [rawSubjects, scheduledTestsRaw] = await Promise.all([
-    examPrep && activeExamMeta
-      ? getExamDashboardData(
-          activeExamMeta.id,
-          workspace.id,
-          examPrep.id,
-          workspace.userId
-        )
       : Promise.resolve([]),
 
     examPrep
@@ -303,7 +269,7 @@ export async function getWorkspaceHome(
                   some: {
                     workspaceId: workspace.id,
                     userId: workspace.userId,
-                    status: "ARCHIVED",
+                    status: { in: ["ARCHIVED", "PAUSED"] },
                   },
                 },
               },
@@ -327,49 +293,125 @@ export async function getWorkspaceHome(
             subject: { select: { title: true } },
           },
           orderBy: [{ scheduledFor: "asc" }, { createdAt: "asc" }],
-          take: 12,
+          take: 4,
         })
       : Promise.resolve([]),
+
+    prisma.mcpConnection.count({
+      where: {
+        workspaceId: workspace.id,
+        userId: workspace.userId,
+        revokedAt: null,
+        providerRevokedAt: null,
+      },
+    }),
   ])
 
-  const activeExam = activeExamMeta
-    ? buildActiveExamSnapshot({
-        exam: activeExamMeta,
-        rawSubjects,
-        timeZone: workspace.timezone,
-        referenceDateIso: today,
-        now,
-      })
-    : null
+  const batch =
+    examPrep && examsRaw.length > 0
+      ? await getExamsDashboardSubjectsBatch(
+          examsRaw.map((row) => row.id),
+          workspace.id,
+          examPrep.id,
+          workspace.userId
+        )
+      : null
 
-  const recentAttemptsDesc: CockpitAttemptItem[] = recentAttemptsRaw.map(
+  const unsortedExams: HomeExamHorizonItem[] = examsRaw.map((row) => {
+    const expectedStartDate = row.examDetails?.expectedStartDate
+      ? formatIsoLocalDate(row.examDetails.expectedStartDate)
+      : null
+    const officialStartAt =
+      row.examDetails?.officialStartAt?.toISOString() ?? null
+    const scheduleStatus = normalizeExamScheduleStatus(
+      row.examDetails?.scheduleStatus
+    )
+    const rawSubjects = batch?.subjectsByExamId.get(row.id) ?? []
+    const hasExamTestActivity =
+      (batch?.examTestRecordCounts.get(row.id) ?? 0) > 0
+
+    return buildExamHorizonSummary({
+      exam: {
+        id: row.id,
+        title: row.title,
+        examCode: row.examDetails?.examCode ?? null,
+        expectedStartDate,
+        officialStartAt,
+        scheduleStatus,
+        updatedAt: row.updatedAt.toISOString(),
+      },
+      rawSubjects,
+      hasExamTestActivity,
+      timeZone: workspace.timezone,
+      referenceDateIso: today,
+      now,
+    })
+  })
+
+  // Surface in-progress and not-started exams ahead of completed exams
+  const exams: HomeExamHorizonItem[] = [
+    ...unsortedExams.filter((exam) => exam.lifecycleStatus !== "completed"),
+    ...unsortedExams.filter((exam) => exam.lifecycleStatus === "completed"),
+  ]
+
+  const cbtTrajectoryPoints: UnifiedTestTrajectoryPoint[] = cbtAttemptsRaw.map(
     (row) => {
       const score = toNumber(row.score)
       const maxScore = toNumber(row.maxScore)
       const title = row.version?.title ?? row.assessment.block.title
+      const dateIso = (row.evaluatedAt ?? row.startedAt).toISOString()
       return {
         id: row.id,
-        assessmentId: row.assessmentId,
+        source: "cbt",
+        kind: "cbt",
+        examId: row.assessment.examBlockId ?? null,
+        examTitle: row.assessment.examBlock?.title ?? null,
+        subjectTitle: null,
         title,
-        assessmentTitle: title,
-        isShared: row.workspaceId !== row.assessment.workspaceId,
         score,
         maxScore,
         percentage: computeAttemptPercentage(score, maxScore),
-        evaluatedAt: row.evaluatedAt?.toISOString() ?? null,
-        startedAt: row.startedAt.toISOString(),
-        submittedAt: row.submittedAt?.toISOString() ?? null,
-        durationSeconds: row.timeSpentSeconds ?? null,
-        correctCount: row.correctCount ?? null,
-        incorrectCount: row.incorrectCount ?? null,
-        unansweredCount: row.unansweredCount ?? null,
+        dateIso,
         href: workspaceRoutes.mockTests.analysis(workspace.slug, row.id),
       }
     }
   )
 
-  const latestResult = recentAttemptsDesc[0] ?? null
-  const recentAttempts = [...recentAttemptsDesc].reverse()
+  const loggedTrajectoryPoints: UnifiedTestTrajectoryPoint[] =
+    testRecordsRaw.map((row) => {
+      const marksObtained = toNumber(row.marksObtained) ?? 0
+      const totalMarks = toNumber(row.totalMarks) ?? 0
+      const percentage =
+        totalMarks > 0
+          ? Math.round((marksObtained / totalMarks) * 1000) / 10
+          : 0
+      const dateIso = (row.attemptedAt ?? row.createdAt).toISOString()
+      return {
+        id: row.id,
+        source: "logged",
+        kind: normalizeTrajectoryTestScope(row.scope, row.subjectId),
+        examId: row.examId,
+        examTitle: row.exam.title,
+        subjectTitle: row.subject?.title ?? null,
+        title: row.title,
+        score: marksObtained,
+        maxScore: totalMarks,
+        percentage,
+        dateIso,
+        href: row.subjectId
+          ? workspaceRoutes.examPrep.subject(
+              workspace.slug,
+              row.examId,
+              row.subjectId
+            )
+          : workspaceRoutes.examPrep.exam(workspace.slug, row.examId),
+      }
+    })
+
+  const trajectoryTests = mergeAndSortTrajectoryPoints(
+    cbtTrajectoryPoints,
+    loggedTrajectoryPoints
+  )
 
   const activeAttempt = activeAttemptRaw
     ? {
@@ -404,14 +446,21 @@ export async function getWorkspaceHome(
       }
     : null
 
-  const activeExamScheduled = activeExamMeta
-    ? scheduledTestsRaw.filter((item) => item.examId === activeExamMeta.id)
-    : []
-  const prioritizedScheduled = (
-    activeExamScheduled.length > 0 ? activeExamScheduled : scheduledTestsRaw
-  ).slice(0, 4)
+  const readyTests = prioritizeReadyTests({
+    workspaceSlug: workspace.slug,
+    canEdit,
+    assessments: readyTestsRaw.map((item) => ({
+      id: item.blockId,
+      title: item.block.title,
+      durationMinutes: item.durationMinutes ?? null,
+      totalMarks: toNumber(item.totalMarks),
+      questionCount: item._count.questions,
+      isUntaken: item.attempts.length === 0,
+    })),
+    limit: 3,
+  })
 
-  const scheduledTests = prioritizedScheduled.map((item) => ({
+  const scheduledTests = scheduledTestsRaw.map((item) => ({
     id: item.id,
     title: item.title,
     scope: item.scope.toLowerCase(),
@@ -431,30 +480,6 @@ export async function getWorkspaceHome(
     }),
   }))
 
-  const studyQueue = buildStudyQueue({
-    workspaceSlug: workspace.slug,
-    activeExamId: activeExam?.id ?? null,
-    rawSubjects,
-    recommendations: activeExam?.recommendations ?? null,
-    weakTopics,
-    latestResult,
-    now,
-    limit: 5,
-  })
-
-  const papers = papersRaw.map((item) => ({
-    id: item.blockId,
-    title: item.block.title,
-    status: item.status.toLowerCase() as
-      | "draft"
-      | "in_review"
-      | "published"
-      | "archived",
-    durationMinutes: item.durationMinutes ?? null,
-    totalMarks: toNumber(item.totalMarks),
-    questionCount: item._count.questions,
-  }))
-
   return {
     workspace,
     installations,
@@ -462,19 +487,15 @@ export async function getWorkspaceHome(
     hasAssessments,
     activeAttempt,
     today,
-    selectedExamId: activeExamMeta?.id ?? null,
+    nowIso: now.toISOString(),
     exams,
-    activeExam,
-    studyQueue,
-    recentAttempts,
-    latestResult,
+    trajectoryTests,
+    readyTests,
     pendingSubmission,
     scheduledTests,
-    weakTopics,
     mcpStatus: {
       activeConnections: activeMcpConnections,
     },
-    papers,
   }
 }
 

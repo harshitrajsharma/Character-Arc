@@ -1,15 +1,12 @@
 import Link from "next/link"
 import {
   ArrowRightIcon,
-  BookOpenIcon,
   CompassIcon,
   GraduationCapIcon,
   PlusIcon,
   TimerIcon,
 } from "lucide-react"
 import { NavigationLinkFeedback } from "@/components/navigation/navigation-link-feedback"
-import { ExamSubjectRecommendations } from "@/components/tools/exam-prep/subjects/exam-recommendations/exam-subject-recommendations"
-import { SubjectCard } from "@/components/tools/exam-prep/subjects/subject-card"
 import { buttonVariants } from "@/components/ui/button"
 import {
   Empty,
@@ -22,53 +19,58 @@ import {
 import { formatAttemptDate, formatAttemptTime } from "@/lib/dates/attempt-date"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
-import { formatSyllabusCounts } from "@/lib/tools/exam-prep/overview"
 import { cn } from "@/lib/utils"
 import type { WorkspaceHomeData } from "@/lib/workspaces/workspace-home"
-import {
-  buildCopilotWorkflows,
-  type CockpitActiveExamData,
-  type CockpitAttemptItem,
-  type CockpitStudyQueueItem,
+import type {
+  HomeExamHorizonItem,
+  HomeReadyTestItem,
+  UnifiedTestTrajectoryPoint,
 } from "@/lib/workspaces/workspace-home-cockpit"
 import { ExamHorizonCard } from "./exam-horizon-card"
-import type { CockpitScheduledTestItem } from "./upcoming-tests-card"
-import { WorkspaceCockpitBody } from "./workspace-cockpit-body"
+import { ReadyTestsCard } from "./ready-tests-card"
+import { TestTrajectoryCard } from "./test-trajectory-card"
 import {
-  WorkspaceCockpitHeader,
-  type SwitcherExamTab,
-} from "./workspace-cockpit-header"
+  UpcomingTestsCard,
+  type CockpitScheduledTestItem,
+} from "./upcoming-tests-card"
+import { WorkspaceCockpitHeader } from "./workspace-cockpit-header"
 
-type LegacyExamShape = {
+type MinimalLegacyExam = {
   id: string
   title: string
   code?: string | null
-  subjects?: unknown[]
+  examCode?: string | null
+  expectedStartDate?: string | null
+  officialStartAt?: string | null
+  scheduleStatus?: HomeExamHorizonItem["scheduleStatus"]
+  lifecycleStatus?: HomeExamHorizonItem["lifecycleStatus"]
+  daysLeft?: number | null
+  dateLabel?: string | null
+  scheduleStatusLabel?: string
   countdownLabel?: string | null
-  countdownTone?: SwitcherExamTab["countdownTone"]
+  countdownTone?: HomeExamHorizonItem["countdownTone"]
+  subjectCount?: number
+  topicCount?: number
+  overallProgress?: number
+  stageProgress?: HomeExamHorizonItem["stageProgress"]
+  stageMetrics?: HomeExamHorizonItem["stageMetrics"]
+  updatedAt?: string
 }
 
-type LegacyAttemptShape = {
+type MinimalLegacyAttempt = {
   id: string
   assessmentId?: string
   title?: string
   assessmentTitle?: string
-  status?: string
-  isShared?: boolean
   score: number | null
   maxScore: number | null
   percentage?: number | null
   startedAt: string
-  submittedAt?: string | null
   evaluatedAt?: string | null
-  durationSeconds?: number | null
-  correctCount?: number | null
-  incorrectCount?: number | null
-  unansweredCount?: number | null
   href?: string
 }
 
-type LegacyScheduledShape = {
+type MinimalLegacyScheduled = {
   id: string
   title: string
   scope?: string
@@ -84,7 +86,7 @@ type LegacyScheduledShape = {
   href?: string
 }
 
-type LegacyActiveAttemptShape = {
+type MinimalLegacyActiveAttempt = {
   id: string
   assessmentId?: string
   assessmentTitle?: string
@@ -93,7 +95,7 @@ type LegacyActiveAttemptShape = {
   deadlineAt?: string | null
 }
 
-type LegacyPendingSubmissionShape = {
+type MinimalLegacyPendingSubmission = {
   id: string
   assessmentId?: string
   title: string
@@ -114,45 +116,106 @@ type LegacyPaperShape = {
 
 export type WorkspaceHomeInput = Omit<
   WorkspaceHomeData,
-  | "selectedExamId"
-  | "activeExam"
-  | "studyQueue"
-  | "recentAttempts"
-  | "weakTopics"
-  | "mcpStatus"
   | "exams"
-  | "latestResult"
+  | "trajectoryTests"
+  | "readyTests"
+  | "nowIso"
   | "scheduledTests"
   | "activeAttempt"
   | "pendingSubmission"
-  | "papers"
+  | "mcpStatus"
 > & {
-  selectedExamId?: string | null
-  activeExam?: CockpitActiveExamData | null
-  studyQueue?: CockpitStudyQueueItem[]
-  recentAttempts?: CockpitAttemptItem[]
-  weakTopics?: WorkspaceHomeData["weakTopics"]
-  mcpStatus?: WorkspaceHomeData["mcpStatus"]
-  exams: Array<WorkspaceHomeData["exams"][number] | LegacyExamShape>
-  latestResult: WorkspaceHomeData["latestResult"] | LegacyAttemptShape | null
+  nowIso?: string
+  exams: Array<HomeExamHorizonItem | MinimalLegacyExam>
+  trajectoryTests?: UnifiedTestTrajectoryPoint[]
+  latestResult?: MinimalLegacyAttempt | null
+  readyTests?: HomeReadyTestItem[]
   scheduledTests: Array<
-    WorkspaceHomeData["scheduledTests"][number] | LegacyScheduledShape
+    WorkspaceHomeData["scheduledTests"][number] | MinimalLegacyScheduled
   >
   activeAttempt:
     | WorkspaceHomeData["activeAttempt"]
-    | LegacyActiveAttemptShape
+    | MinimalLegacyActiveAttempt
     | null
   pendingSubmission:
     | WorkspaceHomeData["pendingSubmission"]
-    | LegacyPendingSubmissionShape
+    | MinimalLegacyPendingSubmission
     | null
-  papers: Array<WorkspaceHomeData["papers"][number] | LegacyPaperShape>
+  mcpStatus?: WorkspaceHomeData["mcpStatus"]
+  papers?: LegacyPaperShape[]
 }
 
-function normalizeAttempt(
+function normalizeExam(
+  item: HomeExamHorizonItem | MinimalLegacyExam
+): HomeExamHorizonItem {
+  if ("stageMetrics" in item && Array.isArray(item.stageMetrics)) {
+    return item as HomeExamHorizonItem
+  }
+  const sp = item.stageProgress ?? {
+    learning: 0,
+    revision: 0,
+    practice: 0,
+    test: 0,
+  }
+  return {
+    id: item.id,
+    title: item.title,
+    examCode: item.examCode ?? ("code" in item ? (item.code ?? null) : null),
+    expectedStartDate: item.expectedStartDate ?? null,
+    officialStartAt: item.officialStartAt ?? null,
+    scheduleStatus: item.scheduleStatus ?? "expected",
+    lifecycleStatus: item.lifecycleStatus ?? "active",
+    daysLeft: item.daysLeft ?? null,
+    dateLabel: item.dateLabel ?? null,
+    scheduleStatusLabel: item.scheduleStatusLabel ?? "Expected",
+    countdownLabel: item.countdownLabel ?? null,
+    countdownTone: item.countdownTone ?? null,
+    subjectCount: item.subjectCount ?? 0,
+    topicCount: item.topicCount ?? 0,
+    overallProgress: item.overallProgress ?? 0,
+    stageProgress: sp,
+    stageMetrics: [
+      {
+        key: "Learn",
+        label: "Learn",
+        percentage: sp.learning,
+        completedCount: 0,
+        totalCount: 0,
+        caption: "No topics",
+      },
+      {
+        key: "Revise",
+        label: "Revise",
+        percentage: sp.revision,
+        completedCount: 0,
+        totalCount: 0,
+        caption: "No topics",
+      },
+      {
+        key: "Practice",
+        label: "Practice",
+        percentage: sp.practice,
+        completedCount: 0,
+        totalCount: 0,
+        caption: "No topics",
+      },
+      {
+        key: "Test",
+        label: "Test",
+        percentage: sp.test,
+        completedCount: 0,
+        totalCount: 0,
+        caption: "No targets",
+      },
+    ],
+    updatedAt: item.updatedAt ?? "",
+  }
+}
+
+function normalizeLegacyAttemptPoint(
   workspaceSlug: string,
-  attempt: LegacyAttemptShape
-): CockpitAttemptItem {
+  attempt: MinimalLegacyAttempt
+): UnifiedTestTrajectoryPoint {
   const title = attempt.title ?? attempt.assessmentTitle ?? "Assessment"
   const computedPercentage =
     attempt.percentage !== undefined
@@ -164,20 +227,16 @@ function normalizeAttempt(
         : null
   return {
     id: attempt.id,
-    assessmentId: attempt.assessmentId ?? attempt.id,
+    source: "cbt",
+    kind: "cbt",
+    examId: null,
+    examTitle: null,
+    subjectTitle: null,
     title,
-    assessmentTitle: attempt.assessmentTitle ?? title,
-    isShared: Boolean(attempt.isShared),
     score: attempt.score,
     maxScore: attempt.maxScore,
     percentage: computedPercentage,
-    evaluatedAt: attempt.evaluatedAt ?? attempt.submittedAt ?? attempt.startedAt,
-    startedAt: attempt.startedAt,
-    submittedAt: attempt.submittedAt ?? null,
-    durationSeconds: attempt.durationSeconds ?? null,
-    correctCount: attempt.correctCount ?? null,
-    incorrectCount: attempt.incorrectCount ?? null,
-    unansweredCount: attempt.unansweredCount ?? null,
+    dateIso: attempt.evaluatedAt ?? attempt.startedAt,
     href:
       attempt.href ??
       workspaceRoutes.mockTests.analysis(workspaceSlug, attempt.id),
@@ -189,6 +248,15 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
   const slug = workspace.slug
   const canEdit = workspace.role !== "VIEWER"
   const communityEnabled = isCommunityDiscoveryEnabled()
+
+  const exams = data.exams.map(normalizeExam)
+  const nowIso = data.nowIso ?? `${today}T23:59:59.000Z`
+
+  const trajectoryTests: UnifiedTestTrajectoryPoint[] = data.trajectoryTests
+    ? data.trajectoryTests
+    : data.latestResult
+      ? [normalizeLegacyAttemptPoint(slug, data.latestResult)]
+      : []
 
   const activeAttempt = data.activeAttempt
     ? {
@@ -218,25 +286,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
       }
     : null
 
-  const activeExam = data.activeExam ?? null
-  const selectedExamId = data.selectedExamId ?? activeExam?.id ?? data.exams[0]?.id ?? null
-
-  const switcherExams: SwitcherExamTab[] = data.exams.map((exam) => ({
-    id: exam.id,
-    title: exam.title,
-    countdownLabel: "countdownLabel" in exam ? (exam.countdownLabel ?? null) : null,
-    countdownTone: "countdownTone" in exam ? (exam.countdownTone ?? null) : null,
-  }))
-
-  const normalizedRecentAttempts: CockpitAttemptItem[] = data.recentAttempts
-    ? data.recentAttempts
-    : data.latestResult
-      ? [normalizeAttempt(slug, data.latestResult)]
-      : []
-
-  const latestResult: CockpitAttemptItem | null = data.latestResult
-    ? normalizeAttempt(slug, data.latestResult)
-    : normalizedRecentAttempts[normalizedRecentAttempts.length - 1] ?? null
+  const readyTests: HomeReadyTestItem[] = data.readyTests ?? []
 
   const scheduledTests: CockpitScheduledTestItem[] = data.scheduledTests.map(
     (item) => {
@@ -272,95 +322,87 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
   )
 
   const mcpActiveConnections = data.mcpStatus?.activeConnections ?? 0
-  const studyQueue = data.studyQueue ?? []
-  const weakTopics = data.weakTopics ?? []
-  const copilotWorkflows = buildCopilotWorkflows({
-    workspaceName: workspace.name,
-    activeExam,
-    weakTopics,
-    latestResult,
-  })
-
-  const activeExamSubjects = activeExam ? activeExam.subjects.slice(0, 6) : []
-  const containerClass = "mx-auto w-full max-w-6xl px-4 md:px-6 xl:px-10"
+  const showTrajectory =
+    hasAssessments || (hasExamPrep && exams.length > 0) || trajectoryTests.length > 0
+  const showBottomRow = hasAssessments || (hasExamPrep && exams.length > 0)
 
   return (
-    <main className="w-full min-w-0 space-y-6 pt-20 pb-28 sm:pt-24 lg:pb-12">
-      {/* 1. Top Workspace Header & Exam Switcher */}
-      <div className={containerClass}>
+    <main className="w-full min-w-0 pt-14 pb-24 sm:pt-18 lg:pb-8">
+      <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        {/* 1. Compact Single-Row Header */}
         <WorkspaceCockpitHeader
           workspaceName={workspace.name}
           workspaceSlug={slug}
-          exams={switcherExams}
-          selectedExamId={selectedExamId}
+          examCount={exams.length}
           activeConnections={mcpActiveConnections}
           hasExamPrep={hasExamPrep}
           canEdit={canEdit}
         />
-      </div>
 
-      {/* 2. Urgent Live CBT Banner (Conditional) */}
-      {activeAttempt ? (
-        <section aria-label="Active mock test" className={containerClass}>
-          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 sm:flex-row sm:items-center sm:px-5">
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-destructive text-destructive-foreground">
-                <TimerIcon className="size-4.5" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold tracking-wide text-destructive uppercase">
-                  Test in progress
-                </p>
-                <p className="truncate font-heading text-base font-semibold text-foreground">
-                  {activeAttempt.assessmentTitle}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {activeAttempt.deadlineAt
-                    ? `The timer continues — due ${formatAttemptDate(activeAttempt.deadlineAt)} at ${formatAttemptTime(activeAttempt.deadlineAt)}`
-                    : `The timer continues — started ${formatAttemptDate(activeAttempt.startedAt)}`}
-                </p>
+        {/* 2. Urgent Live CBT Banner (Conditional) */}
+        {activeAttempt ? (
+          <section aria-label="Active mock test">
+            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 sm:flex-row sm:items-center sm:px-5">
+              <div className="flex min-w-0 items-start gap-3">
+                <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-destructive text-destructive-foreground">
+                  <TimerIcon className="size-4.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold tracking-wide text-destructive uppercase">
+                    Test in progress
+                  </p>
+                  <p className="truncate font-heading text-base font-semibold text-foreground">
+                    {activeAttempt.assessmentTitle}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {activeAttempt.deadlineAt
+                      ? `The timer continues — due ${formatAttemptDate(activeAttempt.deadlineAt)} at ${formatAttemptTime(activeAttempt.deadlineAt)}`
+                      : `The timer continues — started ${formatAttemptDate(activeAttempt.startedAt)}`}
+                  </p>
+                </div>
               </div>
+
+              {canEdit ? (
+                <Link
+                  href={workspaceRoutes.mockTests.attempt(slug, activeAttempt.id)}
+                  className={cn(
+                    buttonVariants({ size: "sm" }),
+                    "relative min-h-10 shrink-0 gap-1.5 overflow-hidden rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90 motion-reduce:transition-none"
+                  )}
+                >
+                  <span>Resume test</span>
+                  <ArrowRightIcon className="size-4" aria-hidden="true" />
+                  <NavigationLinkFeedback />
+                </Link>
+              ) : (
+                <span className="text-xs font-medium text-muted-foreground">
+                  Access is read-only
+                </span>
+              )}
             </div>
+          </section>
+        ) : null}
 
-            {canEdit ? (
-              <Link
-                href={workspaceRoutes.mockTests.attempt(slug, activeAttempt.id)}
-                className={cn(
-                  buttonVariants({ size: "sm" }),
-                  "min-h-10 shrink-0 gap-1.5 rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90 motion-reduce:transition-none"
-                )}
-              >
-                <span>Resume test</span>
-                <ArrowRightIcon className="size-4" aria-hidden="true" />
-                <NavigationLinkFeedback />
-              </Link>
-            ) : (
-              <span className="text-xs font-medium text-muted-foreground">
-                Access is read-only
-              </span>
-            )}
-          </div>
-        </section>
-      ) : null}
-
-      {/* Tool / Onboarding Empty States */}
-      {!hasExamPrep && !hasAssessments ? (
-        <div className={containerClass}>
+        {/* Onboarding Empty States */}
+        {!hasExamPrep && !hasAssessments ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <CompassIcon className="size-5" aria-hidden="true" />
               </EmptyMedia>
-              <EmptyTitle>Set up your study cockpit</EmptyTitle>
+              <EmptyTitle>Set up your study workspace</EmptyTitle>
               <EmptyDescription>
                 Install Exam Prep to track syllabi and revision, or Mock Tests
-                to author timed assessments and analyze scores.
+                to take timed assessments and review scores.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent className="flex-row flex-wrap justify-center gap-2">
               <Link
                 href={workspaceRoutes.tools.detail("exam-prep")}
-                className={cn(buttonVariants({ size: "sm" }), "min-h-10 rounded-full")}
+                className={cn(
+                  buttonVariants({ size: "sm" }),
+                  "relative min-h-10 overflow-hidden rounded-full motion-reduce:transition-none"
+                )}
               >
                 Explore Exam Prep
                 <NavigationLinkFeedback />
@@ -369,7 +411,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
                 href="/tools"
                 className={cn(
                   buttonVariants({ variant: "outline", size: "sm" }),
-                  "min-h-10 rounded-full"
+                  "relative min-h-10 overflow-hidden rounded-full motion-reduce:transition-none"
                 )}
               >
                 Browse tools
@@ -377,11 +419,9 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
               </Link>
             </EmptyContent>
           </Empty>
-        </div>
-      ) : null}
+        ) : null}
 
-      {!hasExamPrep && hasAssessments ? (
-        <div className={cn(containerClass, "space-y-6")}>
+        {!hasExamPrep && hasAssessments ? (
           <section className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center">
             <div className="min-w-0 space-y-1">
               <h2 className="font-heading text-lg font-semibold text-foreground">
@@ -398,7 +438,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
                 href={workspaceRoutes.mockTests.home(slug)}
                 className={cn(
                   buttonVariants({ variant: "outline", size: "sm" }),
-                  "min-h-9 rounded-full"
+                  "relative min-h-9 overflow-hidden rounded-full motion-reduce:transition-none"
                 )}
               >
                 Open Assessments
@@ -409,7 +449,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
                   href={workspaceRoutes.mockTests.new(slug)}
                   className={cn(
                     buttonVariants({ size: "sm" }),
-                    "min-h-9 gap-1 rounded-full"
+                    "relative min-h-9 gap-1 overflow-hidden rounded-full motion-reduce:transition-none"
                   )}
                 >
                   <PlusIcon className="size-3.5" aria-hidden="true" />
@@ -421,7 +461,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
                 href={workspaceRoutes.tools.detail("exam-prep")}
                 className={cn(
                   buttonVariants({ variant: "ghost", size: "sm" }),
-                  "min-h-9 rounded-full"
+                  "relative min-h-9 overflow-hidden rounded-full motion-reduce:transition-none"
                 )}
               >
                 Add Exam Prep
@@ -429,27 +469,9 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
               </Link>
             </div>
           </section>
+        ) : null}
 
-          <WorkspaceCockpitBody
-            workspaceName={workspace.name}
-            workspaceSlug={slug}
-            activeExamId={null}
-            activeExamTitle={null}
-            studyQueue={studyQueue}
-            copilotWorkflows={copilotWorkflows}
-            mcpActiveConnections={mcpActiveConnections}
-            recentAttempts={normalizedRecentAttempts}
-            pendingSubmission={pendingSubmission}
-            scheduledTests={scheduledTests}
-            today={today}
-            hasExamPrep={false}
-            hasAssessments={hasAssessments}
-          />
-        </div>
-      ) : null}
-
-      {hasExamPrep && !activeExam ? (
-        <div className={cn(containerClass, "space-y-6")}>
+        {hasExamPrep && exams.length === 0 ? (
           <Empty>
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -458,7 +480,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
               <EmptyTitle>Create your first exam</EmptyTitle>
               <EmptyDescription>
                 Add an exam target to track Learn, Revise, Practice, and Test
-                readiness across your subjects in one daily study cockpit.
+                readiness across your subjects.
               </EmptyDescription>
             </EmptyHeader>
             <EmptyContent className="flex-row flex-wrap justify-center gap-2">
@@ -467,7 +489,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
                   href={workspaceRoutes.examPrep.new(slug)}
                   className={cn(
                     buttonVariants({ size: "sm" }),
-                    "min-h-10 gap-1.5 rounded-full"
+                    "relative min-h-10 gap-1.5 overflow-hidden rounded-full motion-reduce:transition-none"
                   )}
                 >
                   <PlusIcon className="size-4" aria-hidden="true" />
@@ -479,7 +501,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
                 href={workspaceRoutes.examPrep.home(slug)}
                 className={cn(
                   buttonVariants({ variant: "outline", size: "sm" }),
-                  "min-h-10 rounded-full"
+                  "relative min-h-10 overflow-hidden rounded-full motion-reduce:transition-none"
                 )}
               >
                 Open Exam Prep
@@ -487,135 +509,60 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
               </Link>
             </EmptyContent>
           </Empty>
+        ) : null}
 
-          {hasAssessments ? (
-            <WorkspaceCockpitBody
-              workspaceName={workspace.name}
-              workspaceSlug={slug}
-              activeExamId={null}
-              activeExamTitle={null}
-              studyQueue={studyQueue}
-              copilotWorkflows={copilotWorkflows}
-              mcpActiveConnections={mcpActiveConnections}
-              recentAttempts={normalizedRecentAttempts}
-              pendingSubmission={pendingSubmission}
-              scheduledTests={scheduledTests}
-              today={today}
-              hasExamPrep={false}
-              hasAssessments={true}
-            />
-          ) : null}
-        </div>
-      ) : null}
+        {/* 3. Stacked Compact Exam Horizon Cards */}
+        {hasExamPrep && exams.length > 0 ? (
+          <section aria-label="Active exams" className="space-y-3.5">
+            {exams.map((exam) => (
+              <ExamHorizonCard key={exam.id} workspaceSlug={slug} exam={exam} />
+            ))}
+          </section>
+        ) : null}
 
-      {/* Full Daily Study Cockpit when active exam exists */}
-      {hasExamPrep && activeExam ? (
-        <>
-          {/* 3. Exam Horizon / Overall Card */}
-          <div className={containerClass}>
-            <ExamHorizonCard workspaceSlug={slug} exam={activeExam} />
-          </div>
-
-          {/* 4. Recommended Next (VERBATIM protected ExamSubjectRecommendations at full inset width) */}
-          <ExamSubjectRecommendations
+        {/* 4. Full-Width Unified Test Trajectory Segmented Card */}
+        {showTrajectory ? (
+          <TestTrajectoryCard
             workspaceSlug={slug}
-            examId={activeExam.id}
-            output={activeExam.recommendations}
+            points={trajectoryTests}
+            examOptions={exams.map((e) => ({ id: e.id, title: e.title }))}
+            nowIso={nowIso}
+            timeZone={workspace.timezone}
+            pendingSubmission={pendingSubmission}
+            hasAssessments={hasAssessments}
+            hasExamPrep={hasExamPrep}
           />
+        ) : null}
 
-          {/* 5. Two-Column Operational Body */}
-          <section aria-label="Study operations" className={containerClass}>
-            <WorkspaceCockpitBody
-              workspaceName={workspace.name}
-              workspaceSlug={slug}
-              activeExamId={activeExam.id}
-              activeExamTitle={activeExam.title}
-              studyQueue={studyQueue}
-              copilotWorkflows={copilotWorkflows}
-              mcpActiveConnections={mcpActiveConnections}
-              recentAttempts={normalizedRecentAttempts}
-              pendingSubmission={pendingSubmission}
-              scheduledTests={scheduledTests}
-              today={today}
-              hasExamPrep={hasExamPrep}
-              hasAssessments={hasAssessments}
-            />
-          </section>
-
-          {/* 6. Full-Width Jump Into A Subject Section (VERBATIM protected SubjectCard) */}
-          <section
-            aria-labelledby="jump-into-subject-heading"
-            className={cn(containerClass, "space-y-4")}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2
-                  id="jump-into-subject-heading"
-                  className="font-heading text-lg font-semibold tracking-tight text-foreground sm:text-xl"
-                >
-                  Jump into a subject
-                </h2>
-                <p className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {formatSyllabusCounts(
-                    activeExam.subjectCount,
-                    activeExam.topicCount
-                  )}
-                </p>
-              </div>
-
-              <Link
-                href={workspaceRoutes.examPrep.exam(slug, activeExam.id)}
-                className="inline-flex min-h-9 items-center gap-1 rounded-full px-3 py-1.5 text-sm font-medium text-brand-violet-ink transition-colors hover:bg-brand-violet-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
-              >
-                <span>View all {activeExam.subjectCount} subjects</span>
-                <ArrowRightIcon className="size-4" aria-hidden="true" />
-                <NavigationLinkFeedback />
-              </Link>
-            </div>
-
-            {activeExamSubjects.length > 0 ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {activeExamSubjects.map((subject) => (
-                  <SubjectCard
-                    key={subject.id}
-                    workspaceSlug={slug}
-                    examId={activeExam.id}
-                    subject={subject}
-                  />
-                ))}
-              </div>
-            ) : (
-              <Empty
-                variant="compact"
-                className="border border-dashed border-border bg-card py-10"
-              >
-                <EmptyHeader>
-                  <EmptyMedia variant="icon">
-                    <BookOpenIcon className="size-5" aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyTitle className="text-base">
-                    No subjects in {activeExam.title} yet
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    Add your first syllabus subject to unlock per-subject
-                    progress tracking and smart recommendations.
-                  </EmptyDescription>
-                </EmptyHeader>
-                <Link
-                  href={workspaceRoutes.examPrep.exam(slug, activeExam.id)}
-                  className={cn(
-                    buttonVariants({ size: "sm" }),
-                    "min-h-9 rounded-full"
-                  )}
-                >
-                  Open syllabus
-                  <NavigationLinkFeedback />
-                </Link>
-              </Empty>
+        {/* 5. Compact 2-Column Bottom Row: Ready to take | Upcoming tests */}
+        {showBottomRow ? (
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-5",
+              hasAssessments && hasExamPrep && exams.length > 0
+                ? "lg:grid-cols-2"
+                : "lg:grid-cols-1"
             )}
-          </section>
-        </>
-      ) : null}
+          >
+            {hasAssessments ? (
+              <ReadyTestsCard
+                workspaceSlug={slug}
+                readyTests={readyTests}
+                canEdit={canEdit}
+              />
+            ) : null}
+
+            {hasExamPrep && exams.length > 0 ? (
+              <UpcomingTestsCard
+                workspaceSlug={slug}
+                activeExamId={exams[0]?.id ?? null}
+                scheduledTests={scheduledTests}
+                today={today}
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </main>
   )
 }

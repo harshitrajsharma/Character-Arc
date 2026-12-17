@@ -7,8 +7,8 @@ import type {
 
 const NOW = new Date("2026-12-17T10:00:00.000Z")
 
-const dashboardCalls: Array<{
-  examId: string
+const batchCalls: Array<{
+  examIds: readonly string[]
   workspaceId: string
   installationId: string
   userId: string
@@ -17,8 +17,9 @@ const dashboardCalls: Array<{
 const queryLog = {
   examTake: null as number | null,
   attemptTake: null as number | null,
+  testRecordTake: null as number | null,
+  readyTestsTake: null as number | null,
   scheduledTake: null as number | null,
-  weakTopicsTake: null as number | null,
   mcpWhere: null as unknown,
 }
 
@@ -115,6 +116,8 @@ const subjectsByExam: Record<string, SubjectWithRelations[]> = {
   ],
 }
 
+let mockedRole: "OWNER" | "VIEWER" = "OWNER"
+
 mock.module("server-only", () => ({}))
 mock.module("react", () => ({
   cache: <T extends (...args: never[]) => unknown>(fn: T) => fn,
@@ -134,14 +137,19 @@ mock.module("@/lib/auth/session", () => ({
   }),
 }))
 mock.module("@/lib/tools/definitions/exam-prep/dashboard-queries", () => ({
-  getExamDashboardData: async (
-    examId: string,
+  getExamsDashboardSubjectsBatch: async (
+    examIds: readonly string[],
     workspaceId: string,
     installationId: string,
     userId: string
   ) => {
-    dashboardCalls.push({ examId, workspaceId, installationId, userId })
-    return subjectsByExam[examId] ?? []
+    batchCalls.push({ examIds, workspaceId, installationId, userId })
+    return {
+      subjectsByExamId: new Map(
+        examIds.map((id) => [id, subjectsByExam[id] ?? []])
+      ),
+      examTestRecordCounts: new Map<string, number>(),
+    }
   },
 }))
 mock.module("@/lib/prisma", () => ({
@@ -154,7 +162,7 @@ mock.module("@/lib/prisma", () => ({
         kind: "PERSONAL",
         members: [
           {
-            role: "OWNER",
+            role: mockedRole,
             user: { timezone: "Asia/Kolkata" },
           },
         ],
@@ -214,83 +222,68 @@ mock.module("@/lib/prisma", () => ({
     attempt: {
       findMany: async (args: { take?: number }) => {
         queryLog.attemptTake = args.take ?? null
-        // DB returns newest -> oldest
         return [
-          {
-            id: "att-3",
-            assessmentId: "paper-3",
-            workspaceId: "ws-1",
-            score: 48,
-            maxScore: 100,
-            correctCount: 16,
-            incorrectCount: 6,
-            unansweredCount: 8,
-            timeSpentSeconds: 2100,
-            startedAt: new Date("2026-12-16T09:00:00.000Z"),
-            submittedAt: new Date("2026-12-16T09:35:00.000Z"),
-            evaluatedAt: new Date("2026-12-16T09:36:00.000Z"),
-            version: { title: "CS Mock #3" },
-            assessment: { workspaceId: "ws-1", block: { title: "CS Mock #3" } },
-          },
           {
             id: "att-2",
             assessmentId: "paper-2",
-            workspaceId: "ws-1",
-            score: 64,
-            maxScore: 100,
-            correctCount: 20,
-            incorrectCount: 4,
-            unansweredCount: 6,
-            timeSpentSeconds: 1900,
-            startedAt: new Date("2026-12-10T09:00:00.000Z"),
-            submittedAt: new Date("2026-12-10T09:32:00.000Z"),
-            evaluatedAt: new Date("2026-12-10T09:33:00.000Z"),
+            score: 19.34,
+            maxScore: 30,
+            evaluatedAt: new Date("2026-12-16T09:36:00.000Z"),
+            startedAt: new Date("2026-12-16T09:00:00.000Z"),
             version: { title: "CS Mock #2" },
-            assessment: { workspaceId: "ws-1", block: { title: "CS Mock #2" } },
+            assessment: {
+              examBlockId: "exam-1",
+              examBlock: { title: "GATE CSIT" },
+              block: { title: "CS Mock #2" },
+            },
           },
           {
             id: "att-1",
             assessmentId: "paper-1",
-            workspaceId: "ws-1",
-            score: 35,
-            maxScore: 100,
-            correctCount: 11,
-            incorrectCount: 9,
-            unansweredCount: 10,
-            timeSpentSeconds: 2200,
-            startedAt: new Date("2026-12-03T09:00:00.000Z"),
-            submittedAt: new Date("2026-12-03T09:36:00.000Z"),
+            score: 12,
+            maxScore: 30,
             evaluatedAt: new Date("2026-12-03T09:37:00.000Z"),
-            version: { title: "CS Mock #1" },
-            assessment: { workspaceId: "ws-1", block: { title: "CS Mock #1" } },
+            startedAt: new Date("2026-12-03T09:00:00.000Z"),
+            version: { title: "DA Diagnostic" },
+            assessment: {
+              examBlockId: "exam-2",
+              examBlock: { title: "GATE DA" },
+              block: { title: "DA Diagnostic" },
+            },
           },
         ]
       },
       findFirst: async () => null,
     },
-    topicProgress: {
+    testRecord: {
       findMany: async (args: { take?: number }) => {
-        queryLog.weakTopicsTake = args.take ?? null
+        queryLog.testRecordTake = args.take ?? null
         return [
           {
-            blockId: "topic-2b-1",
-            proficiency: 28,
-            confidence: 0.4,
-            evidenceCount: 3,
-            block: {
-              title: "Eigenvalues",
-              blockType: { key: "exam-prep.topic" },
-            },
+            id: "tr-1",
+            title: "OS Deadlocks Drill",
+            marksObtained: 18,
+            totalMarks: 25,
+            scope: "CHAPTER",
+            examId: "exam-1",
+            subjectId: "subj-1a",
+            attemptedAt: new Date("2026-12-10T11:00:00.000Z"),
+            createdAt: new Date("2026-12-10T11:00:00.000Z"),
+            exam: { title: "GATE CSIT" },
+            subject: { title: "Operating Systems" },
           },
           {
-            blockId: "topic-1a-2",
-            proficiency: 42,
-            confidence: 0.5,
-            evidenceCount: 2,
-            block: {
-              title: "CPU Scheduling",
-              blockType: { key: "exam-prep.topic" },
-            },
+            id: "tr-2",
+            title: "Bayes Theorem Quiz",
+            marksObtained: 9,
+            totalMarks: 10,
+            scope: "SUBJECT",
+            examId: "exam-2",
+            subjectId: "subj-2a",
+            attemptedAt: null,
+            createdAt: new Date("2026-12-17T07:00:00.000Z"),
+            exam: { title: "GATE DA" },
+            subject: { title: "Probability & Stats" },
           },
         ]
       },
@@ -302,7 +295,43 @@ mock.module("@/lib/prisma", () => ({
       },
     },
     assessment: {
-      findMany: async () => [],
+      findMany: async (args: { take?: number }) => {
+        queryLog.readyTestsTake = args.take ?? null
+        return [
+          {
+            blockId: "paper-taken-1",
+            durationMinutes: 60,
+            totalMarks: 100,
+            block: { title: "Already Taken Full Mock", updatedAt: NOW },
+            _count: { questions: 30 },
+            attempts: [{ id: "att-existing-1" }],
+          },
+          {
+            blockId: "paper-new-mcp",
+            durationMinutes: 15,
+            totalMarks: 20,
+            block: { title: "MCP Weak-Topic Drill", updatedAt: NOW },
+            _count: { questions: 5 },
+            attempts: [],
+          },
+          {
+            blockId: "paper-taken-2",
+            durationMinutes: 45,
+            totalMarks: 50,
+            block: { title: "Older Taken Test", updatedAt: NOW },
+            _count: { questions: 20 },
+            attempts: [{ id: "att-existing-2" }],
+          },
+          {
+            blockId: "paper-new-2",
+            durationMinutes: 20,
+            totalMarks: 25,
+            block: { title: "Probability Quick Drill", updatedAt: NOW },
+            _count: { questions: 10 },
+            attempts: [],
+          },
+        ]
+      },
     },
     scheduledTest: {
       findMany: async (args: { take?: number }) => {
@@ -321,19 +350,6 @@ mock.module("@/lib/prisma", () => ({
             exam: { title: "GATE CSIT" },
             subject: { title: "Operating Systems" },
           },
-          {
-            id: "sched-2",
-            title: "Linear Algebra Mock",
-            scope: "SUBJECT",
-            status: "SCHEDULED",
-            scheduledFor: new Date("2026-12-22T00:00:00.000Z"),
-            durationMinutes: 60,
-            totalMarks: 100,
-            examId: "exam-2",
-            subjectId: "subj-2b",
-            exam: { title: "GATE DA" },
-            subject: { title: "Linear Algebra" },
-          },
         ]
       },
     },
@@ -342,19 +358,18 @@ mock.module("@/lib/prisma", () => ({
 
 const { getWorkspaceHome } = await import("@/lib/workspaces/workspace-home")
 
-describe("getWorkspaceHome cockpit backend loader", () => {
-  test("selects requested exam, queries dashboard ONCE for active exam, orders attempts oldest->newest, and filters scheduled tests + MCP count", async () => {
-    dashboardCalls.length = 0
+describe("getWorkspaceHome slim batched backend loader", () => {
+  test("batches active exams once, merges CBT attempts + logged testRecords chronologically, and prioritizes untaken readyTests", async () => {
+    batchCalls.length = 0
+    mockedRole = "OWNER"
 
-    const selected = await getWorkspaceHome("gate-study", {
-      selectedExamId: "exam-2",
-    })
+    const home = await getWorkspaceHome("gate-study")
 
-    // Strict bounded limits verified
-    expect(queryLog.examTake).toBe(10)
-    expect(queryLog.attemptTake).toBe(6)
-    expect(queryLog.scheduledTake).toBe(12)
-    expect(queryLog.weakTopicsTake).toBe(5)
+    expect(queryLog.examTake).toBe(6)
+    expect(queryLog.attemptTake).toBe(100)
+    expect(queryLog.testRecordTake).toBe(100)
+    expect(queryLog.readyTestsTake).toBe(12)
+    expect(queryLog.scheduledTake).toBe(4)
     expect(queryLog.mcpWhere).toEqual({
       workspaceId: "ws-1",
       userId: "user-1",
@@ -362,52 +377,68 @@ describe("getWorkspaceHome cockpit backend loader", () => {
       providerRevokedAt: null,
     })
 
-    // getExamDashboardData called strictly once for selected exam-2
-    expect(dashboardCalls).toEqual([
+    // Single batched query across both exams
+    expect(batchCalls).toEqual([
       {
-        examId: "exam-2",
+        examIds: ["exam-1", "exam-2"],
         workspaceId: "ws-1",
         installationId: "inst-exam-prep",
         userId: "user-1",
       },
     ])
 
-    expect(selected.selectedExamId).toBe("exam-2")
-    expect(selected.activeExam?.title).toBe("GATE DA")
-    expect(selected.activeExam?.subjectCount).toBe(2)
-    expect(selected.activeExam?.topicCount).toBe(2)
-    expect(selected.mcpStatus.activeConnections).toBe(2)
+    expect(home.exams).toHaveLength(2)
+    expect(home.exams[1]?.stageProgress.learning).toBe(70)
+    expect(home.mcpStatus.activeConnections).toBe(2)
 
-    // Weighted exam progress: subj-2a (70% weightage) vs subj-2b (30% weightage)
-    expect(selected.activeExam?.stageProgress.learning).toBe(70)
-    expect(selected.activeExam?.overallProgress).toBeGreaterThan(0)
-
-    // Trajectory ordered oldest -> newest while latestResult stays newest
-    expect(selected.recentAttempts.map((a) => a.id)).toEqual([
+    // Unified trajectory merges CBT + TestRecord in chronological order (oldest -> newest)
+    expect(home.trajectoryTests.map((t) => t.id)).toEqual([
       "att-1",
+      "tr-1",
       "att-2",
-      "att-3",
+      "tr-2",
     ])
-    expect(selected.latestResult?.id).toBe("att-3")
-
-    // Scheduled tests prioritized to active exam-2
-    expect(selected.scheduledTests.map((t) => t.id)).toEqual(["sched-2"])
-
-    // Study queue includes latest low score review + exam-2 weak topic (Eigenvalues)
-    expect(selected.studyQueue[0]?.stage).toBe("Test")
-    expect(selected.studyQueue.some((item) => item.title.includes("Eigenvalues"))).toBe(true)
-  })
-
-  test("falls back to first exam when selectedExamId is missing or unrecognized", async () => {
-    dashboardCalls.length = 0
-
-    const fallback = await getWorkspaceHome("gate-study", {
-      selectedExamId: "non-existent-exam",
+    expect(home.trajectoryTests[0]).toMatchObject({
+      source: "cbt",
+      kind: "cbt",
+      examId: "exam-2",
+      percentage: 40,
+      href: "/workspace/gate-study/assessments/attempts/att-1/analysis",
+    })
+    expect(home.trajectoryTests[1]).toMatchObject({
+      source: "logged",
+      kind: "chapter",
+      examId: "exam-1",
+      subjectTitle: "Operating Systems",
+      percentage: 72,
+      href: "/workspace/gate-study/exam-prep/exam-1/subjects/subj-1a",
+    })
+    expect(home.trajectoryTests[3]).toMatchObject({
+      source: "logged",
+      kind: "subject",
+      percentage: 90,
     })
 
-    expect(fallback.selectedExamId).toBe("exam-1")
-    expect(fallback.activeExam?.title).toBe("GATE CSIT")
-    expect(dashboardCalls.map((call) => call.examId)).toEqual(["exam-1"])
-    expect(fallback.scheduledTests.map((t) => t.id)).toEqual(["sched-1"])
+    // readyTests prioritizes untaken ("New") tests before already-taken tests
+    expect(home.readyTests.map((t) => t.id)).toEqual([
+      "paper-new-mcp",
+      "paper-new-2",
+      "paper-taken-1",
+    ])
+    expect(home.readyTests[0]?.isUntaken).toBe(true)
+    expect(home.readyTests[0]?.href).toBe(
+      "/assessments/start/gate-study/paper-new-mcp"
+    )
+    expect(home.readyTests[2]?.isUntaken).toBe(false)
+    expect(home.scheduledTests.map((t) => t.id)).toEqual(["sched-1"])
+  })
+
+  test("routes VIEWER readyTests to read-only assessment detail pages", async () => {
+    mockedRole = "VIEWER"
+    const viewerHome = await getWorkspaceHome("gate-study")
+    expect(viewerHome.readyTests[0]?.href).toBe(
+      "/workspace/gate-study/assessments/paper-new-mcp"
+    )
+    mockedRole = "OWNER"
   })
 })

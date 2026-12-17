@@ -46,20 +46,15 @@ export function UpcomingTestsCard({
   return (
     <section
       aria-labelledby="upcoming-tests-heading"
-      className="overflow-hidden rounded-2xl border border-border bg-card"
+      className="flex flex-col divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
-        <div className="min-w-0">
-          <h2
-            id="upcoming-tests-heading"
-            className="font-heading text-base font-semibold text-foreground"
-          >
-            Upcoming Tests
-          </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Scheduled chapter and subject checkpoints.
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-2 px-4 py-3.5 sm:px-5">
+        <h2
+          id="upcoming-tests-heading"
+          className="font-heading text-base font-semibold text-foreground"
+        >
+          Upcoming tests
+        </h2>
         {scheduledTests.length > 0 ? (
           <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
             {scheduledTests.length}
@@ -79,7 +74,7 @@ export function UpcomingTestsCard({
               <li key={test.id}>
                 <Link
                   href={test.href}
-                  className="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-muted/35 motion-reduce:transition-none"
+                  className="relative flex items-center justify-between gap-3 overflow-hidden px-4 py-3 transition-colors hover:bg-muted/35 motion-reduce:transition-none sm:px-5"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-foreground">
@@ -121,11 +116,12 @@ export function UpcomingTestsCard({
           })}
         </ul>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-              <CalendarClockIcon className="size-4" aria-hidden="true" />
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <CalendarClockIcon
+              className="size-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
             <p className="text-xs text-muted-foreground">
               No tests scheduled yet.
             </p>
@@ -135,7 +131,7 @@ export function UpcomingTestsCard({
               href={workspaceRoutes.examPrep.exam(workspaceSlug, activeExamId)}
               className={cn(
                 buttonVariants({ variant: "outline", size: "sm" }),
-                "h-8 rounded-full px-3 text-xs"
+                "relative min-h-9 overflow-hidden rounded-full px-3 text-xs sm:min-h-8 motion-reduce:transition-none"
               )}
             >
               Schedule

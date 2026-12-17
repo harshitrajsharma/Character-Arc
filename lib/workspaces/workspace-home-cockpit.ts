@@ -1,19 +1,14 @@
-import { getSubjectOverview, type SubjectOverview } from "@/components/tools/exam-prep/subjects/progress-helper"
+import { formatDateInTimeZone, parseTimestamp } from "@/lib/dates/local-date"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
-import type { WeakTopic } from "@/lib/tools/definitions/mock-tests/repository"
 import { calculateSubjectProgress } from "@/lib/tools/exam-prep/calculations/progress"
 import {
   calculateExamRollup,
   formatExamDateAndCountdown,
   type ExamCountdownTone,
+  type ExamLifecycleStatus,
   type ExamScheduleStatus,
   type ExamStageProgress,
 } from "@/lib/tools/exam-prep/overview"
-import {
-  generateExamSubjectRecommendations,
-  type ExamSubjectRecommendation,
-  type ExamSubjectRecommendationsOutput,
-} from "@/lib/tools/exam-prep/recommendations"
 import type { SubjectWithRelations } from "@/types/progressapp/domain"
 
 export type CockpitStageKey = "Learn" | "Revise" | "Practice" | "Test"
@@ -27,40 +22,14 @@ export type CockpitStageMetric = {
   caption: string
 }
 
-export type CockpitStudyQueueItem = {
-  id: string
-  stage: CockpitStageKey
-  title: string
-  meta: string
-  href: string
-}
-
-export type CockpitAttemptItem = {
-  id: string
-  assessmentId: string
-  title: string
-  assessmentTitle: string
-  isShared: boolean
-  score: number | null
-  maxScore: number | null
-  percentage: number | null
-  evaluatedAt: string | null
-  startedAt: string
-  submittedAt: string | null
-  durationSeconds: number | null
-  correctCount: number | null
-  incorrectCount: number | null
-  unansweredCount: number | null
-  href: string
-}
-
-export type CockpitActiveExamData = {
+export type HomeExamHorizonItem = {
   id: string
   title: string
   examCode: string | null
   expectedStartDate: string | null
   officialStartAt: string | null
   scheduleStatus: ExamScheduleStatus
+  lifecycleStatus: ExamLifecycleStatus
   daysLeft: number | null
   dateLabel: string | null
   scheduleStatusLabel: string
@@ -71,33 +40,53 @@ export type CockpitActiveExamData = {
   overallProgress: number
   stageProgress: ExamStageProgress
   stageMetrics: CockpitStageMetric[]
-  subjects: SubjectOverview[]
-  recommendations: ExamSubjectRecommendationsOutput & { asOf: string }
+  updatedAt: string
 }
 
-export type CockpitCopilotWorkflowId =
-  | "weak-topic-drill"
-  | "daily-plan"
-  | "custom-mock"
-  | "diagnose-mistakes"
+export type TrajectoryTestKind =
+  | "cbt"
+  | "subject"
+  | "chapter"
+  | "multi_chapter"
 
-export type CockpitCopilotWorkflow = {
-  id: CockpitCopilotWorkflowId
-  label: string
-  description: string
-  prompt: string
+export type UnifiedTestTrajectoryPoint = {
+  id: string
+  source: "cbt" | "logged"
+  kind: TrajectoryTestKind
+  examId: string | null
+  examTitle: string | null
+  subjectTitle: string | null
+  title: string
+  score: number | null
+  maxScore: number | null
+  percentage: number | null
+  dateIso: string
+  href: string
 }
 
-export type CockpitTrajectoryStats = {
+export type TrajectoryTimeRange = "7d" | "14d" | "30d" | "all"
+
+export type TrajectoryTypeFilter = "all" | TrajectoryTestKind
+
+export type TrajectoryStats = {
   avgPercent: number | null
   bestPercent: number | null
-  attemptCount: number
+  totalCount: number
+  cbtCount: number
+  loggedCount: number
 }
 
-export function clampCockpitPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0
-  return Math.max(0, Math.min(100, Math.round(value)))
+export type HomeReadyTestItem = {
+  id: string
+  title: string
+  durationMinutes: number | null
+  totalMarks: number | null
+  questionCount: number
+  isUntaken: boolean
+  href: string
 }
+
+const MS_PER_DAY = 86_400_000
 
 export function normalizeExamScheduleStatus(
   value: string | null | undefined
@@ -114,6 +103,165 @@ export function normalizeExamScheduleStatus(
     default:
       return "expected"
   }
+}
+
+export function normalizeTrajectoryTestScope(
+  scope: string | null | undefined,
+  subjectId: string | null | undefined
+): "subject" | "chapter" | "multi_chapter" {
+  switch (scope?.toUpperCase()) {
+    case "SUBJECT":
+      return "subject"
+    case "CHAPTER":
+      return "chapter"
+    case "MULTI_CHAPTER":
+      return "multi_chapter"
+    default:
+      return subjectId ? "subject" : "chapter"
+  }
+}
+
+export function mergeAndSortTrajectoryPoints(
+  cbtPoints: readonly UnifiedTestTrajectoryPoint[],
+  loggedPoints: readonly UnifiedTestTrajectoryPoint[]
+): UnifiedTestTrajectoryPoint[] {
+  return [...cbtPoints, ...loggedPoints].sort((a, b) => {
+    const aMs = Date.parse(a.dateIso)
+    const bMs = Date.parse(b.dateIso)
+    const validA = Number.isFinite(aMs) ? aMs : 0
+    const validB = Number.isFinite(bMs) ? bMs : 0
+    if (validA !== validB) return validA - validB
+    return a.id.localeCompare(b.id)
+  })
+}
+
+export function getDefaultTrajectoryRange(
+  points: readonly UnifiedTestTrajectoryPoint[],
+  nowIso: string
+): TrajectoryTimeRange {
+  const nowMs = Date.parse(nowIso)
+  if (!Number.isFinite(nowMs)) return "all"
+  const cutoffMs = nowMs - 30 * MS_PER_DAY
+  const count30d = points.filter((point) => {
+    const ms = Date.parse(point.dateIso)
+    return Number.isFinite(ms) && ms >= cutoffMs
+  }).length
+  return count30d >= 2 ? "30d" : "all"
+}
+
+export function filterTrajectoryPoints(
+  points: readonly UnifiedTestTrajectoryPoint[],
+  filters: {
+    range: TrajectoryTimeRange
+    typeFilter: TrajectoryTypeFilter
+    examFilter: string
+    nowIso: string
+  }
+): UnifiedTestTrajectoryPoint[] {
+  const nowMs = Date.parse(filters.nowIso)
+  const rangeDays =
+    filters.range === "7d"
+      ? 7
+      : filters.range === "14d"
+        ? 14
+        : filters.range === "30d"
+          ? 30
+          : null
+  const cutoffMs =
+    rangeDays !== null && Number.isFinite(nowMs)
+      ? nowMs - rangeDays * MS_PER_DAY
+      : null
+
+  return points.filter((point) => {
+    if (cutoffMs !== null) {
+      const pointMs = Date.parse(point.dateIso)
+      if (!Number.isFinite(pointMs) || pointMs < cutoffMs) return false
+    }
+    if (filters.typeFilter !== "all" && point.kind !== filters.typeFilter) {
+      return false
+    }
+    if (filters.examFilter !== "all" && point.examId !== filters.examFilter) {
+      return false
+    }
+    return true
+  })
+}
+
+export function computeTrajectoryStats(
+  points: readonly UnifiedTestTrajectoryPoint[]
+): TrajectoryStats {
+  const validPercentages = points
+    .map((point) => point.percentage)
+    .filter((value): value is number => value !== null && Number.isFinite(value))
+
+  const cbtCount = points.filter((point) => point.source === "cbt").length
+  const loggedCount = points.length - cbtCount
+
+  if (validPercentages.length === 0) {
+    return {
+      avgPercent: null,
+      bestPercent: null,
+      totalCount: points.length,
+      cbtCount,
+      loggedCount,
+    }
+  }
+
+  const sum = validPercentages.reduce((acc, value) => acc + value, 0)
+  return {
+    avgPercent: Math.round(sum / validPercentages.length),
+    bestPercent: Math.round(Math.max(...validPercentages)),
+    totalCount: points.length,
+    cbtCount,
+    loggedCount,
+  }
+}
+
+/**
+ * Formats compact X-axis labels across visible points: uses time (HH:mm)
+ * when multiple visible tests share the same calendar day, else short date.
+ */
+export function formatTrajectoryAxisLabels(
+  points: readonly UnifiedTestTrajectoryPoint[],
+  timeZone = "Asia/Kolkata"
+): string[] {
+  const safeZone = (() => {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone }).format(new Date(0))
+      return timeZone
+    } catch {
+      return "Asia/Kolkata"
+    }
+  })()
+
+  const dayFormatter = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: safeZone,
+  })
+  const timeFormatter = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: safeZone,
+  })
+
+  const dayCounts = new Map<string, number>()
+  const parsedDates = points.map((point) => {
+    const parsed = parseTimestamp(point.dateIso)
+    const dayKey = parsed ? formatDateInTimeZone(parsed, safeZone) : ""
+    if (dayKey) {
+      dayCounts.set(dayKey, (dayCounts.get(dayKey) ?? 0) + 1)
+    }
+    return { parsed, dayKey }
+  })
+
+  return parsedDates.map(({ parsed, dayKey }) => {
+    if (!parsed || !dayKey) return "—"
+    return (dayCounts.get(dayKey) ?? 0) > 1
+      ? timeFormatter.format(parsed)
+      : dayFormatter.format(parsed)
+  })
 }
 
 function subjectHasActivity(subject: SubjectWithRelations): boolean {
@@ -143,10 +291,10 @@ function formatFractionCaption(
 }
 
 /**
- * Builds the canonical active-exam horizon metrics, 4-stage spectrum, protected
- * `SubjectCard` view models, and `ExamSubjectRecommendations` output.
+ * Builds canonical Horizon metrics and 4-stage spectrum for an exam
+ * from a pre-fetched subject list (no extra per-exam queries).
  */
-export function buildActiveExamSnapshot(input: {
+export function buildExamHorizonSummary(input: {
   exam: {
     id: string
     title: string
@@ -154,12 +302,15 @@ export function buildActiveExamSnapshot(input: {
     expectedStartDate: string | null
     officialStartAt: string | null
     scheduleStatus: ExamScheduleStatus
+    userStateStatus?: string | null
+    updatedAt?: string
   }
-  rawSubjects: SubjectWithRelations[]
+  rawSubjects: readonly SubjectWithRelations[]
+  hasExamTestActivity?: boolean
   timeZone: string
   referenceDateIso: string
   now: Date
-}): CockpitActiveExamData {
+}): HomeExamHorizonItem {
   const calculatedSubjects = input.rawSubjects.map((subject) => ({
     raw: subject,
     computedProgress: calculateSubjectProgress(subject),
@@ -170,7 +321,9 @@ export function buildActiveExamSnapshot(input: {
       subjectId: raw.id,
       subjectTitle: raw.name,
       weightage: raw.weightage ?? 0,
-      topicCount: raw.topicCount ?? 0,
+      topicCount:
+        raw.topicCount ??
+        raw.chapters.reduce((total, ch) => total + ch.topics.length, 0),
       hasActivity: subjectHasActivity(raw),
       progress: {
         overall: computedProgress.overall,
@@ -180,6 +333,8 @@ export function buildActiveExamSnapshot(input: {
         test: computedProgress.test,
       },
     })),
+    userStateStatus: input.exam.userStateStatus,
+    hasExamTestActivity: Boolean(input.hasExamTestActivity),
   })
 
   const stageCounts = calculatedSubjects.reduce(
@@ -217,7 +372,7 @@ export function buildActiveExamSnapshot(input: {
         stageCounts.learnDone,
         stageCounts.learnTotal,
         "topics",
-        "No topics yet"
+        "No topics"
       ),
     },
     {
@@ -230,7 +385,7 @@ export function buildActiveExamSnapshot(input: {
         stageCounts.reviseDone,
         stageCounts.reviseTotal,
         "topics",
-        "No topics yet"
+        "No topics"
       ),
     },
     {
@@ -243,7 +398,7 @@ export function buildActiveExamSnapshot(input: {
         stageCounts.practiceDone,
         stageCounts.practiceTotal,
         "topics",
-        "No topics yet"
+        "No topics"
       ),
     },
     {
@@ -256,7 +411,7 @@ export function buildActiveExamSnapshot(input: {
         stageCounts.testDone,
         stageCounts.testTotal,
         "targets",
-        rollup.subjectCount > 0 ? "No test targets" : "No subjects yet"
+        rollup.subjectCount > 0 ? "No targets" : "No subjects"
       ),
     },
   ]
@@ -274,14 +429,6 @@ export function buildActiveExamSnapshot(input: {
     }
   )
 
-  const subjects = input.rawSubjects.map((subject) =>
-    getSubjectOverview(subject)
-  )
-  const recommendationsOutput = generateExamSubjectRecommendations({
-    subjects: input.rawSubjects,
-    now: input.now,
-  })
-
   return {
     id: input.exam.id,
     title: input.exam.title,
@@ -289,6 +436,7 @@ export function buildActiveExamSnapshot(input: {
     expectedStartDate: input.exam.expectedStartDate,
     officialStartAt: input.exam.officialStartAt,
     scheduleStatus: input.exam.scheduleStatus,
+    lifecycleStatus: rollup.lifecycleStatus,
     daysLeft: dateSummary.countdown?.daysRemaining ?? null,
     dateLabel: dateSummary.dateLabel,
     scheduleStatusLabel: dateSummary.scheduleStatusLabel,
@@ -299,371 +447,40 @@ export function buildActiveExamSnapshot(input: {
     overallProgress: rollup.progressPercent,
     stageProgress: rollup.stageProgress,
     stageMetrics,
-    subjects,
-    recommendations: {
-      ...recommendationsOutput,
-      asOf: input.now.toISOString(),
-    },
+    updatedAt: input.exam.updatedAt ?? input.now.toISOString(),
   }
 }
-
-function recommendationStageToCockpitStage(
-  stage: ExamSubjectRecommendation["stage"]
-): CockpitStageKey {
-  switch (stage) {
-    case "revision":
-      return "Revise"
-    case "practice":
-      return "Practice"
-    case "test":
-      return "Test"
-    default:
-      return "Learn"
-  }
-}
-
-function buildSubjectRecommendationHref(
-  workspaceSlug: string,
-  examId: string,
-  item: ExamSubjectRecommendation
-): string {
-  const base = workspaceRoutes.examPrep.subject(
-    workspaceSlug,
-    examId,
-    item.subjectId
-  )
-  if (item.stage === "setup") return base
-  const params = new URLSearchParams({ stage: item.stage })
-  if (item.chapterId) params.set("chapterId", item.chapterId)
-  if (item.topicId) params.set("topicId", item.topicId)
-  return `${base}?${params.toString()}`
-}
-
-const RECENT_RESULT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 
 /**
- * Deterministically derives Today's Study Queue (capped at 4–5 actionable items).
+ * Sorts published assessments with untaken ("New") tests first while preserving recency order.
  */
-export function buildStudyQueue(input: {
+export function prioritizeReadyTests(input: {
   workspaceSlug: string
-  activeExamId: string | null
-  rawSubjects: SubjectWithRelations[]
-  recommendations: ExamSubjectRecommendationsOutput | null
-  weakTopics: WeakTopic[]
-  latestResult: CockpitAttemptItem | null
-  now: Date
+  canEdit: boolean
+  assessments: ReadonlyArray<{
+    id: string
+    title: string
+    durationMinutes: number | null
+    totalMarks: number | null
+    questionCount: number
+    isUntaken: boolean
+  }>
   limit?: number
-}): CockpitStudyQueueItem[] {
-  const cap = Math.max(1, Math.min(5, input.limit ?? 5))
-  const items: CockpitStudyQueueItem[] = []
-  const seenHrefs = new Set<string>()
-  const seenTopicIds = new Set<string>()
+}): HomeReadyTestItem[] {
+  const cap = Math.max(1, input.limit ?? 3)
+  const valid = input.assessments.filter((item) => item.questionCount > 0)
+  const untaken = valid.filter((item) => item.isUntaken)
+  const taken = valid.filter((item) => !item.isUntaken)
 
-  const pushItem = (item: CockpitStudyQueueItem, topicId?: string) => {
-    if (items.length >= cap) return false
-    if (seenHrefs.has(item.href)) return false
-    if (topicId && seenTopicIds.has(topicId)) return false
-    seenHrefs.add(item.href)
-    if (topicId) seenTopicIds.add(topicId)
-    items.push(item)
-    return true
-  }
-
-  // 1. Prioritize reviewing the latest evaluated attempt when recent or below mastery threshold
-  if (input.latestResult) {
-    const evaluatedMs = input.latestResult.evaluatedAt
-      ? Date.parse(input.latestResult.evaluatedAt)
-      : NaN
-    const isRecent =
-      Number.isFinite(evaluatedMs) &&
-      input.now.getTime() - evaluatedMs <= RECENT_RESULT_WINDOW_MS
-    const isLowScore =
-      input.latestResult.percentage === null ||
-      input.latestResult.percentage < 80
-    if (isRecent || isLowScore) {
-      const scoreSummary =
-        input.latestResult.percentage !== null
-          ? `${Math.round(input.latestResult.percentage)}% score`
-          : "Evaluation ready"
-      pushItem({
-        id: `review-attempt-${input.latestResult.id}`,
-        stage: "Test",
-        title: `Review ${input.latestResult.title}`,
-        meta: `${scoreSummary} · Inspect answers and mistakes`,
-        href: input.latestResult.href,
-      })
-    }
-  }
-
-  // Index active-exam topics & chapters so weak-topic findings link directly into study targets
-  const topicLocations = new Map<
-    string,
-    {
-      subjectId: string
-      subjectName: string
-      chapterId: string
-      chapterName: string
-      topicName: string
-      learningStatus: boolean
-    }
-  >()
-  const chapterLocations = new Map<
-    string,
-    {
-      subjectId: string
-      subjectName: string
-      chapterId: string
-      chapterName: string
-      firstTopicId?: string
-    }
-  >()
-
-  for (const subject of input.rawSubjects) {
-    for (const chapter of subject.chapters ?? []) {
-      const topics = chapter.topics ?? []
-      chapterLocations.set(chapter.id, {
-        subjectId: subject.id,
-        subjectName: subject.name,
-        chapterId: chapter.id,
-        chapterName: chapter.name,
-        firstTopicId: topics[0]?.id,
-      })
-      for (const topic of topics) {
-        topicLocations.set(topic.id, {
-          subjectId: subject.id,
-          subjectName: subject.name,
-          chapterId: chapter.id,
-          chapterName: chapter.name,
-          topicName: topic.name,
-          learningStatus: topic.learningStatus,
-        })
-      }
-    }
-  }
-
-  // 2. Weakest topics mapped to Revise / Practice
-  if (input.activeExamId) {
-    let weakAdded = 0
-    for (const weak of input.weakTopics) {
-      if (weakAdded >= 2 || items.length >= cap) break
-      const topicLoc = topicLocations.get(weak.blockId)
-      const chapterLoc = !topicLoc
-        ? chapterLocations.get(weak.blockId)
-        : undefined
-      if (!topicLoc && !chapterLoc) continue
-
-      const stageKey: CockpitStageKey =
-        weak.proficiency < 50 ? "Revise" : "Practice"
-      const queryStage = stageKey === "Revise" ? "revision" : "practice"
-      const subjectId = topicLoc?.subjectId ?? chapterLoc!.subjectId
-      const subjectName = topicLoc?.subjectName ?? chapterLoc!.subjectName
-      const chapterId = topicLoc?.chapterId ?? chapterLoc!.chapterId
-      const targetTopicId = topicLoc ? weak.blockId : chapterLoc?.firstTopicId
-
-      const params = new URLSearchParams({ stage: queryStage, chapterId })
-      if (targetTopicId) params.set("topicId", targetTopicId)
-
-      const title =
-        weak.title?.trim() ||
-        topicLoc?.topicName ||
-        chapterLoc?.chapterName ||
-        "Weak topic"
-
-      const added = pushItem(
-        {
-          id: `weak-${weak.blockId}`,
-          stage: stageKey,
-          title,
-          meta: `${subjectName} · ${Math.round(weak.proficiency)}% proficiency`,
-          href: `${workspaceRoutes.examPrep.subject(
-            input.workspaceSlug,
-            input.activeExamId,
-            subjectId
-          )}?${params.toString()}`,
-        },
-        targetTopicId
-      )
-      if (added) weakAdded += 1
-    }
-  }
-
-  // 3. Highest-priority recommendations from canonical Exam Prep engine
-  if (input.activeExamId && input.recommendations) {
-    for (const rec of input.recommendations.recommendations) {
-      if (items.length >= cap) break
-      const stage = recommendationStageToCockpitStage(rec.stage)
-      const topicName = rec.topicId
-        ? topicLocations.get(rec.topicId)?.topicName
-        : undefined
-      pushItem(
-        {
-          id: `rec-${rec.subjectId}-${rec.stage}`,
-          stage,
-          title: topicName
-            ? `${rec.subjectName}: ${topicName}`
-            : `${rec.subjectName} · ${rec.actionLabel}`,
-          meta: rec.reason || rec.evidence,
-          href: buildSubjectRecommendationHref(
-            input.workspaceSlug,
-            input.activeExamId,
-            rec
-          ),
-        },
-        rec.topicId ?? undefined
-      )
-    }
-  }
-
-  // 4. Fallback: surface next unlearned topic if queue still has slots
-  if (input.activeExamId && items.length < cap) {
-    for (const subject of input.rawSubjects) {
-      if (items.length >= cap) break
-      for (const chapter of subject.chapters ?? []) {
-        if (items.length >= cap) break
-        const unlearned = (chapter.topics ?? []).find(
-          (topic) => !topic.learningStatus
-        )
-        if (!unlearned) continue
-        const params = new URLSearchParams({
-          stage: "learning",
-          chapterId: chapter.id,
-          topicId: unlearned.id,
-        })
-        pushItem(
-          {
-            id: `learn-${unlearned.id}`,
-            stage: "Learn",
-            title: unlearned.name,
-            meta: `${subject.name} · ${chapter.name}`,
-            href: `${workspaceRoutes.examPrep.subject(
-              input.workspaceSlug,
-              input.activeExamId,
-              subject.id
-            )}?${params.toString()}`,
-          },
-          unlearned.id
-        )
-      }
-    }
-  }
-
-  return items
-}
-
-/**
- * Computes average score %, best score %, and attempt count across evaluated attempts.
- */
-export function computeTrajectoryStats(
-  attempts: readonly CockpitAttemptItem[]
-): CockpitTrajectoryStats {
-  const validPercentages = attempts
-    .map((attempt) => attempt.percentage)
-    .filter((value): value is number => value !== null && Number.isFinite(value))
-
-  if (validPercentages.length === 0) {
-    return {
-      avgPercent: null,
-      bestPercent: null,
-      attemptCount: attempts.length,
-    }
-  }
-
-  const sum = validPercentages.reduce((acc, value) => acc + value, 0)
-  return {
-    avgPercent: Math.round(sum / validPercentages.length),
-    bestPercent: Math.round(Math.max(...validPercentages)),
-    attemptCount: attempts.length,
-  }
-}
-
-/**
- * Builds the 4 exam-aware AI Co-Pilot workflow prompts grounded in live workspace telemetry.
- */
-export function buildCopilotWorkflows(input: {
-  workspaceName: string
-  activeExam: CockpitActiveExamData | null
-  weakTopics: WeakTopic[]
-  latestResult: CockpitAttemptItem | null
-}): CockpitCopilotWorkflow[] {
-  const exam = input.activeExam
-  const examLabel = exam ? exam.title : `${input.workspaceName} study workspace`
-  const horizonContext = exam
-    ? exam.daysLeft !== null
-      ? `${exam.title} (${exam.daysLeft >= 0 ? `${exam.daysLeft} days remaining` : "target date passed"}, ${exam.overallProgress}% overall mastery: Learn ${exam.stageProgress.learning}%, Revise ${exam.stageProgress.revision}%, Practice ${exam.stageProgress.practice}%, Test ${exam.stageProgress.test}%)`
-      : `${exam.title} (${exam.overallProgress}% overall mastery: Learn ${exam.stageProgress.learning}%, Revise ${exam.stageProgress.revision}%, Practice ${exam.stageProgress.practice}%, Test ${exam.stageProgress.test}%)`
-    : input.workspaceName
-
-  const weakTopicSummary =
-    input.weakTopics.length > 0
-      ? input.weakTopics
-          .slice(0, 5)
-          .map(
-            (topic) =>
-              `${topic.title?.trim() || "Topic"} (${Math.round(topic.proficiency)}% proficiency)`
-          )
-          .join(", ")
-      : exam && exam.subjects.length > 0
-        ? exam.subjects
-            .slice()
-            .sort((a, b) => a.progress.overall - b.progress.overall)
-            .slice(0, 3)
-            .map(
-              (subject) =>
-                `${subject.name} (${Math.round(subject.progress.overall)}% mastery)`
-            )
-            .join(", ")
-        : "lowest-progress workspace topics"
-
-  const topPriorities =
-    exam && exam.recommendations.recommendations.length > 0
-      ? exam.recommendations.recommendations
-          .slice(0, 3)
-          .map(
-            (rec) => `${rec.subjectName} [${rec.stage}] — ${rec.reason}`
-          )
-          .join("; ")
-      : exam && exam.subjects.length > 0
-        ? exam.subjects
-            .slice(0, 4)
-            .map(
-              (subject) =>
-                `${subject.name} (${Math.round(subject.progress.overall)}%)`
-            )
-            .join("; ")
-        : "current active study goals"
-
-  const latestAttemptSummary = input.latestResult
-    ? `${input.latestResult.title} (${input.latestResult.score ?? "—"}/${input.latestResult.maxScore ?? "—"}, ${input.latestResult.percentage !== null ? `${Math.round(input.latestResult.percentage)}%` : "unscored"})`
-    : "my recent mock test attempts"
-
-  return [
-    {
-      id: "weak-topic-drill",
-      label: "Weak-Topic Drill",
-      description:
-        "Run a focused active-recall drill on your lowest-proficiency topics.",
-      prompt: `Review my ${horizonContext} readiness and weak areas, focusing on: ${weakTopicSummary}. Give me a 35-minute active recall drill with 5 diagnostic questions, common pitfalls to watch for, and which syllabus topics I should update afterward.`,
-    },
-    {
-      id: "daily-plan",
-      label: "Daily Plan",
-      description:
-        "Build a balanced 2-hour session across Learn, Revise, Practice, and Test.",
-      prompt: `Look at my ${horizonContext} progress. Top priority areas right now: ${topPriorities}. Build a realistic 2-hour study plan for today balancing Learn, Revise, Practice, and Test while respecting exam weightage.`,
-    },
-    {
-      id: "custom-mock",
-      label: "Custom Mock",
-      description:
-        "Create a targeted mock paper weighted toward weak concepts.",
-      prompt: `Design a 15-question, 30-minute practice test for ${horizonContext} targeting ${weakTopicSummary}. Use realistic exam-style questions with worked explanations and save it as a draft assessment ready for me to review.`,
-    },
-    {
-      id: "diagnose-mistakes",
-      label: "Diagnose Mistakes",
-      description:
-        "Turn recent test mistakes into concrete revision and practice steps.",
-      prompt: `Inspect ${latestAttemptSummary} alongside my topic proficiency in ${examLabel} (${weakTopicSummary}). Separate conceptual gaps from speed or silly errors, highlight high-ROI fixes, and list exact topics to revise next.`,
-    },
-  ]
+  return [...untaken, ...taken].slice(0, cap).map((item) => ({
+    id: item.id,
+    title: item.title,
+    durationMinutes: item.durationMinutes,
+    totalMarks: item.totalMarks,
+    questionCount: item.questionCount,
+    isUntaken: item.isUntaken,
+    href: input.canEdit
+      ? workspaceRoutes.mockTests.start(input.workspaceSlug, item.id)
+      : workspaceRoutes.mockTests.detail(input.workspaceSlug, item.id),
+  }))
 }
