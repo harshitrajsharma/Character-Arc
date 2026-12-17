@@ -847,10 +847,11 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
       ).toBe(202)
 
       const { names: readToolNames, sizes: readPages } = await listEveryTool(readTokens.access_token)
-      expect(readPages).toEqual([12])
+      expect(readPages).toEqual([13])
       expect(readToolNames).toContain("core_exam_prep__exam_list")
       expect(readToolNames).not.toContain("core_exam_prep__exam_create")
       expect(readToolNames).toContain("core_mock_tests__assessment_list")
+      expect(readToolNames).toContain("core_mock_tests__assessment_get_launch_url")
 
       const execReadResp = await mcpRpc(readTokens.access_token, {
         jsonrpc: "2.0",
@@ -927,7 +928,7 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
       })
 
       const writeList = await listEveryTool(writeTokens.access_token)
-      expect(writeList.sizes).toEqual([20])
+      expect(writeList.sizes).toEqual([21])
       expect(writeList.names).toContain("core_exam_prep__exam_create")
       expect(writeList.names).toContain("core_mock_tests__assessment_create")
       expect(writeList.names).not.toContain("core_mock_tests__question_create")
@@ -992,7 +993,7 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
 
       // 7. Existing developer API key continues working independently of OAuth.
       const developerTools = await listEveryTool(apiKeyRaw)
-      expect(developerTools.sizes).toEqual([40, 23])
+      expect(developerTools.sizes).toEqual([40, 24])
       expect(developerTools.names).toContain("core_mock_tests__question_create")
       const devKeyResp = await mcpRpc(apiKeyRaw, {
         jsonrpc: "2.0",

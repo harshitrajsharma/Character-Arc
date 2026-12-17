@@ -1,24 +1,19 @@
-import { createInterface } from "node:readline/promises"
 import { listTrustedToolReleases } from "@/lib/tools/registry"
-import { ReleaseDatabaseTargetError } from "@/lib/tools/release-database"
 import { syncTools } from "@/lib/tools/sync-registry"
 import {
-  extractSupabaseProjectRef,
   formatRedactedTarget,
   groupTrustedReleasesByTool,
   rejectCliCredentialArgs,
   selectLatestTrustedReleases,
-  validateRemoteSyncTarget,
   type SelectedToolRelease,
 } from "./lib/remote-registry-sync-helpers"
-
-const SUPABASE_REF_PATTERN = /^[a-z0-9]{20}$/
-
-class InterruptedPromptError extends Error {
-  constructor() {
-    super("Aborted by user.")
-  }
-}
+import {
+  askPlainLine,
+  assertInteractiveTty,
+  handleRemoteCliError,
+  promptRemoteDatabaseContext,
+  runWithReleaseDatabaseUrl,
+} from "./lib/remote-release-cli"
 
 function printUsage() {
   console.log(
@@ -32,118 +27,10 @@ function printUsage() {
       "- Supports Supabase direct (db.<ref>.supabase.co:5432) and session pooler",
       "  (postgres.<ref>@aws-<n>-<region>.pooler.supabase.com:5432) URLs.",
       "- Stages immutable ToolRelease rows only; workspace installation pointers are preserved.",
-      "- Activate staged releases per workspace with: npm run db:change-tool-release",
+      "- Activate staged releases across workspaces with: npm run db:promote-releases:remote",
+      "  or per installation with: npm run db:change-tool-release",
     ].join("\n")
   )
-}
-
-async function readMaskedLine(promptText: string): Promise<string> {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    throw new Error("Interactive TTY terminal is required for masked input.")
-  }
-
-  process.stdout.write(promptText)
-
-  return new Promise<string>((resolve, reject) => {
-    const chars: string[] = []
-    let skippingEscape = false
-    const wasRaw = Boolean(process.stdin.isRaw)
-
-    const cleanup = () => {
-      process.stdin.removeListener("data", onData)
-      if (process.stdin.isTTY) {
-        process.stdin.setRawMode(wasRaw)
-      }
-      process.stdin.pause()
-    }
-
-    const onData = (chunk: string | Buffer) => {
-      const text = typeof chunk === "string" ? chunk : chunk.toString("utf8")
-      for (const ch of text) {
-        if (skippingEscape) {
-          if (ch >= "@" && ch <= "~") {
-            skippingEscape = false
-          }
-          continue
-        }
-        if (ch === "\u0003") {
-          cleanup()
-          process.stdout.write("\n")
-          reject(new InterruptedPromptError())
-          return
-        }
-        if (ch === "\r" || ch === "\n") {
-          cleanup()
-          process.stdout.write("\n")
-          resolve(chars.join(""))
-          return
-        }
-        if (ch === "\u001b") {
-          skippingEscape = true
-          continue
-        }
-        if (ch === "\u007f" || ch === "\b") {
-          if (chars.length > 0) {
-            chars.pop()
-            process.stdout.write("\b \b")
-          }
-          continue
-        }
-        if (ch < " ") {
-          continue
-        }
-        chars.push(ch)
-        process.stdout.write("*")
-      }
-    }
-
-    process.stdin.setRawMode(true)
-    process.stdin.resume()
-    process.stdin.on("data", onData)
-  })
-}
-
-async function askPlainLine(promptText: string): Promise<string> {
-  const rl = createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  })
-  try {
-    return await rl.question(promptText)
-  } finally {
-    rl.close()
-  }
-}
-
-async function resolveDatabaseUrl(
-  existingEnvUrl: string | undefined
-): Promise<string> {
-  if (existingEnvUrl && existingEnvUrl.trim().length > 0) {
-    const answer = (
-      await askPlainLine(
-        "CHARACTER_ARC_RELEASE_DATABASE_URL is already set in this environment. Reuse it? [Y/n]: "
-      )
-    )
-      .trim()
-      .toLowerCase()
-    if (answer === "" || answer === "y" || answer === "yes") {
-      return existingEnvUrl.trim()
-    }
-    if (answer !== "n" && answer !== "no") {
-      throw new Error("Please answer Y or n when choosing whether to reuse the environment URL.")
-    }
-  }
-
-  const entered = (
-    await readMaskedLine(
-      "Enter remote Supabase PostgreSQL URL (port 5432 direct or session pooler, masked): "
-    )
-  ).trim()
-
-  if (!entered) {
-    throw new Error("No database URL entered. Aborted.")
-  }
-  return entered
 }
 
 async function selectReleasesToStage(): Promise<SelectedToolRelease[]> {
@@ -172,7 +59,9 @@ async function selectReleasesToStage(): Promise<SelectedToolRelease[]> {
     .join(", ")
 
   console.log("\nChoose releases to stage:")
-  console.log(`  [1] Latest version of every active tool (${latestSummary}) [default]`)
+  console.log(
+    `  [1] Latest version of every active tool (${latestSummary}) [default]`
+  )
   console.log("  [2] Pick one specific tool@version from the numbered list")
 
   const modeAnswer = (await askPlainLine("Selection [1]: ")).trim()
@@ -191,7 +80,9 @@ async function selectReleasesToStage(): Promise<SelectedToolRelease[]> {
   }
   const pickIndex = Number.parseInt(pickRaw, 10)
   if (pickIndex < 1 || pickIndex > numbered.length) {
-    throw new Error(`Select a release number between 1 and ${numbered.length}.`)
+    throw new Error(
+      `Select a release number between 1 and ${numbered.length}.`
+    )
   }
   return [numbered[pickIndex - 1]!]
 }
@@ -203,58 +94,17 @@ async function main() {
     return
   }
 
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    console.error(
-      "Interactive TTY terminal required: stdin and stdout must be TTYs so PostgreSQL credentials are read via masked input without shell history exposure."
-    )
-    process.exitCode = 1
-    return
-  }
+  if (!assertInteractiveTty()) return
 
-  const hadOriginalEnvUrl = Object.prototype.hasOwnProperty.call(
-    process.env,
-    "CHARACTER_ARC_RELEASE_DATABASE_URL"
-  )
-  const originalEnvUrl = process.env.CHARACTER_ARC_RELEASE_DATABASE_URL
-
-  const url = await resolveDatabaseUrl(originalEnvUrl)
-
-  let projectRef = extractSupabaseProjectRef(url)
-  if (projectRef) {
-    console.log(`Detected Supabase project ref: ${projectRef}`)
-  } else {
-    console.log(
-      "Could not infer the Supabase project ref automatically from URL host/username."
-    )
-    projectRef = (
-      await askPlainLine(
-        "Enter Supabase project ref (20 lowercase alphanumeric characters): "
-      )
-    ).trim()
-    if (!SUPABASE_REF_PATTERN.test(projectRef)) {
-      throw new ReleaseDatabaseTargetError(
-        "Invalid Supabase project ref. Expected 20 lowercase alphanumeric characters."
-      )
-    }
-  }
-
-  const caRaw = (
-    await askPlainLine(
-      "Optional Supabase CA certificate path (Enter to skip / use OS trust store): "
-    )
-  ).trim()
-  const caFile = caRaw || undefined
-
-  validateRemoteSyncTarget({ url, projectRef, caFile })
-
+  const target = await promptRemoteDatabaseContext()
   const selectedReleases = await selectReleasesToStage()
 
   console.log("\nReview remote registry staging target (credentials redacted):")
   console.log(
     formatRedactedTarget({
-      url,
-      projectRef,
-      caFile,
+      url: target.url,
+      projectRef: target.projectRef,
+      caFile: target.caFile,
       releases: selectedReleases,
     })
   )
@@ -264,60 +114,44 @@ async function main() {
 
   const confirm = (
     await askPlainLine(
-      `Type exact project ref "${projectRef}" to confirm staging: `
+      `Type exact project ref "${target.projectRef}" to confirm staging: `
     )
   ).trim()
 
-  if (confirm !== projectRef) {
-    console.log("Confirmation did not match project ref. Aborted without connecting.")
+  if (confirm !== target.projectRef) {
+    console.log(
+      "Confirmation did not match project ref. Aborted without connecting."
+    )
     process.exitCode = 1
     return
   }
 
-  process.env.CHARACTER_ARC_RELEASE_DATABASE_URL = url
-  try {
+  await runWithReleaseDatabaseUrl(target.url, async () => {
     for (const item of selectedReleases) {
       console.log(`\nStaging ${item.toolKey}@${item.version}...`)
       await syncTools([item.toolKey], item.version, "remote-db", {
-        projectRef,
-        caFile,
+        projectRef: target.projectRef,
+        caFile: target.caFile,
       })
     }
-  } finally {
-    if (hadOriginalEnvUrl) {
-      process.env.CHARACTER_ARC_RELEASE_DATABASE_URL = originalEnvUrl
-    } else {
-      delete process.env.CHARACTER_ARC_RELEASE_DATABASE_URL
-    }
-  }
+  })
 
   console.log("\nRemote registry staging complete:")
   for (const item of selectedReleases) {
     console.log(`  - ${item.toolKey}@${item.version}`)
   }
+  console.log("Existing workspace installation pointers were preserved.")
   console.log(
-    "Existing workspace installation pointers were preserved."
+    "When ready to promote workspace installations, use: npm run db:promote-releases:remote"
   )
   console.log(
-    "When ready to activate or roll back a workspace installation, use: npm run db:change-tool-release"
+    "Or activate/roll back a single installation with: npm run db:change-tool-release"
   )
 }
 
 main().catch((error: unknown) => {
-  if (error instanceof InterruptedPromptError) {
-    console.error("Aborted by user.")
-    process.exitCode = 130
-    return
-  }
-  if (error instanceof ReleaseDatabaseTargetError) {
-    console.error(`Target validation failed: ${error.message}`)
-    process.exitCode = 1
-    return
-  }
-  const message =
-    error instanceof Error && error.message
-      ? error.message
-      : "Remote registry sync failed. No changes guaranteed."
-  console.error(message)
-  process.exitCode = 1
+  handleRemoteCliError(
+    error,
+    "Remote registry sync failed. No changes guaranteed."
+  )
 })

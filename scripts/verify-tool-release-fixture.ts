@@ -49,6 +49,9 @@ const { saveNativeExamSettings } =
 
 const initial = getTrustedToolRelease("core.mock-tests", "1.4.0")!.manifest
 const staged = getTrustedToolRelease("core.mock-tests", "1.4.1")!.manifest
+const examPrepInitial = getTrustedToolRelease("core.exam-prep", "1.12.0")!.manifest
+const examPrepLatest = getTrustedToolRelease("core.exam-prep", "1.14.0")!.manifest
+const mockTestsLatest = getTrustedToolRelease("core.mock-tests", "1.6.0")!.manifest
 const transaction = <T>(
   callback: (tx: Prisma.TransactionClient) => Promise<T>
 ) =>
@@ -92,7 +95,7 @@ async function list() {
     assert.ok(result.tools.length && result.tools.length <= 40)
     names.push(...result.tools.map(({ name }: { name: string }) => name))
     cursor = result.nextCursor
-    assert.ok(names.length <= 63)
+    assert.ok(names.length <= 64)
   } while (cursor)
   assert.equal(new Set(names).size, names.length)
   return names
@@ -115,10 +118,39 @@ async function call(name: string, args: object, key: string = randomUUID()) {
 }
 
 try {
+  const defaultWorkspaceId = randomUUID()
   await transaction(async (tx) => {
+    await publishTrustedReleases(tx, [initial, examPrepInitial])
     await tx.profile.create({
       data: { id: userId, displayName: "Release fixture" },
     })
+    await tx.workspace.create({
+      data: {
+        id: defaultWorkspaceId,
+        slug: `defaults-${defaultWorkspaceId}`,
+        name: "Default 1.14.0 / 1.6.0 fixture",
+        kind: "PERSONAL",
+        createdById: userId,
+        members: { create: { userId, role: "OWNER" } },
+      },
+    })
+    assert.equal(
+      await provisionDefaultCoreTools(tx, defaultWorkspaceId, userId),
+      true
+    )
+    const defaultInstalls = await tx.toolInstallation.findMany({
+      where: { workspaceId: defaultWorkspaceId },
+      include: { toolDefinition: true, toolRelease: true },
+    })
+    const defaultVersions = Object.fromEntries(
+      defaultInstalls.map((item) => [
+        item.toolDefinition.key,
+        item.toolRelease.version,
+      ])
+    )
+    assert.equal(defaultVersions["core.exam-prep"], "1.14.0")
+    assert.equal(defaultVersions["core.mock-tests"], "1.6.0")
+
     await tx.workspace.create({
       data: {
         id: workspaceId,
@@ -130,6 +162,38 @@ try {
       },
     })
     assert.equal(await provisionDefaultCoreTools(tx, workspaceId, userId), true)
+    // Pin the historical regression workspace back to 1.4.0 / 1.12.0 so all
+    // Phase 1/1.4.1/2A/2B/2C baseline checks keep exercising prior release contracts.
+    const [mock140Row, exam112Row] = await Promise.all([
+      tx.toolRelease.findFirstOrThrow({
+        where: { toolDefinition: { key: "core.mock-tests" }, version: "1.4.0" },
+        select: { id: true, toolDefinitionId: true },
+      }),
+      tx.toolRelease.findFirstOrThrow({
+        where: { toolDefinition: { key: "core.exam-prep" }, version: "1.12.0" },
+        select: { id: true, toolDefinitionId: true },
+      }),
+    ])
+    await Promise.all([
+      tx.toolInstallation.update({
+        where: {
+          workspaceId_toolDefinitionId: {
+            workspaceId,
+            toolDefinitionId: mock140Row.toolDefinitionId,
+          },
+        },
+        data: { toolReleaseId: mock140Row.id },
+      }),
+      tx.toolInstallation.update({
+        where: {
+          workspaceId_toolDefinitionId: {
+            workspaceId,
+            toolDefinitionId: exam112Row.toolDefinitionId,
+          },
+        },
+        data: { toolReleaseId: exam112Row.id },
+      }),
+    ])
     await tx.mcpToken.create({
       data: {
         workspaceId,
@@ -140,6 +204,8 @@ try {
       },
     })
   })
+  assert.equal(examPrepLatest.release.version, "1.14.0")
+  assert.equal(mockTestsLatest.release.version, "1.6.0")
   const installed = await prisma.toolInstallation.findFirstOrThrow({
     where: { workspaceId, toolDefinition: { key: staged.tool.key } },
     include: { toolRelease: true, grants: true },
@@ -1079,7 +1145,7 @@ try {
       where: { workspaceId: workspace2bId, toolDefinition: { key: "core.mock-tests" } },
       include: { toolRelease: true },
     })
-    assert.equal(defaultMockInstall.toolRelease.version, "1.4.0")
+    assert.equal(defaultMockInstall.toolRelease.version, "1.6.0")
 
     const release150 = await tx.toolRelease.findFirstOrThrow({
       where: {
@@ -1472,7 +1538,7 @@ try {
         version: "1.13.0",
       })
     ),
-    /exact reviewed compatible artifacts/
+    /reviewed controlled cutover/
   )
 
   // Verify 1.12.0 preserves LEGACY_COMPAT 12/20/63 and denies Phase 2C opt-in OAuth calls.
@@ -1611,13 +1677,38 @@ try {
       },
     })
     assert.equal(await provisionDefaultCoreTools(tx, ws2cId, userId), true)
-    const ws2cExamPrepInst = await tx.toolInstallation.findFirstOrThrow({
-      where: { workspaceId: ws2cId, toolDefinition: { key: "core.exam-prep" } },
-    })
-    await tx.toolInstallation.update({
-      where: { id: ws2cExamPrepInst.id },
-      data: { toolReleaseId: released113.id },
-    })
+    const [ws2cExamPrepInst, ws2cMockTestsInst, mock140For2c] =
+      await Promise.all([
+        tx.toolInstallation.findFirstOrThrow({
+          where: {
+            workspaceId: ws2cId,
+            toolDefinition: { key: "core.exam-prep" },
+          },
+        }),
+        tx.toolInstallation.findFirstOrThrow({
+          where: {
+            workspaceId: ws2cId,
+            toolDefinition: { key: "core.mock-tests" },
+          },
+        }),
+        tx.toolRelease.findFirstOrThrow({
+          where: {
+            toolDefinition: { key: "core.mock-tests" },
+            version: "1.4.0",
+          },
+          select: { id: true },
+        }),
+      ])
+    await Promise.all([
+      tx.toolInstallation.update({
+        where: { id: ws2cExamPrepInst.id },
+        data: { toolReleaseId: released113.id },
+      }),
+      tx.toolInstallation.update({
+        where: { id: ws2cMockTestsInst.id },
+        data: { toolReleaseId: mock140For2c.id },
+      }),
+    ])
     await tx.mcpToken.create({
       data: {
         workspaceId: ws2cId,
@@ -2229,8 +2320,49 @@ try {
     }
   }
 
+  // ── Milestone 4B: real PostgreSQL cross-handler-version cutover & receipt rollback ──
+  const m4bExamUpgrade = await transaction((tx) =>
+    changeInstalledRelease(tx, {
+      workspaceId,
+      installationId: examPrep.id,
+      expectedVersion: "1.12.0",
+      version: "1.14.0",
+    })
+  )
+  assert.equal(m4bExamUpgrade.previousVersion, "1.12.0")
+  assert.equal(m4bExamUpgrade.version, "1.14.0")
+
+  const m4bMockUpgrade = await transaction((tx) =>
+    changeInstalledRelease(tx, {
+      workspaceId,
+      installationId: installed.id,
+      expectedVersion: "1.4.0",
+      version: "1.6.0",
+    })
+  )
+  assert.equal(m4bMockUpgrade.previousVersion, "1.4.0")
+  assert.equal(m4bMockUpgrade.version, "1.6.0")
+
+  const m4bMockRollback = await transaction((tx) =>
+    changeInstalledRelease(tx, {
+      workspaceId,
+      installationId: installed.id,
+      receiptId: m4bMockUpgrade.receiptId,
+    })
+  )
+  assert.equal(m4bMockRollback.version, "1.4.0")
+
+  const m4bExamRollback = await transaction((tx) =>
+    changeInstalledRelease(tx, {
+      workspaceId,
+      installationId: examPrep.id,
+      receiptId: m4bExamUpgrade.receiptId,
+    })
+  )
+  assert.equal(m4bExamRollback.version, "1.12.0")
+
   console.log(
-    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, Phase 2A capability/parity, Phase 2B mock-tests@1.5.0, and Phase 2C exam-prep@1.13.0 authoring checks."
+    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, Phase 2A capability/parity, Phase 2B mock-tests@1.5.0, Phase 2C exam-prep@1.13.0 authoring, and Milestone 4B 1.14.0/1.6.0 defaults + cross-handler-version cutover checks."
   )
 } finally {
   await prisma.$disconnect()

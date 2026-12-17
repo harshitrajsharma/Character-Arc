@@ -1391,9 +1391,9 @@ describe("Milestone 3 Phase 3 MCP Complete Loop", () => {
     }
   })
 
-  test("stages 1.6.0 & 1.14.0 without cutting over defaults, preserves immutable priors, and exposes reviewed switcher transitions", () => {
-    expect(getFirstPartyToolManifest("core.mock-tests")?.release.version).toBe("1.4.0")
-    expect(getFirstPartyToolManifest("core.exam-prep")?.release.version).toBe("1.12.0")
+  test("cuts over new-workspace defaults to 1.6.0 & 1.14.0 while preserving immutable priors and reviewed switcher transitions", () => {
+    expect(getFirstPartyToolManifest("core.mock-tests")?.release.version).toBe("1.6.0")
+    expect(getFirstPartyToolManifest("core.exam-prep")?.release.version).toBe("1.14.0")
 
     expect(mockTestsCompleteLoopManifest.release.version).toBe("1.6.0")
     expect(mockTestsCompleteLoopManifest.actions).toHaveLength(31)

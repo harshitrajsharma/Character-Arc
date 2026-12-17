@@ -130,3 +130,79 @@ export function getAssistantLaunchDescriptors(
     },
   ]
 }
+
+export type StarterWorkflowId =
+  | "exam-setup"
+  | "generate-publish-mock"
+  | "analyze-last-attempt"
+  | "log-external-test"
+
+export type StarterWorkflowDescriptor = {
+  id: StarterWorkflowId
+  title: string
+  summary: string
+  permissionHint: string
+  prompt: string
+}
+
+/**
+ * Returns the candidate starter workflow prompts surfaced in Settings -> AI Connections
+ * so newly connected OAuth or CLI agents can immediately run the full learning loop
+ * without embedding any workspace IDs, user identities, or credentials.
+ */
+export function getStarterWorkflowPrompts(): StarterWorkflowDescriptor[] {
+  return [
+    {
+      id: "exam-setup",
+      title: "Set up my exam & syllabus",
+      summary:
+        "Create an exam, attach subjects, and organize chapters and topics cleanly.",
+      permissionHint: "Syllabus write access",
+      prompt: [
+        "Help me set up my target exam and syllabus in Character Arc.",
+        "1. First inspect my existing workspace exam context so we avoid duplicates, then confirm any missing exam name, target exam date, or subjects with me.",
+        "2. Create the exam, add or attach my subjects, and organize each subject's chapters and topics cleanly.",
+        "3. Summarize the created exam, subjects, chapters, and topic count when finished.",
+      ].join("\n"),
+    },
+    {
+      id: "generate-publish-mock",
+      title: "Generate & publish a timed mock test",
+      summary:
+        "Author questions from weak topics, validate readiness, private-publish, and return the CBT start link.",
+      permissionHint: "Authoring & private publish access",
+      prompt: [
+        "Help me create and publish a timed practice mock test from my weak topics in Character Arc.",
+        "1. Read my exam context and weak topics to pick the highest-priority syllabus topics.",
+        "2. Author clean, well-explained questions, compose them into a draft paper with timing and marking rules, and validate paper readiness.",
+        "3. Publish the test privately with private-practice access and return the direct Character Arc CBT start link so I can launch it right away.",
+      ].join("\n"),
+    },
+    {
+      id: "analyze-last-attempt",
+      title: "Analyze my last mock test",
+      summary:
+        "Read released attempt analysis, diagnose weak topics, and update revision priorities.",
+      permissionHint: "Results read & progress access",
+      prompt: [
+        "Help me analyze my most recent mock test attempt in Character Arc.",
+        "1. List my latest attempts, read the released analysis for the newest evaluated attempt, and inspect my weak-topic breakdown.",
+        "2. Summarize accuracy, pacing, and highest-leverage gaps without guessing any unreleased or locked details.",
+        "3. Update my syllabus revision/learning priorities on the real topic IDs we identified.",
+      ].join("\n"),
+    },
+    {
+      id: "log-external-test",
+      title: "Log an external test score & plan next week",
+      summary:
+        "Record an offline or coaching test score and get next-week subject recommendations.",
+      permissionHint: "Test records & recommendations access",
+      prompt: [
+        "Help me log an external test score and plan next week in Character Arc.",
+        "1. List my exams and subjects, then confirm the test title/date, subject, score out of max marks, and chapters covered with me.",
+        "2. Save the manual test record under the matching exam, subject, and chapters.",
+        "3. Fetch my subject recommendations and turn them into a focused study plan for the next 7 days.",
+      ].join("\n"),
+    },
+  ]
+}
