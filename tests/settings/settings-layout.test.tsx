@@ -39,16 +39,17 @@ function renderLayoutShell(opts: {
 }) {
   const dirty = Boolean(opts.dirty)
   const pending = Boolean(opts.pending)
-  const draft = opts.dirty
-    ? {
-        scope: "exam:e1",
-        formId: "exam-form",
-        dirty,
-        pending,
-        valid: true,
-        reset: () => {},
-      }
-    : undefined
+  const draft =
+    dirty || pending
+      ? {
+          scope: "exam:e1",
+          formId: "exam-form",
+          dirty,
+          pending,
+          valid: true,
+          reset: () => {},
+        }
+      : undefined
 
   return renderToStaticMarkup(
     <Dialog open>
@@ -98,7 +99,7 @@ function renderLayoutShell(opts: {
           onBack={() => {}}
           onClose={() => {}}
         />
-        <SettingsPanel hasDesktopFooter={dirty}>
+        <SettingsPanel hasDesktopFooter={dirty || pending}>
           <div>Section Body</div>
         </SettingsPanel>
         <SettingsFooter draft={draft} onClose={() => {}} />
@@ -113,7 +114,7 @@ describe("Responsive Settings split-pane layout and conditional footer", () => {
 
     expect(html).toContain("Settings")
     expect(html).toContain("Alex Sharma")
-    expect(html).toContain("GATE Prep")
+    expect(html).toContain("alex@example.com")
     // Account button is active (aria-current="page") even on root.
     expect(html).toMatch(
       /<button[^>]*aria-current="page"[^>]*>.*?Account<\/span><\/button>/
@@ -147,6 +148,19 @@ describe("Responsive Settings split-pane layout and conditional footer", () => {
     expect(html).toContain("Paper Pattern")
     expect(html).toContain("Cancel")
     expect(html).toContain("Save Changes")
+  })
+
+  test("keeps desktop and mobile footer in saving state while pending is true after dirty resets", () => {
+    const html = renderLayoutShell({
+      destination: { kind: "exam", examId: "e1" },
+      dirty: false,
+      pending: true,
+      hasNestedBack: true,
+    })
+
+    expect(html).toContain('data-settings-desktop-footer="visible"')
+    expect(html).toContain('data-has-desktop-footer="true"')
+    expect(html).toContain("Saving…")
   })
 
   test("SettingsDialog keeps Base UI shell accessible and wires root desktop Account consistency", () => {

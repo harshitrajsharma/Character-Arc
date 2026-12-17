@@ -177,6 +177,14 @@ export function SettingsNavigation<K extends string>({
   workspaceName: string
   onChange: (key: K) => void
 }) {
+  const primaryLabel = user?.name?.trim() || "Account"
+  const secondaryLabel =
+    user?.email && user.email !== primaryLabel
+      ? user.email
+      : workspaceName !== primaryLabel
+        ? workspaceName
+        : undefined
+
   return (
     <aside className="unified-settings-desktop-sidebar h-full min-h-0 w-60 shrink-0 flex-col border-r border-border/60 bg-muted/20 dark:bg-muted/15">
       <div className="shrink-0 space-y-3 border-b border-border/50 px-4 pt-5 pb-3.5">
@@ -194,11 +202,13 @@ export function SettingsNavigation<K extends string>({
           </Avatar>
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-semibold text-foreground">
-              {user?.name ?? "Account"}
+              {primaryLabel}
             </p>
-            <p className="truncate text-[11px] text-muted-foreground">
-              {workspaceName}
-            </p>
+            {secondaryLabel ? (
+              <p className="truncate text-[11px] text-muted-foreground">
+                {secondaryLabel}
+              </p>
+            ) : null}
           </div>
         </div>
       </div>
@@ -274,14 +284,15 @@ export function SettingsFooter({
 }) {
   const dirty = Boolean(draft?.dirty)
   const pending = Boolean(draft?.pending)
-  const [prevDirty, setPrevDirty] = React.useState(dirty)
+  const showFooter = dirty || pending
+  const [prevShowFooter, setPrevShowFooter] = React.useState(showFooter)
   const [desktopPhase, setDesktopPhase] = React.useState<
     "hidden" | "visible" | "exiting"
-  >(dirty ? "visible" : "hidden")
+  >(showFooter ? "visible" : "hidden")
 
-  if (prevDirty !== dirty) {
-    setPrevDirty(dirty)
-    setDesktopPhase(dirty ? "visible" : "exiting")
+  if (prevShowFooter !== showFooter) {
+    setPrevShowFooter(showFooter)
+    setDesktopPhase(showFooter ? "visible" : "exiting")
   }
 
   React.useEffect(() => {
@@ -301,7 +312,7 @@ export function SettingsFooter({
         data-settings-mobile-footer=""
         className={cn(
           "glass-material unified-settings-mobile-footer z-10 grid items-center rounded-full border border-border/70 bg-popover/75 p-1.5 shadow-lg backdrop-blur-xl motion-safe:transition-[grid-template-columns] motion-safe:duration-200",
-          dirty
+          showFooter
             ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
             : "grid-cols-[minmax(0,1fr)_minmax(0,0fr)]"
         )}
@@ -309,27 +320,27 @@ export function SettingsFooter({
         <div
           className={cn(
             "min-w-0 motion-safe:transition-[padding] motion-safe:duration-200",
-            dirty ? "pr-1" : "pr-0"
+            showFooter ? "pr-1" : "pr-0"
           )}
         >
           <Button
             type="button"
             variant="outline"
             disabled={pending}
-            onClick={dirty ? draft?.reset : onClose}
+            onClick={showFooter ? draft?.reset : onClose}
             className="min-h-11 w-full min-w-0 rounded-full whitespace-normal"
           >
-            {dirty ? "Cancel" : "Close"}
+            {showFooter ? "Cancel" : "Close"}
           </Button>
         </div>
         <div
           className={cn(
             "min-w-0 overflow-hidden motion-safe:transition-[opacity,padding] motion-safe:duration-200",
-            dirty
+            showFooter
               ? "pl-1 opacity-100"
               : "pointer-events-none pl-0 opacity-0"
           )}
-          aria-hidden={!dirty}
+          aria-hidden={!showFooter}
         >
           <Button
             type="submit"

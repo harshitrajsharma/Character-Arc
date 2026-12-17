@@ -157,6 +157,13 @@ export function SettingsDialog({
     actions.failSave()
   }, [actions])
 
+  const handleLearningNavigate = React.useCallback(
+    (next: Parameters<typeof actions.navigate>[0]) => {
+      actions.navigate(next)
+    },
+    [actions]
+  )
+
   React.useEffect(() => {
     if (previousDestinationKey.current === destinationKey) return
     previousDestinationKey.current = destinationKey
@@ -511,7 +518,7 @@ export function SettingsDialog({
 
           <SettingsPanel
             ref={panelRef}
-            hasDesktopFooter={Boolean(activeDraft?.dirty)}
+            hasDesktopFooter={Boolean(activeDraft?.dirty || activeDraft?.pending)}
           >
             <div ref={contentRef}>
               {activeDraft?.dirty && activeDraft.problem ? (
@@ -568,7 +575,7 @@ export function SettingsDialog({
                 <SettingsLearning
                   destination={destination}
                   workspaceSlug={workspace.slug}
-                  navigate={(next) => actions.navigate(next)}
+                  navigate={handleLearningNavigate}
                   onTitle={setLearningTitle}
                   onContextMeta={setLearningMeta}
                   onDraft={handleDraft}

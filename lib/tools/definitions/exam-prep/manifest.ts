@@ -67,8 +67,8 @@ const examPropertiesSchema = {
   additionalProperties: false,
   required: [],
   properties: {
-    /** Short exam code, e.g. "GATE-2027-CSIT". */
-    /** Conducting body, e.g. "IIT Roorkee". */
+    /** Short exam code, e.g. "EXAM-2027". */
+    /** Conducting body, e.g. "Examination Board". */
     /** Total duration in minutes. */
     /** Total marks available. */
     /** User's target marks. */

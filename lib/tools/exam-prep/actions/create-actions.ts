@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+import { parseIsoLocalDate } from "@/lib/dates/local-date"
+import { parseSafeHttpUrl } from "@/lib/tools/exam-prep/official-url"
 import {
   ExamPrepActionContextError,
   getExamPrepActionContext,
@@ -84,7 +86,7 @@ const optionalDateStringSchema = z
   .string()
   .trim()
   .refine(
-    (value) => value === "" || /^\d{4}-\d{2}-\d{2}$/.test(value),
+    (value) => value === "" || Boolean(parseIsoLocalDate(value)),
     "Use a valid date (YYYY-MM-DD)."
   )
 
@@ -116,53 +118,72 @@ export type UpdateExamDateActionState = {
   fieldErrors?: Record<string, string[] | undefined>
 }
 
-const examSettingsSchema = z.object({
-  workspaceSlug: workspaceSlugSchema,
-  examId: z.string().uuid(),
-  idempotencyKey: z.string().uuid(),
-  title: z
-    .string()
-    .trim()
-    .min(1, "Exam name is required.")
-    .max(120, "Exam name must be 120 characters or fewer."),
-  summary: z
-    .string()
-    .trim()
-    .max(4000, "Description must be 4000 characters or fewer."),
-  examCode: z.string().max(80).optional().nullable(),
-  conductingBody: z.string().max(120).optional().nullable(),
-  targetMarks: z.number().min(0).optional().nullable(),
-  targetRank: z.number().int().min(1).optional().nullable(),
-  scheduleStatus: z.enum([
-    "EXPECTED",
-    "ANNOUNCED",
-    "CONFIRMED",
-    "POSTPONED",
-    "CANCELLED",
-  ]),
-  expectedStartDate: optionalDateStringSchema,
-  expectedEndDate: optionalDateStringSchema,
-  patternVersion: z.number().int().min(1),
-  durationMinutes: z.number().int().min(1).optional().nullable(),
-  totalMarks: z.number().min(1).optional().nullable(),
-  officialUrl: z
-    .string()
-    .max(512)
-    .url()
-    .optional()
-    .nullable()
-    .or(z.literal("")),
-  correctMarks: z.number().finite().optional().nullable(),
-  incorrectMarks: z
-    .number()
-    .finite()
-    .max(0, "Incorrect-answer marks must be zero or negative.")
-    .optional()
-    .nullable(),
-  unansweredMarks: z.number().finite().optional().nullable(),
-  allowAgentAccess: z.boolean(),
-  visibility: z.enum(["PRIVATE", "WORKSPACE", "PUBLIC"]),
-})
+const examSettingsSchema = z
+  .object({
+    workspaceSlug: workspaceSlugSchema,
+    examId: z.string().uuid(),
+    idempotencyKey: z.string().uuid(),
+    title: z
+      .string()
+      .trim()
+      .min(1, "Exam name is required.")
+      .max(120, "Exam name must be 120 characters or fewer."),
+    summary: z
+      .string()
+      .trim()
+      .max(4000, "Description must be 4000 characters or fewer."),
+    examCode: z.string().trim().max(80).optional().nullable(),
+    conductingBody: z.string().trim().max(120).optional().nullable(),
+    targetMarks: z.number().min(0).max(999999.99).optional().nullable(),
+    targetRank: z.number().int().min(1).max(2147483647).optional().nullable(),
+    scheduleStatus: z.enum([
+      "EXPECTED",
+      "ANNOUNCED",
+      "CONFIRMED",
+      "POSTPONED",
+      "CANCELLED",
+    ]),
+    expectedStartDate: optionalDateStringSchema,
+    expectedEndDate: optionalDateStringSchema,
+    patternVersion: z.number().int().min(1).max(2147483647),
+    durationMinutes: z.number().int().min(1).max(2147483647).optional().nullable(),
+    totalMarks: z.number().min(1).max(999999.99).optional().nullable(),
+    officialUrl: z
+      .string()
+      .trim()
+      .max(512)
+      .url()
+      .refine(
+        (value) => parseSafeHttpUrl(value) !== null,
+        "Use an http:// or https:// URL."
+      )
+      .optional()
+      .nullable()
+      .or(z.literal("")),
+    correctMarks: z.number().finite().optional().nullable(),
+    incorrectMarks: z
+      .number()
+      .finite()
+      .max(0, "Incorrect-answer marks must be zero or negative.")
+      .optional()
+      .nullable(),
+    unansweredMarks: z.number().finite().optional().nullable(),
+    allowAgentAccess: z.boolean(),
+    visibility: z.enum(["PRIVATE", "WORKSPACE", "PUBLIC"]),
+  })
+  .superRefine((data, ctx) => {
+    if (
+      data.expectedStartDate !== "" &&
+      data.expectedEndDate !== "" &&
+      data.expectedEndDate < data.expectedStartDate
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["expectedEndDate"],
+        message: "Window end date cannot be earlier than the expected exam date.",
+      })
+    }
+  })
 
 export type UpdateExamSettingsState = {
   status: "idle" | "success" | "error"
@@ -446,12 +467,21 @@ export async function updateExamDateAction(
   }
 }
 
+function optionalNumberFromFormData(value: FormDataEntryValue | null) {
+  const trimmed = value?.toString().trim() ?? ""
+  return trimmed === "" ? null : Number(trimmed)
+}
+
+function optionalTrimmedFromFormData(value: FormDataEntryValue | null) {
+  const trimmed = value?.toString().trim() ?? ""
+  return trimmed === "" ? null : trimmed
+}
+
 export async function updateExamSettingsAction(
   _previousState: UpdateExamSettingsState,
   formData: FormData
 ): Promise<UpdateExamSettingsState> {
-  const rawOfficialUrl = formData.get("officialUrl")?.toString() || null
-  const officialUrl = rawOfficialUrl?.trim() === "" ? null : rawOfficialUrl
+  const officialUrl = optionalTrimmedFromFormData(formData.get("officialUrl"))
 
   const rawData = {
     workspaceSlug: formData.get("workspaceSlug"),
@@ -459,36 +489,25 @@ export async function updateExamSettingsAction(
     idempotencyKey: formData.get("idempotencyKey"),
     title: formData.get("title")?.toString() || "",
     summary: formData.get("summary")?.toString() || "",
-    examCode: formData.get("examCode")?.toString() || null,
-    conductingBody: formData.get("conductingBody")?.toString() || null,
-    targetMarks: formData.get("targetMarks")
-      ? Number(formData.get("targetMarks"))
-      : null,
-    targetRank: formData.get("targetRank")
-      ? Number(formData.get("targetRank"))
-      : null,
+    examCode: optionalTrimmedFromFormData(formData.get("examCode")),
+    conductingBody: optionalTrimmedFromFormData(formData.get("conductingBody")),
+    targetMarks: optionalNumberFromFormData(formData.get("targetMarks")),
+    targetRank: optionalNumberFromFormData(formData.get("targetRank")),
     scheduleStatus: formData.get("scheduleStatus")?.toString(),
     expectedStartDate: formData.get("expectedStartDate")?.toString() || "",
     expectedEndDate: formData.get("expectedEndDate")?.toString() || "",
-    patternVersion: formData.get("patternVersion")
-      ? Number(formData.get("patternVersion"))
-      : 1,
-    durationMinutes: formData.get("durationMinutes")
-      ? Number(formData.get("durationMinutes"))
-      : null,
-    totalMarks: formData.get("totalMarks")
-      ? Number(formData.get("totalMarks"))
-      : null,
+    patternVersion:
+      optionalNumberFromFormData(formData.get("patternVersion")) ?? 1,
+    durationMinutes: optionalNumberFromFormData(
+      formData.get("durationMinutes")
+    ),
+    totalMarks: optionalNumberFromFormData(formData.get("totalMarks")),
     officialUrl,
-    correctMarks: formData.get("correctMarks")
-      ? Number(formData.get("correctMarks"))
-      : null,
-    incorrectMarks: formData.get("incorrectMarks")
-      ? Number(formData.get("incorrectMarks"))
-      : null,
-    unansweredMarks: formData.get("unansweredMarks")
-      ? Number(formData.get("unansweredMarks"))
-      : null,
+    correctMarks: optionalNumberFromFormData(formData.get("correctMarks")),
+    incorrectMarks: optionalNumberFromFormData(formData.get("incorrectMarks")),
+    unansweredMarks: optionalNumberFromFormData(
+      formData.get("unansweredMarks")
+    ),
     allowAgentAccess: formData.get("allowAgentAccess") === "on",
     visibility: formData.get("visibility")?.toString() || "PRIVATE",
   }

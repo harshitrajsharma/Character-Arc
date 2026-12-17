@@ -1007,7 +1007,7 @@ export function ConsentFlow({
                             onChange={(event) =>
                               setPurpose(event.currentTarget.value)
                             }
-                            placeholder="e.g. GATE 2027 daily planning"
+                            placeholder="Describe how you plan to use this connection"
                             className="h-10 rounded-xl text-xs"
                           />
                         </Field>
