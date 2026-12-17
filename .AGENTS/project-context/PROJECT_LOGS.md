@@ -17,6 +17,18 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-17 — Interactive Masked Remote Registry Sync CLI (`npm run db:sync-registry:remote`)
+
+- **Context & Motivation**: Added an interactive terminal helper so operators can stage immutable trusted tool releases against a remote Supabase DB without placing DB URLs or passwords in shell history or CLI arguments.
+- **Implementation (`scripts/lib/remote-registry-sync-helpers.ts`, `scripts/sync-remote-registry.ts`, `package.json`, `.AGENTS/project-context/tool-architecture-rules.md`)**:
+  - Kept `lib/tools/release-database.ts` validation strict (`releaseDatabaseConfig("remote-db", ...)` unmodified) and avoided loading `.env` or `.env.local`.
+  - Rejected non-empty CLI arguments beyond `--help` (`rejectCliCredentialArgs`) and enforced `process.stdin.isTTY && process.stdout.isTTY`.
+  - Read remote PostgreSQL URLs via raw-mode masked stdin input (`*` masking, Backspace, Enter, Ctrl+C cleanup, ANSI escape ignoring) or explicit operator confirmation to reuse an existing `CHARACTER_ARC_RELEASE_DATABASE_URL`, with `finally` cleanup restoring/deleting `CHARACTER_ARC_RELEASE_DATABASE_URL`.
+  - Added pure helpers `extractSupabaseProjectRef` (supporting direct `db.<ref>.supabase.co` and pooler `<role>.<ref>@aws-<n>-<region>.pooler.supabase.com`), `formatRedactedTarget` (redacting username, password, and query string), `selectLatestTrustedReleases` (`core.exam-prep@1.14.0` and `core.mock-tests@1.6.0`), `groupTrustedReleasesByTool`, and `validateRemoteSyncTarget` (with clear hints for port `6543` and unsupported query params).
+  - Required typing the exact 20-char `projectRef` to confirm before invoking `syncTools([toolKey], version, "remote-db", { projectRef, caFile })` sequentially and reminded operators to use `npm run db:change-tool-release` for workspace activation.
+- **Tests (`tests/tools/remote-registry-sync-helpers.test.ts`)**:
+  - Verified direct & pooler project ref extraction, password-free redacted summaries, latest-release & semver grouping (`core.exam-prep@1.14.0` + `core.mock-tests@1.6.0`), CLI argument rejection, `6543`/query error messaging, and non-TTY/help subprocess behavior alongside full `npm run verify`, `npm run build`, and `git diff --check`.
+
 ### 2026-12-17 — Milestone 3 (Phase 3 MCP Complete Loop): Audience-Safe Publish, Playable CBT Launch URL, and Exam Prep OAuth Completion
 
 - **Context & Motivation**: Completed the end-to-end OAuth-connected candidate loop so external AI clients (Claude, ChatGPT, Gemini) can manage exams/syllabus, fetch pure-read recommendations, record/update study tests, author questions/papers, validate readiness, and publish private or workspace-scoped assessments directly to a canonical playable CBT start URL without an extra confirmation dialog—while preserving strict fail-closed isolation against public/link sharing, policy relaxation, destructive deletes, and silent `LEGACY_COMPAT` capability expansion. Active `firstPartyManifests` defaults remain unchanged at `core.exam-prep@1.12.0` and `core.mock-tests@1.4.0` ahead of Milestone 4 cutover.
