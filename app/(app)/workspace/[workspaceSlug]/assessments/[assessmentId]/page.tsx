@@ -33,7 +33,7 @@ async function AssessmentContent({ params, searchParams }: PageProps) {
     searchParams,
   ])
   if (!z.uuid().safeParse(assessmentId).success) notFound()
-  const [overview, history, masteryMatrix] = await Promise.all([
+  const [overview, history, masteryMatrix, study] = await Promise.all([
     getAssessmentOverviewAction({
       workspaceSlug,
       assessmentId,
@@ -55,10 +55,12 @@ async function AssessmentContent({ params, searchParams }: PageProps) {
       unstable_rethrow(error)
       return null
     }),
+    query.returnTo
+      ? resolveSubjectTestsReturn(workspaceSlug, query.returnTo)
+      : Promise.resolve(null),
   ])
   if (!overview) notFound()
   const { assessment, activity, canWrite } = overview
-  const study = await resolveSubjectTestsReturn(workspaceSlug, query.returnTo)
   const detailPath = workspaceRoutes.mockTests.detail(workspaceSlug, assessmentId)
   const preservedMasteryParams = {
     attemptPage: query.attemptPage,

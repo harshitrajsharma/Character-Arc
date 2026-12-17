@@ -17,6 +17,21 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-17 — Assessment Loading Skeletons, UX Polish & Waterfall Fixes (`perf/ux-skeletons-and-polish`)
+
+- **Context & Motivation**: Completed pre-Alpha Assessment and Exam Prep UI/UX and latency polish across 5 targeted improvements with zero tool-registry, manifest, or MCP contract modifications.
+- **Route-Level `loading.tsx` Skeletons**:
+  - Added semantic `Skeleton` loading states across all 6 remaining Assessment App Router routes: [`analysis/loading.tsx`](../../app/(app)/workspace/[workspaceSlug]/assessments/attempts/[attemptId]/analysis/loading.tsx), [`attempts/[attemptId]/loading.tsx`](../../app/(app)/workspace/[workspaceSlug]/assessments/attempts/[attemptId]/loading.tsx), [`[assessmentId]/edit/loading.tsx`](../../app/(app)/workspace/[workspaceSlug]/assessments/[assessmentId]/edit/loading.tsx), [`questions/loading.tsx`](../../app/(app)/workspace/[workspaceSlug]/assessments/questions/loading.tsx), [`questions/[questionId]/edit/loading.tsx`](../../app/(app)/workspace/[workspaceSlug]/assessments/questions/[questionId]/edit/loading.tsx) (reusing `QuestionFormSkeleton`), and [`authoring/loading.tsx`](../../app/(app)/workspace/[workspaceSlug]/assessments/authoring/loading.tsx).
+- **Eliminated Redundant `revalidatePath` + `router.refresh()` Double-Renders**:
+  - Removed redundant `router.refresh()` calls from 10 components whose Server Actions already revalidate the active route/layout (`exam-settings-form.tsx`, `subject-settings-form.tsx`, `edit-exam-dialog.tsx`, `update-exam-date-dialog.tsx`, `create-exam-dialog.tsx`, `exam-list-actions.tsx`, `add-chapter-dialog.tsx`, `publish-assessment-button.tsx`, `mock-test-detail-view.tsx` agent-access toggle, `assessment-management-actions.tsx`) while adding explicit `detail`/`edit` revalidation on `publishAssessmentAction` and preserving manual retry / polling `router.refresh()` controls.
+- **In-App Discard-Draft Confirmation Modal ([`discard-draft-dialog.tsx`](../../components/tools/mock-tests/discard-draft-dialog.tsx), [`attempt-player.tsx`](../../components/tools/mock-tests/attempt-player.tsx))**:
+  - Replaced both `window.confirm(...)` calls in the CBT exam room with a shared accessible `DiscardDraftDialog` built on `@/components/ui/dialog` primitives, preserving the `hasReachedDeadline.current` guard, disabled/loading state while `queue.clearDraft()` executes, and distinct failure reporting for the save-status banner (`setDiscardStatusFailed`) and submission dialog (`setSubmissionIssue`). Zero `window.confirm`/`window.alert` calls remain in `attempt-player.tsx`.
+- **Parallel Detail Waterfall & Bounded Queries ([`assessments/[assessmentId]/page.tsx`](../../app/(app)/workspace/[workspaceSlug]/assessments/[assessmentId]/page.tsx), [`settings-queries.ts`](../../lib/tools/exam-prep/actions/settings-queries.ts), [`subject-actions.ts`](../../lib/tools/exam-prep/actions/subject-actions.ts))**:
+  - Moved `resolveSubjectTestsReturn` into `Promise.all` alongside `getAssessmentOverviewAction`, `getAttemptHistoryAction`, and `getAttemptMasteryMatrixAction` (short-circuiting when `returnTo` is absent).
+  - Bounded `listSettingsExams` (`take: 200`, `orderBy: [{ title: "asc" }, { id: "asc" }]`) and `getAttachableSubjectsAction` (`take: 500` + deterministic `orderBy` on both `attachedRelations` and `subjects`).
+- **Tests ([`tests/tools/ux-skeletons-and-discard-dialog.test.tsx`](../../tests/tools/ux-skeletons-and-discard-dialog.test.tsx), [`tests/tools/exam-prep-bounded-queries.test.ts`](../../tests/tools/exam-prep-bounded-queries.test.ts))**:
+  - Added regression tests covering `DiscardDraftDialog` interactive/loading/guard/error behavior, rendering all 6 loading skeletons, deduplicated `router.refresh()` verification, and bounded `findMany` query parameters.
+
 ### 2026-12-17 — Subject Page & Mutation Latency Optimization (`perf/syllabus-and-mutation-latency`)
 
 - **Context & Motivation**: Eliminated unnecessary client re-renders, sequential database round-trips inside `Serializable` handlers, full-list position rewrites on reorder mutations, and over-broad `"layout"` / `/dashboard` cache invalidations across Exam Prep syllabus actions and Mock Tests question mutations, without relaxing any authorization, transaction isolation, or MCP contracts.

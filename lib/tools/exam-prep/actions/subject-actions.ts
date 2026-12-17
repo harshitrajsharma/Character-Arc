@@ -238,6 +238,8 @@ export async function getAttachableSubjectsAction(
         fromBlockId: exam.id,
         relationTypeId: relationType.id,
       },
+      orderBy: [{ position: "asc" }, { id: "asc" }],
+      take: 500,
       select: { toBlockId: true },
     })
 
@@ -261,7 +263,8 @@ export async function getAttachableSubjectsAction(
         summary: true,
         subjectDetails: { select: { foundationLevel: true } },
       },
-      orderBy: { title: "asc" },
+      orderBy: [{ title: "asc" }, { id: "asc" }],
+      take: 500,
     })
 
     return {

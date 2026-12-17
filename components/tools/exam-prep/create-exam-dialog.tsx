@@ -8,7 +8,6 @@ import {
   useState,
   type ReactNode,
 } from "react"
-import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { GraduationCapIcon } from "lucide-react"
 import {
@@ -34,7 +33,6 @@ export function CreateExamDialogWrapper({
 }) {
   const [open, setOpenState] = useState(false)
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null)
-  const router = useRouter()
 
   const setOpen = useCallback((nextOpen: boolean) => {
     setOpenState(nextOpen)
@@ -48,8 +46,7 @@ export function CreateExamDialogWrapper({
   const handleCreated = useCallback(() => {
     setOpen(false)
     toast.success("Exam tracked successfully")
-    router.refresh()
-  }, [router, setOpen])
+  }, [setOpen])
 
   return (
     <DialogContext.Provider value={{ setOpen }}>

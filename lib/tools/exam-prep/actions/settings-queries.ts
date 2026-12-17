@@ -9,6 +9,8 @@ import {
 } from "@/lib/tools/definitions/exam-prep/repository"
 import { getSubjectForSettings } from "@/lib/tools/definitions/exam-prep/dashboard-queries"
 
+const SETTINGS_EXAMS_QUERY_LIMIT = 200
+
 export async function listSettingsExams(workspaceSlug: string) {
   const { workspaceId, installationId } =
     await getExamPrepActionContext(workspaceSlug)
@@ -21,6 +23,7 @@ export async function listSettingsExams(workspaceSlug: string) {
       archivedAt: null,
     },
     orderBy: [{ title: "asc" }, { id: "asc" }],
+    take: SETTINGS_EXAMS_QUERY_LIMIT,
     select: { id: true, title: true },
   })
 }

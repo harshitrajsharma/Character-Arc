@@ -14,7 +14,6 @@ import {
   PencilIcon,
   SettingsIcon,
 } from "lucide-react"
-import { useRouter } from "next/navigation"
 import { useSettings } from "@/components/settings/settings-provider"
 
 import {
@@ -60,7 +59,6 @@ export function ExamListActions({
   expectedStartDate,
   targetMarks,
 }: ExamListActionsProps) {
-  const router = useRouter()
   const { openSettings } = useSettings()
   const menuTrigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
@@ -75,10 +73,9 @@ export function ExamListActions({
     if (state.status === "success") {
       startTransition(() => {
         setOpen(false)
-        router.refresh()
       })
     }
-  }, [router, state.status])
+  }, [state.status])
 
   return (
     <>

@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { useRouter } from "next/navigation"
 import { CalendarClockIcon, Loader2Icon, PencilIcon } from "lucide-react"
 import { toast } from "sonner"
 
@@ -54,7 +53,6 @@ export function UpdateExamDateDialog({
   triggerClassName,
   tooltipSide = "top",
 }: UpdateExamDateDialogProps) {
-  const router = useRouter()
   const [open, setOpen] = useState(false)
   const [idempotencyKey, setIdempotencyKey] = useState("")
   const [dateError, setDateError] = useState<string>()
@@ -81,7 +79,6 @@ export function UpdateExamDateDialog({
 
       toast.success(result.message)
       setOpen(false)
-      router.refresh()
     })
   }
 

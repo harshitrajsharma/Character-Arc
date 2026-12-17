@@ -1,7 +1,6 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { useRouter } from "next/navigation"
 import { Loader2Icon, SendIcon } from "lucide-react"
 import { toast } from "sonner"
 
@@ -23,7 +22,6 @@ export function PublishAssessmentButton({
   onPublished?: (revision: number) => void
   className?: string
 }) {
-  const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [idempotencyKey, setIdempotencyKey] = useState(() =>
     createIdempotencyKey()
@@ -39,7 +37,6 @@ export function PublishAssessmentButton({
           idempotencyKey,
         })
         toast.success("Test published")
-        router.refresh()
         onPublished?.(result.revision)
       } catch (error) {
         setIdempotencyKey(createIdempotencyKey())

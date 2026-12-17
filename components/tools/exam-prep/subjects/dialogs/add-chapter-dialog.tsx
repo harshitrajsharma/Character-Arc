@@ -1,7 +1,6 @@
 "use client"
 
 import { useActionState, useEffect, useState, useRef } from "react"
-import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -69,7 +68,6 @@ function AddChapterDialogForm({
   subjectId,
   onClose,
 }: AddChapterDialogProps & { onClose: () => void }) {
-  const router = useRouter()
   const formRef = useRef<HTMLFormElement>(null)
 
   const [state, action, isPending] = useActionState<
@@ -81,12 +79,11 @@ function AddChapterDialogForm({
     if (state.status === "success") {
       toast.success("Chapter created successfully")
       formRef.current?.reset()
-      router.refresh()
       queueMicrotask(onClose)
     } else if (state.status === "error") {
       toast.error(state.message || "Failed to create chapter")
     }
-  }, [router, state, onClose])
+  }, [state, onClose])
 
   return (
     <form

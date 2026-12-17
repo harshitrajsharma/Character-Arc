@@ -4,7 +4,6 @@ import { createIdempotencyKey } from "@/lib/forms/idempotency-key"
 import { useActionState, useEffect, useState } from "react"
 import { Loader2Icon } from "lucide-react"
 import { toast } from "sonner"
-import { useRouter } from "next/navigation"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -76,7 +75,6 @@ function EditExamDialogForm({
   initialData,
   onOpenChange,
 }: EditExamDialogFormProps) {
-  const router = useRouter()
   const [state, formAction, isPending] = useActionState(
     updateExamAction,
     initialState
@@ -92,9 +90,8 @@ function EditExamDialogForm({
     if (state.status === "success") {
       toast.success("Exam updated!")
       onOpenChange(false)
-      router.refresh()
     }
-  }, [state.message, state.status, onOpenChange, router])
+  }, [state.message, state.status, onOpenChange])
 
   return (
     <form

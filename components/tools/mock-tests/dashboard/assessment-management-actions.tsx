@@ -1,7 +1,6 @@
 "use client"
 
 import { useId, useRef, useState, useTransition, type FormEvent } from "react"
-import { useRouter } from "next/navigation"
 import {
   EllipsisVerticalIcon,
   Loader2Icon,
@@ -52,7 +51,6 @@ export function AssessmentManagementActions({
   workspaceSlug: string
   item: { id: string; title: string; revision: number }
 }) {
-  const router = useRouter()
   const inputId = useId()
   const nameInputRef = useRef<HTMLInputElement>(null)
   const [operation, setOperation] = useState<"rename" | "delete" | null>(null)
@@ -101,7 +99,6 @@ export function AssessmentManagementActions({
         toast.success(
           requested === "rename" ? "Assessment renamed" : "Assessment deleted"
         )
-        router.refresh()
       } catch {
         setError("The change could not be saved. Please try again.")
       }

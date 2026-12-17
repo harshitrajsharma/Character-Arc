@@ -320,6 +320,12 @@ export async function publishAssessmentAction(
   })
   const { assessment } = assessmentResultSchema.parse(result.data)
   revalidateMockTests(parsed.workspaceSlug)
+  revalidatePath(
+    workspaceRoutes.mockTests.detail(parsed.workspaceSlug, parsed.assessmentId)
+  )
+  revalidatePath(
+    workspaceRoutes.mockTests.edit(parsed.workspaceSlug, parsed.assessmentId)
+  )
   return {
     assessmentId: assessment.id,
     status: assessment.status ?? "published",
