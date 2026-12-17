@@ -17,6 +17,18 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-17 — Exam Prep Overview Real Progress Rollup & Desktop/Mobile UX (`feat/exam-prep-overview-progress-and-ux`)
+
+- **Context & Motivation**: Replaced the stale `userStates.progressPercent` (`0%`) readout on `/workspace/[workspaceSlug]/exam-prep` with canonical subject-based rollups, lifecycle derivation, a 3-card Study Focus Strip, and a dedicated responsive `ExamListRow` while leaving `ToolListRow`, `prisma/schema.prisma`, tool manifests, and MCP contracts untouched.
+- **Bounded Exam-Level Rollup & Lifecycle Grouping ([`dashboard-queries.ts`](../../lib/tools/definitions/exam-prep/dashboard-queries.ts), [`repository.ts`](../../lib/tools/definitions/exam-prep/repository.ts), [`overview.ts`](../../lib/tools/exam-prep/overview.ts))**:
+  - Added `getExamsDashboardSubjectsBatch` in `dashboard-queries.ts` to fetch active subjects, chapters, topics, and exam-scoped `testRecords` for all overview exams in flat bounded queries without per-exam waterfalls.
+  - Updated `getExamsOverview` to compute weightage-weighted (or equal-weighted when weightages sum to `0`) `progressPercent` and `stageProgress` (`learning`, `revision`, `practice`, `test`) via `calculateSubjectProgress`, `subjectCount`, `topicCount`, `quickFocusSubject` (lowest-progress active subject across non-paused unfinished exams), and derived `lifecycleStatus` (`not_started`, `active`, `completed`, preserving explicit `paused`/`archived` overrides).
+- **Study Focus Strip, Dedicated `ExamListRow` & Skeleton ([`page.tsx`](../../app/(app)/workspace/[workspaceSlug]/exam-prep/(overview)/page.tsx), [`study-focus-strip.tsx`](../../components/tools/exam-prep/study-focus-strip.tsx), [`exam-list-row.tsx`](../../components/tools/exam-prep/exam-list-row.tsx), [`exam-prep-page-skeleton.tsx`](../../components/skeletons/exam-prep/exam-prep-page-skeleton.tsx))**:
+  - Added the 3-card Study Focus Strip (Next exam milestone, Active syllabus coverage, Quick action) with `sm:grid-cols-3` desktop grid and horizontally swipeable `min-w-[230px]` mobile row, plus full-width mobile `+ New exam` CTA.
+  - Built `ExamListRow` using `app/globals.css` semantic tokens (`brand-violet*`, `brand-amber*`, `success*`, `muted*`), `font-mono tabular-nums`, `@/lib/dates/local-date` formatting with timezone-safe countdown badges (`51d left`, `Today`, `Past`), single trailing `⋮` `ExamListActions`, desktop inline 4-stage readout, and mobile `grid-cols-4` stage strip.
+  - Updated `ExamPrepPageSkeleton` (rendered by `(overview)/loading.tsx`) with `motion-reduce:animate-none` placeholders matching the Focus Strip and updated row geometry.
+- **Verification**: Added unit and SSR component tests in [`tests/tools/exam-prep-overview-rollup.test.ts`](../../tests/tools/exam-prep-overview-rollup.test.ts), [`tests/tools/exam-prep-overview-ui.test.tsx`](../../tests/tools/exam-prep-overview-ui.test.tsx), and [`tests/tools/exam-prep-overview-page.test.tsx`](../../tests/tools/exam-prep-overview-page.test.tsx).
+
 ### 2026-12-17 — Exam Detail Page Query Collapse, Optimistic Subject Reorder & Grid Skeleton (`perf/exam-detail-page`)
 
 - **Context & Motivation**: Reduced server DB query latency, eliminated redundant post-drag full-page RSC refetches, and prevented streaming layout shift on `/workspace/[workspaceSlug]/exam-prep/[id]` without changing `prisma/schema.prisma`, tool registries, manifests, or MCP contracts.

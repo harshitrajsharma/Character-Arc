@@ -6,6 +6,15 @@ import { z } from "zod"
 
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { prisma } from "@/lib/prisma"
+import { calculateSubjectProgress } from "@/lib/tools/exam-prep/calculations/progress"
+import {
+  calculateExamRollup,
+  selectQuickFocusSubject,
+  type ExamLifecycleStatus,
+  type ExamStageProgress,
+  type QuickFocusSubjectTarget,
+} from "@/lib/tools/exam-prep/overview"
+import { getExamsDashboardSubjectsBatch } from "./dashboard-queries"
 
 const userStateRowSchema = z.object({
   blockId: z.string().uuid(),
@@ -54,8 +63,11 @@ const stateRowsSchema = z.array(
   })
 )
 
-export type ExamLifecycleStatus =
-  "not_started" | "active" | "paused" | "completed" | "archived"
+export type {
+  ExamLifecycleStatus,
+  ExamStageProgress,
+  QuickFocusSubjectTarget,
+}
 
 export type ExamListItem = {
   id: string
@@ -72,6 +84,12 @@ export type ExamListItem = {
   lifecycleStatus: ExamLifecycleStatus
   progressPercent: number
   lastActivityAt: string | null
+}
+
+export type ExamOverviewItem = ExamListItem & {
+  subjectCount: number
+  topicCount: number
+  stageProgress: ExamStageProgress
 }
 
 export type ExamDetail = ExamListItem & {
@@ -127,7 +145,8 @@ function normalizeExam(
       : null,
     officialStartAt: details?.officialStartAt?.toISOString() ?? null,
     scheduleStatus:
-      details?.scheduleStatus?.toLowerCase() as ExamListItem["scheduleStatus"],
+      (details?.scheduleStatus?.toLowerCase() as ExamListItem["scheduleStatus"]) ??
+      "expected",
     targetMarks:
       details?.targetMarks !== undefined && details?.targetMarks !== null
         ? Number(details.targetMarks)
@@ -198,7 +217,7 @@ export async function getExamsOverview(
         take: 1,
       },
     },
-    orderBy: { updatedAt: "desc" },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     take: 50,
   })
 
@@ -206,16 +225,112 @@ export async function getExamsOverview(
   if (!examRows.success) {
     console.error("examRowsSchema parse error:", examRows.error)
     return {
-      exams: [] as ExamListItem[],
+      exams: [] as ExamOverviewItem[],
+      quickFocusSubject: null as QuickFocusSubjectTarget | null,
       issue: "data_unavailable" as const,
     }
   }
 
-  const exams = examRows.data
-    .map((exam) => normalizeExam(exam, exam.userStates?.[0]))
+  const nonArchivedRows = examRows.data.filter(
+    (exam) => exam.userStates?.[0]?.status !== "ARCHIVED"
+  )
+  if (nonArchivedRows.length === 0) {
+    return {
+      exams: [] as ExamOverviewItem[],
+      quickFocusSubject: null as QuickFocusSubjectTarget | null,
+      issue: null,
+    }
+  }
+
+  const batch = await getExamsDashboardSubjectsBatch(
+    nonArchivedRows.map((exam) => exam.id),
+    workspaceId,
+    installationId,
+    claims.sub
+  )
+  if (!batch) {
+    return {
+      exams: [] as ExamOverviewItem[],
+      quickFocusSubject: null as QuickFocusSubjectTarget | null,
+      issue: "data_unavailable" as const,
+    }
+  }
+
+  const quickFocusCandidates: Array<{
+    id: string
+    title: string
+    lifecycleStatus: ExamLifecycleStatus
+    subjects: Array<{
+      subjectId: string
+      subjectTitle: string
+      overallProgress: number
+      rawOverallProgress: number
+    }>
+  }> = []
+
+  const exams: ExamOverviewItem[] = nonArchivedRows
+    .map((row) => {
+      const state = row.userStates?.[0]
+      const base = normalizeExam(row, state)
+      const subjects = batch.subjectsByExamId.get(row.id) ?? []
+      const hasExamTestActivity =
+        (batch.examTestRecordCounts.get(row.id) ?? 0) > 0
+
+      const rollupSubjects = subjects.map((subject) => {
+        const topicCount =
+          subject.topicCount ??
+          subject.chapters.reduce(
+            (total, chapter) => total + chapter.topics.length,
+            0
+          )
+        const hasTopicActivity = subject.chapters.some((chapter) =>
+          chapter.topics.some(
+            (topic) =>
+              topic.learningStatus ||
+              topic.revisionCount > 0 ||
+              topic.practiceCount > 0 ||
+              topic.testCount > 0
+          )
+        )
+        const hasSubjectTestActivity = (subject.testRecords?.length ?? 0) > 0
+
+        return {
+          subjectId: subject.id,
+          subjectTitle: subject.name,
+          weightage: subject.weightage,
+          topicCount,
+          hasActivity: hasTopicActivity || hasSubjectTestActivity,
+          progress: calculateSubjectProgress(subject),
+        }
+      })
+
+      const rollup = calculateExamRollup({
+        subjects: rollupSubjects,
+        userStateStatus: state?.status,
+        hasExamTestActivity,
+      })
+
+      quickFocusCandidates.push({
+        id: row.id,
+        title: row.title,
+        lifecycleStatus: rollup.lifecycleStatus,
+        subjects: rollup.subjectScores,
+      })
+
+      return {
+        ...base,
+        lifecycleStatus: rollup.lifecycleStatus,
+        progressPercent: rollup.progressPercent,
+        subjectCount: rollup.subjectCount,
+        topicCount: rollup.topicCount,
+        stageProgress: rollup.stageProgress,
+      }
+    })
     .filter((exam) => exam.lifecycleStatus !== "archived")
 
-  return { exams, issue: null }
+  const quickFocusSubject = selectQuickFocusSubject(quickFocusCandidates)
+
+  return { exams, quickFocusSubject, issue: null }
 }
 
 export const getExamDetail = cache(
