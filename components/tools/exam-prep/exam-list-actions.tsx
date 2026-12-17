@@ -87,7 +87,7 @@ export function ExamListActions({
               type="button"
               variant="ghost"
               size="icon"
-              className="size-11 sm:size-9"
+              className="size-11 lg:size-9"
               aria-label={`Open actions for ${title}`}
               onClick={(event) => event.stopPropagation()}
             />
