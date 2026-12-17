@@ -12,7 +12,6 @@ import type {
   ExamSettingsSection,
   SettingsDraft,
 } from "@/components/settings/settings-destination"
-import { useRouter } from "next/navigation"
 import {
   BotIcon,
   CalendarDaysIcon,
@@ -264,7 +263,6 @@ export function ExamSettingsForm({
   onSaved: () => void
   onSaveFailure: () => void
 }) {
-  const router = useRouter()
   const [committed, setCommitted] = useState(() => toDraft(exam))
   const [draft, setDraft] = useState(() => toDraft(exam))
   const [openSections, setOpenSections] = useState<ExamSettingsSection[]>(() =>
@@ -377,10 +375,9 @@ export function ExamSettingsForm({
     } else if (state.status === "success") {
       pendingFocusId.current = null
       toast.success(state.message)
-      router.refresh()
       onSaved()
     }
-  }, [onSaved, onSaveFailure, router, state])
+  }, [onSaved, onSaveFailure, state])
 
   useEffect(() => {
     const focusId = pendingFocusId.current

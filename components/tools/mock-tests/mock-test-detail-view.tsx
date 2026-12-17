@@ -61,7 +61,6 @@ export function MockTestDetailView({
             ? "AI agent access enabled for this assessment."
             : "AI agent access restricted for this assessment."
         )
-        router.refresh()
       } catch (error) {
         toast.error(
           error instanceof Error

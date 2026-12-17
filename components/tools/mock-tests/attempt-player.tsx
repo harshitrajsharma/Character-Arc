@@ -38,6 +38,11 @@ import {
   AttemptSubmissionDialog,
   type SubmitLifecyclePhase,
 } from "./attempt-submission-dialog"
+import {
+  DiscardDraftDialog,
+  executeDiscardDraftReload,
+  type DiscardDraftSource,
+} from "./discard-draft-dialog"
 import { cn } from "@/lib/utils"
 import { createIdempotencyKey } from "@/lib/forms/idempotency-key"
 import {
@@ -106,9 +111,13 @@ function subscribeToConnection(onChange: () => void) {
 function AttemptAnswerSaveStatus({
   queue,
   localBackupAvailable,
+  discardFailed,
+  onRequestDiscardDraft,
 }: {
   queue: AttemptAnswerQueue
   localBackupAvailable: boolean
+  discardFailed: boolean
+  onRequestDiscardDraft: () => void
 }) {
   const { status, failure, retryable, backupFailed } = useSyncExternalStore(
     queue.subscribe,
@@ -120,7 +129,6 @@ function AttemptAnswerSaveStatus({
     () => navigator.onLine,
     () => true
   )
-  const [discardFailed, setDiscardFailed] = useState(false)
   const showBackupWarning = !localBackupAvailable || backupFailed
   if (status === "idle" && !showBackupWarning) return null
 
@@ -165,16 +173,7 @@ function AttemptAnswerSaveStatus({
         <button
           type="button"
           className="px-1 underline"
-          onClick={async () => {
-            if (
-              !window.confirm(
-                "Discard the unsynced answers from this tab and load the answers saved on the server?"
-              )
-            )
-              return
-            if (await queue.clearDraft()) window.location.reload()
-            else setDiscardFailed(true)
-          }}
+          onClick={onRequestDiscardDraft}
         >
           Use server answers
         </button>
@@ -499,6 +498,10 @@ export function AttemptPlayer({
   const [submitPhase, setSubmitPhase] = useState<SubmitLifecyclePhase>("idle")
   const [submissionIssue, setSubmissionIssue] = useState<string | null>(null)
   const [confirmingSubmission, setConfirmingSubmission] = useState(false)
+  const [discardDraftSource, setDiscardDraftSource] =
+    useState<DiscardDraftSource | null>(null)
+  const [discardDraftPending, setDiscardDraftPending] = useState(false)
+  const [discardStatusFailed, setDiscardStatusFailed] = useState(false)
   const [needsReload, setNeedsReload] = useState(false)
   const [hasRevisionConflict, setHasRevisionConflict] = useState(false)
   const [deadlineReached, setDeadlineReached] = useState(false)
@@ -1073,20 +1076,46 @@ export function AttemptPlayer({
     void startSubmit()
   }, [queue, startSubmit])
 
-  async function handleDiscardDraftAndReload() {
-    if (
-      hasReachedDeadline.current ||
-      !window.confirm(
-        "Discard the unsynced answers from this tab and load the answers saved on the server?"
-      )
-    )
-      return
-    if (await queue.clearDraft()) {
-      window.location.reload()
-    } else {
-      setSubmissionIssue(
-        "The local draft could not be cleared because another exam tab holds the lock."
-      )
+  function handleRequestDiscardDraft(source: DiscardDraftSource) {
+    if (hasReachedDeadline.current || discardDraftPending) return
+    if (source === "status") setDiscardStatusFailed(false)
+    setDiscardDraftSource(source)
+  }
+
+  function handleDiscardDraftAndReload() {
+    handleRequestDiscardDraft("submission")
+  }
+
+  async function handleConfirmDiscardDraft() {
+    if (discardDraftPending || !discardDraftSource) return
+    const source = discardDraftSource
+    setDiscardDraftPending(true)
+    if (source === "status") {
+      setDiscardStatusFailed(false)
+    }
+    try {
+      await executeDiscardDraftReload({
+        source,
+        isDeadlineReached: () => hasReachedDeadline.current,
+        clearDraft: () => queue.clearDraft(),
+        onReload: () => {
+          setDiscardDraftSource(null)
+          window.location.reload()
+        },
+        onStatusFailed: () => {
+          setDiscardDraftSource(null)
+          setDiscardStatusFailed(true)
+        },
+        onSubmissionIssue: (message) => {
+          setDiscardDraftSource(null)
+          setSubmissionIssue(message)
+        },
+      })
+      if (hasReachedDeadline.current) {
+        setDiscardDraftSource(null)
+      }
+    } finally {
+      setDiscardDraftPending(false)
     }
   }
 
@@ -1240,6 +1269,8 @@ export function AttemptPlayer({
           <AttemptAnswerSaveStatus
             queue={queue}
             localBackupAvailable={draftSession.kind === "ready"}
+            discardFailed={discardStatusFailed}
+            onRequestDiscardDraft={() => handleRequestDiscardDraft("status")}
           />
         }
         tools={
@@ -1868,7 +1899,13 @@ export function AttemptPlayer({
           <AttemptSubmissionDialog
             open={showSubmitModal}
             onOpenChange={(open) => {
-              if (!submitting && !confirmingSubmission && !deadlineReached)
+              if (
+                !submitting &&
+                !confirmingSubmission &&
+                !deadlineReached &&
+                !discardDraftPending &&
+                discardDraftSource === null
+              )
                 setShowSubmitModal(open)
             }}
             assessmentTitle={attempt.assessmentTitle}
@@ -1905,6 +1942,15 @@ export function AttemptPlayer({
             onSubmit={beginSubmit}
             onReloadAttempt={() => window.location.reload()}
             onDiscardDraftAndReload={handleDiscardDraftAndReload}
+          />
+
+          <DiscardDraftDialog
+            open={discardDraftSource !== null}
+            pending={discardDraftPending}
+            onOpenChange={(open) => {
+              if (!open && !discardDraftPending) setDiscardDraftSource(null)
+            }}
+            onConfirm={() => void handleConfirmDiscardDraft()}
           />
 
           {/* ABANDON ATTEMPT CONFIRMATION */}

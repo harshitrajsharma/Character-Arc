@@ -13,7 +13,6 @@ import type {
   SubjectSettingsSection,
   SettingsDraft,
 } from "@/components/settings/settings-destination"
-import { useRouter } from "next/navigation"
 import {
   ClipboardCheckIcon,
   HelpCircleIcon,
@@ -107,7 +106,6 @@ export function SubjectSettingsForm({
   onSaved: () => void
   onSaveFailure: () => void
 }) {
-  const router = useRouter()
   const initialPolicy = normalizeSubjectProgressPolicy(subject.progressPolicy)
   const [committed, setCommitted] = useState(() => policyToDraft(initialPolicy))
   const [draft, setDraft] = useState(() => policyToDraft(initialPolicy))
@@ -209,10 +207,9 @@ export function SubjectSettingsForm({
     } else if (state.status === "success") {
       pendingFocusId.current = null
       toast.success(state.message ?? "Subject progress rules updated.")
-      router.refresh()
       onSaved()
     }
-  }, [onSaved, onSaveFailure, router, state])
+  }, [onSaved, onSaveFailure, state])
 
   useEffect(() => {
     const focusId = pendingFocusId.current
