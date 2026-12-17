@@ -7,6 +7,10 @@ import {
 } from "@/lib/tools/definitions/mock-tests/repository"
 import { getAppShellData } from "@/lib/workspaces/workspace-access"
 import { getVerifiedClaims } from "@/lib/auth/session"
+import {
+  buildAssessmentMetaDescription,
+  resolveShareWorkspace,
+} from "@/lib/tools/mock-tests/share-page-model"
 import { CommunityPaperLanding } from "@/components/tools/mock-tests/community-paper-landing"
 
 export const dynamic = "force-dynamic"
@@ -19,46 +23,57 @@ export async function generateMetadata({
   const { assessmentId } = await params
   const paper = await getCommunityPaperDetail(assessmentId)
   if (!paper) {
-    return { title: "Mock Test Paper Not Found" }
+    return { title: "Assessment Not Found" }
   }
   return {
-    title: `${paper.title} — Mock Test Paper`,
-    description:
-      paper.summary ??
-      `Practice ${paper.title} with ${paper.questionCount} questions and live cohort leaderboard.`,
+    title: { absolute: `${paper.title} — Character Arc Assessment` },
+    description: buildAssessmentMetaDescription(paper),
   }
 }
 
 export default async function CommunityPaperSharePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ assessmentId: string }>
+  searchParams: Promise<{ leaderboardPage?: string }>
 }) {
-  const { assessmentId } = await params
-  const paper = await getCommunityPaperDetail(assessmentId)
+  const [{ assessmentId }, query] = await Promise.all([params, searchParams])
+  const [paper, claims] = await Promise.all([
+    getCommunityPaperDetail(assessmentId),
+    getVerifiedClaims(),
+  ])
   if (!paper) notFound()
 
+  const viewerUserId = claims?.sub ?? undefined
   const [leaderboard, memberships] = await Promise.all([
-    getCommunityPaperLeaderboard(assessmentId),
-    getVerifiedClaims().then((claims) => (claims ? getAppShellData() : [])),
+    getCommunityPaperLeaderboard(
+      assessmentId,
+      viewerUserId,
+      query.leaderboardPage
+    ),
+    claims ? getAppShellData() : Promise.resolve([]),
   ])
 
-  const authorWorkspace = memberships.find((membership) =>
-    membership.slug === paper.workspaceSlug && membership.role !== "VIEWER"
-  )
-  const personalWorkspace = memberships.find((membership) =>
-    membership.kind === "PERSONAL" && membership.role === "OWNER" &&
-    membership.installations.some(({ toolDefinition }) => toolDefinition.key === "core.mock-tests")
-  )
+  const {
+    takeWorkspaceSlug,
+    cloneWorkspaceSlug,
+    cloneWorkspaceIsPersonal,
+    navigationWorkspaceSlug,
+    isAuthorOrInSameWorkspace,
+  } = resolveShareWorkspace(memberships, paper.workspaceSlug)
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pt-20 pb-12 sm:pb-16 md:px-6 xl:px-8">
+    <main className="mx-auto w-full max-w-5xl px-3.5 pt-4 pb-10 sm:px-6 sm:pt-10 sm:pb-16 xl:px-8">
       <CommunityPaperLanding
         paper={paper}
         leaderboard={leaderboard}
-        userWorkspaceSlug={authorWorkspace?.slug ?? personalWorkspace?.slug}
-        isAuthorOrInSameWorkspace={Boolean(authorWorkspace)}
-        signedIn={memberships.length > 0}
+        takeWorkspaceSlug={takeWorkspaceSlug}
+        cloneWorkspaceSlug={cloneWorkspaceSlug}
+        cloneWorkspaceIsPersonal={cloneWorkspaceIsPersonal}
+        navigationWorkspaceSlug={navigationWorkspaceSlug}
+        isAuthorOrInSameWorkspace={isAuthorOrInSameWorkspace}
+        signedIn={Boolean(claims?.sub)}
       />
     </main>
   )

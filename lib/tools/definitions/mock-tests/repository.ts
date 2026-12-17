@@ -12,6 +12,14 @@ import {
   type QuestionScoringSpec,
 } from "@/lib/tools/mock-tests/assessment-card-metrics"
 import { sharedPaperWhere } from "@/lib/tools/mock-tests/community-access"
+import {
+  LEADERBOARD_PAGE_SIZE,
+  buildCommunityLeaderboardWhere,
+  leaderboardPageBounds,
+  mapCommunityLeaderboardEntries,
+  type CommunityLeaderboardPage,
+  type MappedLeaderboardEntry,
+} from "@/lib/tools/mock-tests/community-leaderboard-query"
 import { Prisma } from "@/generated/prisma/client"
 import { requireMockTestsAuthoringAccess } from "./action-context"
 import {
@@ -77,16 +85,8 @@ export type CommunityMockTestItem = {
   avgScorePercentage: number | null
 }
 
-export type CommunityLeaderboardEntry = {
-  rank: number
-  userName: string
-  userAvatarUrl: string | null
-  score: number | null
-  maxScore: number | null
-  percentage: number | null
-  timeSpentSeconds: number | null
-  submittedAt: string | null
-}
+export type CommunityLeaderboardEntry = MappedLeaderboardEntry
+export type { CommunityLeaderboardPage }
 
 export type RecentAttemptItem = {
   id: string
@@ -1439,11 +1439,13 @@ async function getPublicScoreAverages(assessmentIds: string[]) {
   const rows = await prisma.$queryRaw<
     Array<{ assessmentId: string; percentage: number }>
   >`
-    SELECT assessment_id AS "assessmentId", floor(avg(score / max_score * 100) + 0.5)::integer AS percentage
+    SELECT attempts.assessment_id AS "assessmentId", floor(avg(attempts.score / attempts.max_score * 100) + 0.5)::integer AS percentage
     FROM attempts
-    WHERE assessment_id IN (${Prisma.join(assessmentIds.map((id) => Prisma.sql`${id}::uuid`))})
-      AND status = 'evaluated' AND show_on_leaderboard AND score IS NOT NULL AND max_score > 0
-    GROUP BY assessment_id
+    LEFT JOIN assessment_versions v ON v.id = attempts.version_id
+    WHERE attempts.assessment_id IN (${Prisma.join(assessmentIds.map((id) => Prisma.sql`${id}::uuid`))})
+      AND attempts.status = 'evaluated' AND attempts.show_on_leaderboard AND attempts.score IS NOT NULL AND attempts.max_score > 0
+      AND (attempts.version_id IS NULL OR v.result_release_at IS NULL OR v.result_release_at <= NOW())
+    GROUP BY attempts.assessment_id
   `
   return new Map(
     rows.map(({ assessmentId, percentage }) => [assessmentId, percentage])
@@ -1714,23 +1716,48 @@ export const getCommunityPaperDetail = cache(
 )
 
 export const getCommunityPaperLeaderboard = cache(
-  async (assessmentId: string): Promise<CommunityLeaderboardEntry[]> => {
+  async (
+    assessmentId: string,
+    viewerUserId?: string,
+    requestedPage?: unknown
+  ): Promise<CommunityLeaderboardPage> => {
     const parsed = z.string().uuid().safeParse(assessmentId)
-    if (!parsed.success) return []
+    if (!parsed.success) {
+      return {
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: LEADERBOARD_PAGE_SIZE,
+        totalPages: 1,
+      }
+    }
+
+    const now = new Date()
+    const where = buildCommunityLeaderboardWhere(assessmentId, now)
+
+    const total = await prisma.attempt.count({ where })
+    const { page, pageSize, totalPages, skip } = leaderboardPageBounds(
+      requestedPage,
+      total
+    )
+    if (!total) {
+      return { items: [], total: 0, page: 1, pageSize, totalPages: 1 }
+    }
 
     const attempts = await prisma.attempt.findMany({
-      where: {
-        assessmentId,
-        assessment: sharedPaperWhere,
-        status: "EVALUATED",
-        showOnLeaderboard: true,
-        score: { not: null },
-      },
+      where,
       select: {
+        id: true,
+        userId: true,
         score: true,
         maxScore: true,
         timeSpentSeconds: true,
         submittedAt: true,
+        version: {
+          select: {
+            resultReleaseAt: true,
+          },
+        },
         user: {
           select: {
             displayName: true,
@@ -1738,28 +1765,22 @@ export const getCommunityPaperLeaderboard = cache(
           },
         },
       },
-      orderBy: [{ score: "desc" }, { timeSpentSeconds: "asc" }],
-      take: 25,
+      orderBy: [
+        { score: "desc" },
+        { timeSpentSeconds: "asc" },
+        { submittedAt: "asc" },
+        { id: "asc" },
+      ],
+      skip,
+      take: pageSize,
     })
 
-    return attempts.map((att, index) => {
-      const score = toNumber(att.score)
-      const maxScore = toNumber(att.maxScore)
-      const percentage =
-        score !== null && maxScore !== null && maxScore > 0
-          ? Math.round((score / maxScore) * 100)
-          : null
-
-      return {
-        rank: index + 1,
-        userName: att.user.displayName ?? `Candidate ${index + 1}`,
-        userAvatarUrl: att.user.avatarUrl ?? null,
-        score,
-        maxScore,
-        percentage,
-        timeSpentSeconds: att.timeSpentSeconds,
-        submittedAt: att.submittedAt?.toISOString() ?? null,
-      }
-    })
+    return {
+      items: mapCommunityLeaderboardEntries(attempts, viewerUserId, now, skip),
+      total,
+      page,
+      pageSize,
+      totalPages,
+    }
   }
 )

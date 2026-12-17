@@ -17,7 +17,6 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
-
 ### 2026-12-16 — Phase 2C Exam Prep authoring (`core.exam-prep@1.13.0`)
 
 - **Context & Motivation**: Extended `core.exam-prep` with bounded composite syllabus and progress authoring (`syllabus.apply`, `progress.apply`), hardened granular syllabus creation (`chapter.create`, `topic.create`), and opt-in OAuth/scoped-Developer-key exposure for existing syllabus, progress, and non-destructive `scheduled-test.*` lifecycle actions while preserving `core.exam-prep@1.12.0` compatibility and frozen legacy credential profiles (`12` OAuth Read-only, `20` OAuth Read & Write, `63` Developer-key; scoped Developer-key profiles `read_only` [`13`], `oauth_workspace` [`20`], `non_destructive_authoring` [`56`], `full_workbench` [`63`]).
