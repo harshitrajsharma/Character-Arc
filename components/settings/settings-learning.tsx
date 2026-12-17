@@ -15,10 +15,7 @@ import {
   ExamSettingsForm,
   scheduleStatusLabels,
 } from "@/components/tools/exam-prep/exam-settings-form"
-import {
-  SubjectSettingsForm,
-  subjectSettingsSections,
-} from "@/components/tools/exam-prep/subjects/settings/subject-settings-form"
+import { SubjectSettingsForm } from "@/components/tools/exam-prep/subjects/settings/subject-settings-form"
 import {
   type SettingsDestination,
   type SettingsDraft,
@@ -116,11 +113,7 @@ export function SettingsLearning({
     destination.kind === "exam"
       ? (resolvedExamTitle ?? "Examination")
       : destination.kind === "subject"
-        ? (subjectSettingsSections.find(
-            (item) => item.key === destination.section
-          )?.label ??
-          resolvedSubjectTitle ??
-          "Subject")
+        ? (resolvedSubjectTitle ?? "Subject")
         : destination.kind === "subjects"
           ? "Subjects"
           : "Exam Prep"
@@ -251,32 +244,16 @@ export function SettingsLearning({
     const { subject: detail, editable } = subject.data
     return (
       <div className="space-y-5">
-        {!destination.section && (
-          <>
-            <SettingsIdentity
-              icon={BookOpenIcon}
-              title={detail.name}
-              subtitle={`${detail.chapterCount ?? 0} chapters · ${detail.topicCount ?? 0} topics`}
-            />
-            <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-muted/20">
-              {subjectSettingsSections.map((item) => (
-                <SettingsRow
-                  key={item.key}
-                  label={item.label}
-                  icon={item.icon}
-                  onClick={() =>
-                    navigate({ ...destination, section: item.key })
-                  }
-                />
-              ))}
-            </div>
-          </>
-        )}
+        <SettingsIdentity
+          icon={BookOpenIcon}
+          title={detail.name}
+          subtitle={`${detail.chapterCount ?? 0} chapters · ${detail.topicCount ?? 0} topics`}
+        />
         <SubjectSettingsForm
           key={scope}
           workspaceSlug={workspaceSlug}
           subject={detail}
-          section={destination.section}
+          initialSection={destination.section}
           editable={editable}
           scope={scope}
           onDraft={onDraft}
