@@ -205,12 +205,18 @@ describe("Phase 1 capability and release integrity", () => {
 test("diagnostics preserve full counts through a compatible installation and fail closed on a stale one", async () => {
   const { auditMcpCapabilities, fixtureRegistry } =
     await import("../../scripts/lib/mcp-capability-audit")
-  for (const scenario of ["healthy", "compatible-release"] as const) {
-    const audit = await auditMcpCapabilities(fixtureRegistry(scenario))
-    expect(audit.protocol["OWNER/oauth-read"].count).toBe(12)
-    expect(audit.protocol["OWNER/oauth-write"].count).toBe(20)
-    expect(audit.protocol["OWNER/developer-key"].count).toBe(63)
-  }
+  const healthy = await auditMcpCapabilities(fixtureRegistry("healthy"))
+  expect(healthy.protocol["OWNER/oauth-read"].count).toBe(13)
+  expect(healthy.protocol["OWNER/oauth-write"].count).toBe(21)
+  expect(healthy.protocol["OWNER/developer-key"].count).toBe(64)
+
+  const compatible = await auditMcpCapabilities(
+    fixtureRegistry("compatible-release")
+  )
+  expect(compatible.protocol["OWNER/oauth-read"].count).toBe(12)
+  expect(compatible.protocol["OWNER/oauth-write"].count).toBe(20)
+  expect(compatible.protocol["OWNER/developer-key"].count).toBe(63)
+
   const stale = await auditMcpCapabilities(fixtureRegistry("stale-release"))
   expect(stale.protocol["OWNER/oauth-write"].count).toBe(9)
 })

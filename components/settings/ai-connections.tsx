@@ -5,11 +5,15 @@ import Image from "next/image"
 import {
   AlertCircleIcon,
   ArrowUpRightIcon,
+  BarChart3Icon,
+  BookOpenIcon,
   CheckIcon,
   ChevronDownIcon,
   ClipboardCheckIcon,
+  ClipboardListIcon,
   CopyIcon,
   ExternalLinkIcon,
+  FileCheck2Icon,
   TerminalIcon,
 } from "lucide-react"
 
@@ -23,10 +27,13 @@ import {
 import {
   buildAssistantConnectionPrompt,
   getAssistantLaunchDescriptors,
+  getStarterWorkflowPrompts,
   resolveCanonicalMcpEndpoint,
   type AssistantId,
   type AssistantLaunchDescriptor,
   type PromptVariant,
+  type StarterWorkflowDescriptor,
+  type StarterWorkflowId,
 } from "@/lib/mcp/oauth/assistant-onboarding"
 import { cn } from "@/lib/utils"
 import {
@@ -66,12 +73,19 @@ export function AiConnections({
   const query = useMcpOAuthConnections(workspaceId, viewerKey, active)
   const url = resolveCanonicalMcpEndpoint(query.data?.endpoint ?? endpoint)
   const assistants = getAssistantLaunchDescriptors(url)
+  const starterWorkflows = getStarterWorkflowPrompts()
   const universalPrompt = buildAssistantConnectionPrompt("universal", url)
 
   const [handoff, setHandoff] = useState<HandoffState | null>(null)
   const [promptPreviewOpen, setPromptPreviewOpen] = useState(false)
   const [copiedPromptVariant, setCopiedPromptVariant] =
     useState<PromptVariant | null>(null)
+  const [copiedWorkflowId, setCopiedWorkflowId] =
+    useState<StarterWorkflowId | null>(null)
+  const [expandedWorkflowId, setExpandedWorkflowId] =
+    useState<StarterWorkflowId | null>(null)
+  const [manualCopyWorkflowId, setManualCopyWorkflowId] =
+    useState<StarterWorkflowId | null>(null)
 
   async function tryWriteClipboard(text: string): Promise<boolean> {
     try {
@@ -92,6 +106,26 @@ export function AiConnections({
         current === variant ? null : current
       )
     }, 1800)
+  }
+
+  async function handleCopyStarterWorkflow(
+    workflow: StarterWorkflowDescriptor
+  ) {
+    const ok = await tryWriteClipboard(workflow.prompt)
+    if (ok) {
+      setManualCopyWorkflowId((current) =>
+        current === workflow.id ? null : current
+      )
+      setCopiedWorkflowId(workflow.id)
+      window.setTimeout(() => {
+        setCopiedWorkflowId((current) =>
+          current === workflow.id ? null : current
+        )
+      }, 1800)
+      return
+    }
+    setManualCopyWorkflowId(workflow.id)
+    setExpandedWorkflowId(workflow.id)
   }
 
   async function handleCopyPrompt(
@@ -516,7 +550,156 @@ export function AiConnections({
         query={query}
       />
 
-      {/* 6. Collapsed manual setup guides */}
+      {/* 6. Candidate Starter Workflows */}
+      {query.data ? (
+        <section
+          aria-labelledby="starter-workflows-heading"
+          className="space-y-3"
+        >
+          <div className="space-y-1">
+            <h2
+              id="starter-workflows-heading"
+              className="font-heading text-sm font-semibold"
+            >
+              Starter Workflows
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Copy a ready-to-run prompt into Claude, ChatGPT, or a CLI coding
+              agent once connected to{" "}
+              <span className="font-medium text-foreground">
+                {workspaceName}
+              </span>
+              .
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {starterWorkflows.map((workflow) => {
+              const workflowTheme = {
+                "exam-setup": {
+                  icon: BookOpenIcon,
+                  iconClass:
+                    "border-brand-cyan-line bg-brand-cyan-soft text-brand-cyan-ink",
+                },
+                "generate-publish-mock": {
+                  icon: FileCheck2Icon,
+                  iconClass:
+                    "border-brand-violet-line bg-brand-violet-soft text-brand-violet-ink",
+                },
+                "analyze-last-attempt": {
+                  icon: BarChart3Icon,
+                  iconClass:
+                    "border-brand-neon-line bg-brand-neon-soft text-brand-neon-ink",
+                },
+                "log-external-test": {
+                  icon: ClipboardListIcon,
+                  iconClass:
+                    "border-brand-amber-line bg-brand-amber-soft text-brand-amber-ink",
+                },
+              }[workflow.id]
+              const Icon = workflowTheme.icon
+              const isCopied = copiedWorkflowId === workflow.id
+              const isExpanded = expandedWorkflowId === workflow.id
+              const clipboardBlocked = manualCopyWorkflowId === workflow.id
+
+              return (
+                <div
+                  key={workflow.id}
+                  data-starter-workflow={workflow.id}
+                  className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card/80 p-4 shadow-xs transition-colors hover:border-border/90 hover:bg-card"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start gap-3">
+                      <div
+                        className={cn(
+                          "flex size-9 shrink-0 items-center justify-center rounded-xl border",
+                          workflowTheme.iconClass
+                        )}
+                      >
+                        <Icon className="size-4" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <h3 className="font-heading text-sm font-semibold leading-snug text-foreground">
+                          {workflow.title}
+                        </h3>
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          {workflow.summary}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5 border-t border-border/60 pt-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-muted-foreground">
+                        {workflow.permissionHint}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+                          aria-expanded={isExpanded}
+                          aria-label={`${isExpanded ? "Hide" : "Preview"} prompt: ${workflow.title}`}
+                          onClick={() =>
+                            setExpandedWorkflowId((current) =>
+                              current === workflow.id ? null : workflow.id
+                            )
+                          }
+                        >
+                          {isExpanded ? "Hide" : "Preview"}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="min-h-9 sm:min-h-8"
+                          aria-label={`Copy prompt: ${workflow.title}`}
+                          onClick={() =>
+                            void handleCopyStarterWorkflow(workflow)
+                          }
+                        >
+                          {isCopied ? (
+                            <CheckIcon
+                              data-icon="inline-start"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <CopyIcon
+                              data-icon="inline-start"
+                              aria-hidden="true"
+                            />
+                          )}
+                          {isCopied ? "Copied" : "Copy prompt"}
+                        </Button>
+                      </div>
+                    </div>
+
+                    {clipboardBlocked ? (
+                      <p role="alert" className="text-[11px] text-destructive">
+                        Clipboard permission is unavailable. Select and copy
+                        the prompt manually below.
+                      </p>
+                    ) : null}
+
+                    {isExpanded ? (
+                      <pre
+                        tabIndex={0}
+                        className="max-h-40 overflow-auto rounded-xl border border-border/80 bg-surface-inset p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-foreground select-all inset-shadow-recessed focus-visible:ring-3 focus-visible:ring-ring/30"
+                      >
+                        {workflow.prompt}
+                      </pre>
+                    ) : null}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {/* 7. Collapsed manual setup guides */}
       {query.data?.enabled ? (
         <section
           aria-labelledby="connection-guides-heading"

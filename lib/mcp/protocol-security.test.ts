@@ -300,7 +300,26 @@ describe("MCP protocol and capability boundary", () => {
       server()
     )
     expect(viewer.length).toBeGreaterThan(0)
-    expect(viewer.every((tool) => tool.annotations?.readOnlyHint)).toBe(true)
+    expect(
+      viewer.every(
+        (tool) =>
+          tool.annotations?.readOnlyHint ||
+          tool.name.startsWith("core_mock_tests__attempt_")
+      )
+    ).toBe(true)
+    const viewerOAuthReadOnly = await listMcpToolsForWorkspace(
+      {
+        ...principal,
+        role: "VIEWER",
+        credential: { id: "consent", source: "oauth" as const },
+        oauthCanWrite: false,
+      },
+      server()
+    )
+    expect(viewerOAuthReadOnly.length).toBeGreaterThan(0)
+    expect(
+      viewerOAuthReadOnly.every((tool) => tool.annotations?.readOnlyHint)
+    ).toBe(true)
     const failed = await processMcpJsonRpcRequest(
       rpc("tools/list"),
       principal,
@@ -334,9 +353,18 @@ describe("MCP protocol and capability boundary", () => {
   })
   test("a bridge lists each tool once and invokes the installed exact release", async () => {
     const { getTrustedToolRelease } = await import("@/lib/tools/registry")
-    const base = server()
-    const before = await listMcpToolsForWorkspace(principal, base)
+    const prior = getTrustedToolRelease("core.mock-tests", "1.4.0")!.manifest
     const upgraded = getTrustedToolRelease("core.mock-tests", "1.4.1")!.manifest
+    const defaultServer = server()
+    const base = server({
+      installations: async (workspace, key) =>
+        (await defaultServer.installations(workspace, key)).map((row) =>
+          row.toolKey === prior.tool.key
+            ? { ...row, version: prior.release.version, manifest: prior }
+            : row
+        ),
+    })
+    const before = await listMcpToolsForWorkspace(principal, base)
     const observed: string[] = []
     const bridge = server({
       installations: async (workspace, key) => (await base.installations(workspace, key)).map((row) =>

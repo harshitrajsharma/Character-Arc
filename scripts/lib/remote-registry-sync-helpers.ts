@@ -1,4 +1,5 @@
 import {
+  canChangeInstalledRelease,
   listTrustedToolReleases,
   type TrustedToolRelease,
 } from "@/lib/tools/registry"
@@ -156,6 +157,158 @@ export function groupTrustedReleasesByTool(
         versions: sorted,
       }
     })
+}
+
+/**
+ * Trims an optional operator file path input (such as a CA certificate path)
+ * and strips one pair of balanced surrounding single or double quotes added by
+ * copy-pasting or dragging paths into a shell.
+ */
+export function normalizeOptionalPathInput(raw: string): string | undefined {
+  let normalized = raw.trim()
+  if (
+    normalized.length >= 2 &&
+    ((normalized.startsWith('"') && normalized.endsWith('"')) ||
+      (normalized.startsWith("'") && normalized.endsWith("'")))
+  ) {
+    normalized = normalized.slice(1, -1).trim()
+  }
+  return normalized.length > 0 ? normalized : undefined
+}
+
+export type WorkspaceInstallationSummary = {
+  installationId: string
+  toolKey: string
+  toolName: string
+  status: string
+  enabled: boolean
+  currentVersion: string
+}
+
+export type WorkspacePromotionRecord = {
+  workspaceId: string
+  slug: string
+  name: string
+  kind: string
+  installations: WorkspaceInstallationSummary[]
+}
+
+export type PlannedInstallationPromotion = {
+  workspaceId: string
+  workspaceSlug: string
+  workspaceName: string
+  installationId: string
+  toolKey: string
+  expectedVersion: string
+  targetVersion: string
+}
+
+export type PlannedWorkspacePromotionResult = {
+  promotions: PlannedInstallationPromotion[]
+  alreadyLatest: Array<{
+    workspaceId: string
+    workspaceSlug: string
+    toolKey: string
+    version: string
+  }>
+  skipped: Array<{
+    workspaceId: string
+    workspaceSlug: string
+    toolKey: string
+    status: string
+    currentVersion: string
+    targetVersion: string | null
+    reason: string
+  }>
+}
+
+/**
+ * Computes reviewed compare-and-set release upgrades from current active
+ * workspace installations to the target releases without activating inactive
+ * installations or unreviewed source versions.
+ */
+export function planWorkspacePromotions(
+  workspaces: readonly WorkspacePromotionRecord[],
+  targetReleases: ReadonlyArray<
+    Pick<SelectedToolRelease, "toolKey" | "version">
+  > = selectLatestTrustedReleases()
+): PlannedWorkspacePromotionResult {
+  const targetByTool = new Map(
+    targetReleases.map((item) => [item.toolKey, item.version])
+  )
+  const promotions: PlannedInstallationPromotion[] = []
+  const alreadyLatest: PlannedWorkspacePromotionResult["alreadyLatest"] = []
+  const skipped: PlannedWorkspacePromotionResult["skipped"] = []
+
+  for (const workspace of workspaces) {
+    for (const inst of workspace.installations) {
+      const targetVersion = targetByTool.get(inst.toolKey) ?? null
+      if (!targetVersion) {
+        skipped.push({
+          workspaceId: workspace.workspaceId,
+          workspaceSlug: workspace.slug,
+          toolKey: inst.toolKey,
+          status: inst.status,
+          currentVersion: inst.currentVersion,
+          targetVersion: null,
+          reason: "No active target release configured for tool.",
+        })
+        continue
+      }
+      if (!inst.enabled || inst.status !== "ACTIVE") {
+        skipped.push({
+          workspaceId: workspace.workspaceId,
+          workspaceSlug: workspace.slug,
+          toolKey: inst.toolKey,
+          status: inst.status,
+          currentVersion: inst.currentVersion,
+          targetVersion,
+          reason: !inst.enabled
+            ? "Tool definition is disabled."
+            : `Installation status is ${inst.status}.`,
+        })
+        continue
+      }
+      if (inst.currentVersion === targetVersion) {
+        alreadyLatest.push({
+          workspaceId: workspace.workspaceId,
+          workspaceSlug: workspace.slug,
+          toolKey: inst.toolKey,
+          version: inst.currentVersion,
+        })
+        continue
+      }
+      if (
+        !canChangeInstalledRelease(
+          inst.toolKey,
+          inst.currentVersion,
+          targetVersion
+        )
+      ) {
+        skipped.push({
+          workspaceId: workspace.workspaceId,
+          workspaceSlug: workspace.slug,
+          toolKey: inst.toolKey,
+          status: inst.status,
+          currentVersion: inst.currentVersion,
+          targetVersion,
+          reason: `No reviewed transition from ${inst.currentVersion} to ${targetVersion}.`,
+        })
+        continue
+      }
+      promotions.push({
+        workspaceId: workspace.workspaceId,
+        workspaceSlug: workspace.slug,
+        workspaceName: workspace.name,
+        installationId: inst.installationId,
+        toolKey: inst.toolKey,
+        expectedVersion: inst.currentVersion,
+        targetVersion,
+      })
+    }
+  }
+
+  return { promotions, alreadyLatest, skipped }
 }
 
 /**

@@ -26,8 +26,8 @@ import { isToolPaused } from "@/lib/tools/availability"
 
 const firstPartyManifests = new Map([
   [goalsPathsManifest.tool.key, goalsPathsManifest],
-  [examPrepManifest.tool.key, examPrepManifest],
-  [mockTestsManifest.tool.key, mockTestsManifest],
+  [examPrepCompleteLoopManifest.tool.key, examPrepCompleteLoopManifest],
+  [mockTestsCompleteLoopManifest.tool.key, mockTestsCompleteLoopManifest],
 ])
 
 export function getFirstPartyToolManifest(toolKey: string) {

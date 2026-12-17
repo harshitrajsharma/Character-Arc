@@ -105,7 +105,6 @@ export async function changeInstalledRelease(
     !trustedNext ||
     (!recovery &&
       (!trustedCurrent ||
-        trustedCurrent.handlerVersion !== trustedNext.handlerVersion ||
         current.status !== "PUBLISHED" ||
         current.toolDefinitionId !== installation.toolDefinitionId ||
         current.schemaVersion !==

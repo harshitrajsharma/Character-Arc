@@ -9,6 +9,8 @@ import {
   extractSupabaseProjectRef,
   formatRedactedTarget,
   groupTrustedReleasesByTool,
+  normalizeOptionalPathInput,
+  planWorkspacePromotions,
   rejectCliCredentialArgs,
   selectLatestTrustedReleases,
   validateRemoteSyncTarget,
@@ -228,6 +230,165 @@ describe("remote-registry-sync-helpers", () => {
       input: "",
       encoding: "utf8",
     })
+    expect(nonTtyRun.status).not.toBe(0)
+    expect(nonTtyRun.stderr).toContain("TTY")
+  })
+
+  test("normalizeOptionalPathInput strips balanced single or double surrounding quotes", () => {
+    expect(normalizeOptionalPathInput("")).toBeUndefined()
+    expect(normalizeOptionalPathInput("   ")).toBeUndefined()
+    expect(normalizeOptionalPathInput('""')).toBeUndefined()
+    expect(normalizeOptionalPathInput("''")).toBeUndefined()
+    expect(normalizeOptionalPathInput('  "C:\\certs\\prod-ca.crt"  ')).toBe(
+      "C:\\certs\\prod-ca.crt"
+    )
+    expect(normalizeOptionalPathInput("  '/etc/ssl/prod ca.crt'  ")).toBe(
+      "/etc/ssl/prod ca.crt"
+    )
+    expect(normalizeOptionalPathInput("/etc/ssl/prod.crt")).toBe(
+      "/etc/ssl/prod.crt"
+    )
+    expect(normalizeOptionalPathInput('"unbalanced/path.crt')).toBe(
+      '"unbalanced/path.crt'
+    )
+  })
+
+  test("planWorkspacePromotions plans reviewed upgrades, detects latest, and skips unsupported or disabled installs", () => {
+    const plan = planWorkspacePromotions([
+      {
+        workspaceId: "ws-1",
+        slug: "personal-1",
+        name: "Personal 1",
+        kind: "PERSONAL",
+        installations: [
+          {
+            installationId: "inst-1a",
+            toolKey: "core.exam-prep",
+            toolName: "Exam Prep",
+            status: "ACTIVE",
+            enabled: true,
+            currentVersion: "1.12.0",
+          },
+          {
+            installationId: "inst-1b",
+            toolKey: "core.mock-tests",
+            toolName: "Mock Tests",
+            status: "ACTIVE",
+            enabled: true,
+            currentVersion: "1.4.0",
+          },
+        ],
+      },
+      {
+        workspaceId: "ws-2",
+        slug: "personal-2",
+        name: "Personal 2",
+        kind: "PERSONAL",
+        installations: [
+          {
+            installationId: "inst-2a",
+            toolKey: "core.exam-prep",
+            toolName: "Exam Prep",
+            status: "ACTIVE",
+            enabled: true,
+            currentVersion: "1.14.0",
+          },
+          {
+            installationId: "inst-2b",
+            toolKey: "core.mock-tests",
+            toolName: "Mock Tests",
+            status: "DISABLED",
+            enabled: true,
+            currentVersion: "1.4.1",
+          },
+          {
+            installationId: "inst-2c",
+            toolKey: "core.mock-tests",
+            toolName: "Mock Tests",
+            status: "ACTIVE",
+            enabled: true,
+            currentVersion: "1.3.0",
+          },
+        ],
+      },
+    ])
+
+    expect(plan.promotions).toEqual([
+      {
+        workspaceId: "ws-1",
+        workspaceSlug: "personal-1",
+        workspaceName: "Personal 1",
+        installationId: "inst-1a",
+        toolKey: "core.exam-prep",
+        expectedVersion: "1.12.0",
+        targetVersion: "1.14.0",
+      },
+      {
+        workspaceId: "ws-1",
+        workspaceSlug: "personal-1",
+        workspaceName: "Personal 1",
+        installationId: "inst-1b",
+        toolKey: "core.mock-tests",
+        expectedVersion: "1.4.0",
+        targetVersion: "1.6.0",
+      },
+    ])
+    expect(plan.alreadyLatest).toEqual([
+      {
+        workspaceId: "ws-2",
+        workspaceSlug: "personal-2",
+        toolKey: "core.exam-prep",
+        version: "1.14.0",
+      },
+    ])
+    expect(plan.skipped).toEqual([
+      {
+        workspaceId: "ws-2",
+        workspaceSlug: "personal-2",
+        toolKey: "core.mock-tests",
+        status: "DISABLED",
+        currentVersion: "1.4.1",
+        targetVersion: "1.6.0",
+        reason: "Installation status is DISABLED.",
+      },
+      {
+        workspaceId: "ws-2",
+        workspaceSlug: "personal-2",
+        toolKey: "core.mock-tests",
+        status: "ACTIVE",
+        currentVersion: "1.3.0",
+        targetVersion: "1.6.0",
+        reason: "No reviewed transition from 1.3.0 to 1.6.0.",
+      },
+    ])
+  })
+
+  test("promote-remote-releases CLI enforces --help, argument rejection, and TTY requirement", () => {
+    const helpRun = spawnSync(
+      "bun",
+      ["run", "scripts/promote-remote-releases.ts", "--help"],
+      { encoding: "utf8" }
+    )
+    expect(helpRun.status).toBe(0)
+    expect(helpRun.stdout).toContain("npm run db:promote-releases:remote")
+
+    const secretArg = `postgresql://postgres:${SECRET_PASS}@db.${VALID_REF}.supabase.co:5432/postgres`
+    const rejectedRun = spawnSync(
+      "bun",
+      ["run", "scripts/promote-remote-releases.ts", secretArg],
+      { encoding: "utf8" }
+    )
+    expect(rejectedRun.status).not.toBe(0)
+    expect(`${rejectedRun.stdout}${rejectedRun.stderr}`).not.toContain(SECRET_PASS)
+
+    const nonTtyRun = spawnSync(
+      "bun",
+      ["run", "scripts/promote-remote-releases.ts"],
+      {
+        input: "",
+        encoding: "utf8",
+      }
+    )
     expect(nonTtyRun.status).not.toBe(0)
     expect(nonTtyRun.stderr).toContain("TTY")
   })

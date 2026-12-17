@@ -76,6 +76,19 @@ describe("AI Connections Onboarding UX", () => {
     expect(html).toContain("Other assistants &amp; coding agents")
     expect(html).toContain("Copy Prompt")
     expect(html).toContain("No connected applications yet")
+    expect(html).toContain("Starter Workflows")
+    expect(html).toContain("Set up my exam &amp; syllabus")
+    expect(html).toContain("Generate &amp; publish a timed mock test")
+    expect(html).toContain("Analyze my last mock test")
+    expect(html).toContain("Log an external test score &amp; plan next week")
+    expect(html).toContain('aria-label="Copy prompt: Set up my exam &amp; syllabus"')
+    expect(html).toContain(
+      'aria-label="Copy prompt: Generate &amp; publish a timed mock test"'
+    )
+    expect(html).toContain('aria-label="Copy prompt: Analyze my last mock test"')
+    expect(html).toContain(
+      'aria-label="Copy prompt: Log an external test score &amp; plan next week"'
+    )
     expect(html).toContain("Manual setup &amp; CLI guides")
     expect(html).not.toMatch(/<details[^>]*open=/)
 
@@ -84,12 +97,14 @@ describe("AI Connections Onboarding UX", () => {
     const cardsIdx = html.indexOf("Connect with an assistant")
     const otherIdx = html.indexOf("Other assistants &amp; coding agents")
     const appsIdx = html.indexOf("Connected applications")
+    const workflowsIdx = html.indexOf("Starter Workflows")
     const guidesIdx = html.indexOf("Manual setup &amp; CLI guides")
     expect(urlIdx).toBeGreaterThan(-1)
     expect(cardsIdx).toBeGreaterThan(urlIdx)
     expect(otherIdx).toBeGreaterThan(cardsIdx)
     expect(appsIdx).toBeGreaterThan(otherIdx)
-    expect(guidesIdx).toBeGreaterThan(appsIdx)
+    expect(workflowsIdx).toBeGreaterThan(appsIdx)
+    expect(guidesIdx).toBeGreaterThan(workflowsIdx)
   })
 
   test("renders populated active and pending-disconnect backend connections with permission badges and last-used dates", () => {
