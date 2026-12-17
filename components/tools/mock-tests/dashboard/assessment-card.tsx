@@ -27,6 +27,7 @@ import {
 import { Separator } from "@/components/ui/separator"
 import { cn } from "@/lib/utils"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+import { formatNumber } from "@/lib/tools/mock-tests/kind-labels"
 import type {
   CommunityMockTestItem,
   MockTestListItem,
@@ -128,6 +129,46 @@ export function AssessmentCard({
         : communityItem
           ? `By ${communityItem.authorName}`
           : "Assessment overview"
+  const workspaceAttemptsCount = workspaceItem?.myAttemptsCount ?? 0
+  const workspaceAttemptsLabel = `${workspaceAttemptsCount} ${
+    workspaceAttemptsCount === 1 ? "attempt" : "attempts"
+  }`
+  const metrics = workspaceItem
+    ? [
+        { label: "Questions", value: item.questionCount },
+        {
+          label: "Duration",
+          value: item.durationMinutes
+            ? `${item.durationMinutes} min`
+            : "Untimed",
+        },
+        {
+          label: "Marks",
+          value:
+            item.totalMarks !== null ? formatNumber(item.totalMarks) : "Not set",
+        },
+        {
+          label: "Best score",
+          value:
+            workspaceItem.myBestScore !== null
+              ? formatNumber(workspaceItem.myBestScore)
+              : "—",
+        },
+      ]
+    : [
+        { label: "Questions", value: item.questionCount },
+        {
+          label: "Duration",
+          value: item.durationMinutes
+            ? `${item.durationMinutes} min`
+            : "Untimed",
+        },
+        {
+          label: "Marks",
+          value:
+            item.totalMarks !== null ? formatNumber(item.totalMarks) : "Not set",
+        },
+      ]
 
   const metadata = communityItem ? (
     <div
@@ -193,7 +234,9 @@ export function AssessmentCard({
       className={cn(
         "group/assessment relative h-full min-w-0 gap-0 overflow-visible rounded-lg border border-border py-0 shadow-none ring-0 transition-colors hover:border-foreground/25",
         layout === "list" &&
-          "md:grid md:grid-cols-[minmax(0,1fr)_256px] md:items-center lg:grid-cols-[minmax(0,1fr)_256px_180px]"
+          (workspaceItem
+            ? "md:grid md:grid-cols-[minmax(0,1fr)_304px] md:items-center lg:grid-cols-[minmax(0,1fr)_304px_184px]"
+            : "md:grid md:grid-cols-[minmax(0,1fr)_256px] md:items-center lg:grid-cols-[minmax(0,1fr)_256px_180px]")
       )}
     >
       <CardHeader
@@ -237,23 +280,21 @@ export function AssessmentCard({
       <Separator className={cn(layout === "list" && "md:hidden")} />
       <CardContent
         className={cn(
-          "flex items-center bg-muted/20 px-4 py-3",
+          "@container flex items-center bg-muted/20 px-4 py-3",
           layout === "list" && "md:bg-transparent md:px-0 md:pr-4"
         )}
       >
-        <dl className="grid w-full grid-cols-3 gap-2">
-          {[
-            { label: "Questions", value: item.questionCount },
-            {
-              label: "Duration",
-              value: item.durationMinutes
-                ? `${item.durationMinutes} min`
-                : "Untimed",
-            },
-            { label: "Marks", value: item.totalMarks ?? "Not set" },
-          ].map(({ label, value }) => (
+        <dl
+          className={cn(
+            "grid w-full gap-x-2 gap-y-2.5",
+            workspaceItem ? "grid-cols-2 @[256px]:grid-cols-4" : "grid-cols-3"
+          )}
+        >
+          {metrics.map(({ label, value }) => (
             <div key={label} className="flex min-w-0 flex-col gap-1">
-              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dt className="text-xs whitespace-nowrap text-muted-foreground">
+                {label}
+              </dt>
               <dd className="text-sm font-semibold whitespace-nowrap tabular-nums">
                 {value}
               </dd>
@@ -301,12 +342,22 @@ export function AssessmentCard({
               ) : null}
             </div>
           ) : (
-            <p
-              className="min-w-0 truncate text-xs text-muted-foreground"
-              title={footerNote}
+            <div
+              className={cn(
+                "flex min-w-0 flex-col gap-0.5",
+                layout === "list" && "lg:text-right"
+              )}
             >
-              {footerNote}
-            </p>
+              <p className="truncate text-xs font-medium text-foreground tabular-nums">
+                {workspaceAttemptsLabel}
+              </p>
+              <p
+                className="truncate text-xs text-muted-foreground"
+                title={footerNote}
+              >
+                {footerNote}
+              </p>
+            </div>
           )}
           {canEditDraft ? (
             <Link
@@ -347,7 +398,10 @@ export function AssessmentCard({
             <Button
               variant="outline"
               size="sm"
-              className="relative z-20 ml-auto h-11 shrink-0"
+              className={cn(
+                "relative z-20 ml-auto h-11 shrink-0",
+                isCloning && "disabled:pointer-events-auto disabled:cursor-wait"
+              )}
               disabled={isCloning}
               aria-label={`Copy ${item.title} to workspace`}
               title={isCloning ? "Copying to workspace…" : "Copy to workspace"}

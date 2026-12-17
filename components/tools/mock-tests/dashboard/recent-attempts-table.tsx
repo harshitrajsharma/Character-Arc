@@ -20,6 +20,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
+import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { AttemptHistoryPagination } from "./attempt-history-pagination"
 import type { RecentAttemptsTableProps } from "./types"
@@ -71,8 +72,9 @@ export function RecentAttemptsTable({
             </EmptyMedia>
             <EmptyTitle>No attempts yet</EmptyTitle>
             <EmptyDescription>
-              Choose a published paper from My papers or Community to take your
-              first test.
+              {isCommunityDiscoveryEnabled()
+                ? "Choose a published paper from My papers or Community to take your first test."
+                : "Choose a published paper from My papers to take your first test."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

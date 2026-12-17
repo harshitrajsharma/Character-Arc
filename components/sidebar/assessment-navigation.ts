@@ -1,8 +1,14 @@
 import { HistoryIcon, LibraryIcon, UsersIcon } from "lucide-react"
 
+import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 
-export function getAssessmentLibraryLinks(slug: string) {
+export function getAssessmentLibraryLinks(
+  slug: string,
+  options?: { communityEnabled?: boolean }
+) {
+  const communityEnabled =
+    options?.communityEnabled ?? isCommunityDiscoveryEnabled()
   const home = workspaceRoutes.mockTests.home(slug)
   return [
     {
@@ -11,12 +17,16 @@ export function getAssessmentLibraryLinks(slug: string) {
       url: workspaceRoutes.mockTests.questions(slug),
       icon: LibraryIcon,
     },
-    {
-      key: "community",
-      title: "Community",
-      url: `${home}?tab=community`,
-      icon: UsersIcon,
-    },
+    ...(communityEnabled
+      ? [
+          {
+            key: "community",
+            title: "Community",
+            url: `${home}?tab=community`,
+            icon: UsersIcon,
+          } as const,
+        ]
+      : []),
     {
       key: "attempts",
       title: "Attempt history",
@@ -29,10 +39,13 @@ export function getAssessmentLibraryLinks(slug: string) {
 export function getAssessmentDestination(
   pathname: string,
   assessmentsPath: string,
-  tab: string | null
+  tab: string | null,
+  options?: { communityEnabled?: boolean }
 ) {
+  const communityEnabled =
+    options?.communityEnabled ?? isCommunityDiscoveryEnabled()
   if (pathname === assessmentsPath) {
-    if (tab === "community") return "community"
+    if (communityEnabled && tab === "community") return "community"
     if (tab === "attempts") return "attempts"
     return "assessments"
   }
