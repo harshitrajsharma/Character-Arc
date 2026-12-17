@@ -17,6 +17,20 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-17 — Exam Detail Page Query Collapse, Optimistic Subject Reorder & Grid Skeleton (`perf/exam-detail-page`)
+
+- **Context & Motivation**: Reduced server DB query latency, eliminated redundant post-drag full-page RSC refetches, and prevented streaming layout shift on `/workspace/[workspaceSlug]/exam-prep/[id]` without changing `prisma/schema.prisma`, tool registries, manifests, or MCP contracts.
+- **Query Waterfall Collapse ([`lib/tools/definitions/exam-prep/dashboard-queries.ts`](../../lib/tools/definitions/exam-prep/dashboard-queries.ts))**:
+  - Collapsed `getExamDashboardData` from 4 sequential hops (7 queries, including 3 separate `block.findMany` round-trips) down to 3 hops / 5 queries (4 when a subject has zero chapters, 1 when an exam has zero subjects) by selecting and filtering `toBlock` (`subjectDetails`, `chapterDetails`, `topicDetails`) directly inline on `blockRelation.findMany`.
+  - Moved `testRecord.findMany` and `scheduledTest.findMany` (`take: DASHBOARD_RECORD_WINDOW`) into Hop 2 in `Promise.all` alongside `chaptersRels`, pre-grouped records in linear `Map`s, unified `isActiveToolBlock` behind `checkExamEligibility`/`checkSubjectOnlyEligibility`, and preserved exact `position` ordering and `SubjectWithRelations[]` return structure.
+- **Optimistic Subject Reorder Without RSC Refetch ([`lib/tools/exam-prep/actions/subject-actions.ts`](../../lib/tools/exam-prep/actions/subject-actions.ts), [`components/tools/exam-prep/subjects/subjects-view.tsx`](../../components/tools/exam-prep/subjects/subjects-view.tsx))**:
+  - Removed the redundant `revalidatePath(workspaceRoutes.examPrep.exam(...))` call from `reorderSubjectsAction`.
+  - Switched `orderedSubjects` in `SubjectsView` from `useOptimistic` (which would revert once the transition resolves without a server prop refresh) to prop-synced local `useState` with immediate optimistic ordering and error rollback + toast.
+- **Subject-Grid Streaming & Route Skeletons ([`exam-subjects-grid-skeleton.tsx`](../../components/tools/exam-prep/subjects/exam-subjects-grid-skeleton.tsx), [`exam-prep/[id]/page.tsx`](../../app/(app)/workspace/[workspaceSlug]/exam-prep/[id]/page.tsx), [`exam-prep/[id]/loading.tsx`](../../app/(app)/workspace/[workspaceSlug]/exam-prep/[id]/loading.tsx))**:
+  - Added semantic `ExamSubjectsGridSkeleton` matching the `max-w-6xl` container, segmented toolbar + search/add row, and `grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3` card grid using design-system tokens and `motion-reduce:animate-none`, mounted in both the `<Suspense>` fallback and route `loading.tsx`.
+- **Tests ([`tests/tools/exam-detail-dashboard-queries.test.ts`](../../tests/tools/exam-detail-dashboard-queries.test.ts), [`tests/tools/exam-detail-reorder-and-skeleton.test.tsx`](../../tests/tools/exam-detail-reorder-and-skeleton.test.tsx))**:
+  - Added unit tests verifying inline `toBlock` query collapse (0 `block.findMany` calls, Hop 3 skip on zero chapters, eligibility & `position` preservation, record/scheduled test mapping), zero `revalidatePath` calls on `reorderSubjectsAction`, and accessible skeleton rendering.
+
 ### 2026-12-17 — Assessment Loading Skeletons, UX Polish & Waterfall Fixes (`perf/ux-skeletons-and-polish`)
 
 - **Context & Motivation**: Completed pre-Alpha Assessment and Exam Prep UI/UX and latency polish across 5 targeted improvements with zero tool-registry, manifest, or MCP contract modifications.

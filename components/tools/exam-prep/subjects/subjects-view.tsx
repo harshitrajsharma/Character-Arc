@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useOptimistic, useRef, useState, useTransition } from "react"
+import { useMemo, useRef, useState, useTransition } from "react"
 import {
   DndContext,
   KeyboardCode,
@@ -65,10 +65,13 @@ export function SubjectsView({
 }: SubjectsViewProps) {
   const [searchQuery, setSearchQuery] = useState("")
   const [activeTab, setActiveTab] = useState<SubjectFilter>("all")
-  const [orderedSubjects, setOrderedSubjects] = useOptimistic(
-    subjects,
-    (_currentSubjects, nextSubjects: SubjectOverview[]) => nextSubjects
-  )
+  const [orderedSubjects, setOrderedSubjects] = useState(subjects)
+  const [prevSubjects, setPrevSubjects] = useState(subjects)
+
+  if (subjects !== prevSubjects) {
+    setPrevSubjects(subjects)
+    setOrderedSubjects(subjects)
+  }
   const [isSavingOrder, startSavingOrder] = useTransition()
   const activeDragSubjectIdRef = useRef<string | null>(null)
   const suppressNavigationUntilRef = useRef(0)
@@ -207,8 +210,8 @@ export function SubjectsView({
     if (oldIndex < 0 || newIndex < 0) return
 
     const nextSubjects = arrayMove(previousSubjects, oldIndex, newIndex)
+    setOrderedSubjects(nextSubjects)
     startSavingOrder(async () => {
-      setOrderedSubjects(nextSubjects)
       try {
         await reorderSubjectsAction({
           workspaceSlug,
