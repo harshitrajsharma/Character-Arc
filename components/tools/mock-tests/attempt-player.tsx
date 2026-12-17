@@ -66,58 +66,33 @@ import {
   type AttemptAnswerQueue,
 } from "./attempt-answer-queue"
 import type { AttemptDraftSession } from "./attempt-draft-storage"
+import {
+  applyWorkingOptionToggle,
+  buildClearedAnswer,
+  buildCommittedAnswerFromWorking,
+  countPaletteStatuses,
+  createInitialCommittedAnswers,
+  createWorkingSelection,
+  EMPTY_ANSWER,
+  getPaletteStatus,
+  hasQuestionResponse,
+  hasUnsavedWorkingChange,
+  resolveTargetVisitState,
+  type AnswerState,
+  type PaletteStatus,
+  type WorkingSelection,
+} from "@/lib/tools/mock-tests/cbt-player-state"
 import type {
   PlayerAttempt,
   SectionDefinition,
 } from "@/lib/tools/definitions/mock-tests/repository"
 
-type AnswerState = {
-  selectedKeys: string[]
-  answerText: string | null
-  isMarkedForReview: boolean
-  visited: boolean
-}
-
 type PlayerQuestion = PlayerAttempt["questions"][number]
-type PaletteStatus = ReturnType<typeof getPaletteStatus>
 
 const SAVE_DELAY_MS = 300
 const SAVE_MAX_WAIT_MS = 1200
 const CBT_TOOLBAR_BUTTON_CLASS =
   "inline-flex min-h-7 cursor-pointer items-center gap-1.5 px-2 text-sm font-normal whitespace-nowrap hover:bg-(--cbt-toolbar-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white aria-expanded:bg-(--cbt-toolbar-hover)"
-const EMPTY_ANSWER: AnswerState = {
-  selectedKeys: [],
-  answerText: null,
-  isMarkedForReview: false,
-  visited: false,
-}
-
-function getPaletteStatus(question: PlayerQuestion, answer: AnswerState) {
-  const answered =
-    question.kind === "SHORT_ANSWER" || question.kind === "NUMERIC"
-      ? Boolean(answer.answerText?.trim())
-      : answer.selectedKeys.length > 0
-  if (answer.isMarkedForReview)
-    return answered ? "answeredAndMarked" : "markedForReview"
-  if (answered) return "answered"
-  return answer.visited ? "notAnswered" : "notVisited"
-}
-
-function countPaletteStatuses(
-  questions: PlayerQuestion[],
-  statuses: Record<string, PaletteStatus>
-) {
-  const counts = {
-    answered: 0,
-    notAnswered: 0,
-    markedForReview: 0,
-    answeredAndMarked: 0,
-    notVisited: 0,
-  }
-  for (const question of questions)
-    counts[statuses[question.id] ?? "notVisited"]++
-  return counts
-}
 
 function subscribeToConnection(onChange: () => void) {
   window.addEventListener("online", onChange)
@@ -413,9 +388,12 @@ export function AttemptPlayer({
     visited: Set<string>
   } | null>(null)
   if (remembered.current == null) {
+    const initialVisited = new Set(initialPosition.visited)
+    const initialQuestion = attempt.questions[initialPosition.index]
+    if (initialQuestion) initialVisited.add(initialQuestion.id)
     remembered.current = {
       marked: new Set(initialPosition.marked),
-      visited: new Set(initialPosition.visited),
+      visited: initialVisited,
     }
   }
   const persistPosition = useCallback(
@@ -441,36 +419,49 @@ export function AttemptPlayer({
     () =>
       new Map(storedDraft?.answers.map((change) => [change.questionId, change]))
   )
-  const [drafts] = useState(
-    () =>
-      new Map<string, AnswerState>(
-        attempt.questions.map((question, index) => {
-          const restored = restoredAnswers.get(question.id)
-          return [
-            question.id,
-            {
-              selectedKeys: restored
-                ? restored.selectedOptionKeys
-                : question.selectedKeys,
-              answerText: restored ? restored.answerText : question.answerText,
-              isMarkedForReview: initialPosition.marked.has(question.id),
-              visited:
-                index === initialPosition.index ||
-                initialPosition.visited.has(question.id),
-            },
-          ]
-        })
-      )
+  const [committedAnswers] = useState(() =>
+    createInitialCommittedAnswers(
+      attempt.questions,
+      restoredAnswers,
+      initialPosition.marked,
+      initialPosition.visited,
+      initialPosition.index
+    )
   )
-  const [answer, setDisplayedAnswer] = useState(
-    () =>
-      drafts.get(attempt.questions[initialPosition.index]?.id) ?? EMPTY_ANSWER
+  const [workingSelection, setWorkingSelectionState] =
+    useState<WorkingSelection>(() => {
+      const initialQuestion = attempt.questions[initialPosition.index]
+      return initialQuestion
+        ? createWorkingSelection(
+            initialQuestion.id,
+            committedAnswers.get(initialQuestion.id)
+          )
+        : { questionId: "", selectedKeys: [], answerText: null }
+    })
+  const workingSelectionRef = useRef(workingSelection)
+  const setWorkingSelection = useCallback(
+    (
+      updater:
+        | WorkingSelection
+        | ((prev: WorkingSelection) => WorkingSelection)
+    ) => {
+      const next =
+        typeof updater === "function"
+          ? updater(workingSelectionRef.current)
+          : updater
+      workingSelectionRef.current = next
+      setWorkingSelectionState(next)
+    },
+    []
   )
   const [statuses, setStatuses] = useState<Record<string, PaletteStatus>>(() =>
     Object.fromEntries(
       attempt.questions.map((question) => [
         question.id,
-        getPaletteStatus(question, drafts.get(question.id) ?? EMPTY_ANSWER),
+        getPaletteStatus(
+          question,
+          committedAnswers.get(question.id) ?? EMPTY_ANSWER
+        ),
       ])
     )
   )
@@ -625,6 +616,26 @@ export function AttemptPlayer({
   const questionTimeSpent = useRef(initialQuestionTime)
 
   const currentQuestion = attempt.questions[current]
+  const activeWorkingSelection = useMemo(() => {
+    if (!currentQuestion) {
+      return { questionId: "", selectedKeys: [], answerText: null }
+    }
+    if (workingSelection.questionId === currentQuestion.id) {
+      return workingSelection
+    }
+    return createWorkingSelection(
+      currentQuestion.id,
+      committedAnswers.get(currentQuestion.id)
+    )
+  }, [committedAnswers, currentQuestion, workingSelection])
+  const hasCurrentUnsavedChange = Boolean(
+    currentQuestion &&
+      hasUnsavedWorkingChange(
+        currentQuestion,
+        committedAnswers.get(currentQuestion.id),
+        activeWorkingSelection
+      )
+  )
 
   const paletteStats = useMemo(
     () => countPaletteStatuses(activeSectionQuestions, statuses),
@@ -707,10 +718,9 @@ export function AttemptPlayer({
     questionStartedAt.current[questionId] = now
   }, [])
 
-  const updateLocalAnswer = useCallback(
-    (question: PlayerQuestion, patch: Partial<AnswerState>) => {
-      const previous = drafts.get(question.id) ?? EMPTY_ANSWER
-      const next = { ...previous, ...patch, visited: true }
+  const commitAnswerState = useCallback(
+    (question: PlayerQuestion, next: AnswerState) => {
+      const previous = committedAnswers.get(question.id) ?? EMPTY_ANSWER
       const nextStatus = getPaletteStatus(question, next)
       if (getPaletteStatus(question, previous) !== nextStatus) {
         setStatuses((currentStatuses) => ({
@@ -718,44 +728,45 @@ export function AttemptPlayer({
           [question.id]: nextStatus,
         }))
       }
-      drafts.set(question.id, next)
+      committedAnswers.set(question.id, next)
       remembered.current?.visited.add(question.id)
       if (previous.isMarkedForReview !== next.isMarkedForReview) {
         if (next.isMarkedForReview) remembered.current?.marked.add(question.id)
         else remembered.current?.marked.delete(question.id)
         persistPosition(question.id)
       }
-      setDisplayedAnswer(next)
-      return next
     },
-    [drafts, persistPosition]
+    [committedAnswers, persistPosition]
   )
 
-  function persistAnswer(
+  function enqueueCommittedAnswer(
     question: PlayerQuestion,
-    patch: Pick<
-      Partial<AnswerState>,
-      "selectedKeys" | "answerText" | "isMarkedForReview"
-    >,
-    now: number
+    next: AnswerState,
+    now: number,
+    { flushImmediately = false }: { flushImmediately?: boolean } = {}
   ) {
     if (
       hasReachedDeadline.current ||
       submitStarted.current ||
       submitOperation.current
-    )
+    ) {
       return
+    }
     spendTime(question.id, now)
-    const answer = updateLocalAnswer(question, patch)
+    commitAnswerState(question, next)
     const changed = queue.enqueue({
       questionId: question.id,
-      selectedOptionKeys: answer.selectedKeys,
-      answerText: answer.answerText,
+      selectedOptionKeys: next.selectedKeys,
+      answerText: next.answerText,
       timeSpentSeconds: Math.min(
         86_400,
         Math.floor((questionTimeSpent.current[question.id] ?? 0) / 1000)
       ),
     })
+    if (flushImmediately) {
+      if (navigator.onLine) void flushPending()
+      return
+    }
     if (!changed) return
     if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
     const firstEdit = pendingSince.current ?? now
@@ -768,25 +779,38 @@ export function AttemptPlayer({
     )
   }
 
-  function toggleOption(key: string, now: number) {
+  function toggleOption(key: string) {
     const question = currentQuestion
     if (!question) return
-    const currentKeys = drafts.get(question.id)?.selectedKeys ?? []
-    let nextKeys: string[]
-    if (question.kind === "SINGLE_CHOICE" || question.kind === "TRUE_FALSE") {
-      nextKeys = currentKeys.includes(key) ? [] : [key]
-    } else {
-      nextKeys = currentKeys.includes(key)
-        ? currentKeys.filter((candidate) => candidate !== key)
-        : [...currentKeys, key]
-    }
-    persistAnswer(question, { selectedKeys: nextKeys }, now)
+    setWorkingSelection((prev) => {
+      const base =
+        prev.questionId === question.id
+          ? prev
+          : createWorkingSelection(
+              question.id,
+              committedAnswers.get(question.id)
+            )
+      return applyWorkingOptionToggle(question, base, key)
+    })
   }
 
-  function handleAnswerTextChange(text: string, now: number) {
+  function handleAnswerTextChange(text: string) {
     const question = currentQuestion
     if (!question) return
-    persistAnswer(question, { answerText: text }, now)
+    setWorkingSelection((prev) => {
+      const base =
+        prev.questionId === question.id
+          ? prev
+          : createWorkingSelection(
+              question.id,
+              committedAnswers.get(question.id)
+            )
+      return {
+        ...base,
+        questionId: question.id,
+        answerText: text,
+      }
+    })
   }
 
   const goToQuestion = useCallback(
@@ -797,9 +821,18 @@ export function AttemptPlayer({
       if (index === currentRef.current) return
       const previous = attempt.questions[currentRef.current]
       if (previous) spendTime(previous.id, now)
-      const targetAnswer = drafts.get(target.id)
-      if (targetAnswer?.visited) setDisplayedAnswer(targetAnswer)
-      else updateLocalAnswer(target, {})
+      const visitState = resolveTargetVisitState(
+        target,
+        committedAnswers.get(target.id)
+      )
+      if (visitState.statusChanged) {
+        setStatuses((currentStatuses) => ({
+          ...currentStatuses,
+          [target.id]: getPaletteStatus(target, visitState.committed),
+        }))
+      }
+      committedAnswers.set(target.id, visitState.committed)
+      setWorkingSelection(visitState.working)
       questionStartedAt.current[target.id] = now
       const section = questionSections.get(target.id)
       if (section) setActiveSection(section.key)
@@ -810,11 +843,11 @@ export function AttemptPlayer({
     },
     [
       attempt.questions,
-      drafts,
+      committedAnswers,
       questionSections,
       spendTime,
-      updateLocalAnswer,
       persistPosition,
+      setWorkingSelection,
     ]
   )
 
@@ -839,23 +872,41 @@ export function AttemptPlayer({
 
   function handleSaveAndNext(now: number) {
     if (!currentQuestion) return
-    if (drafts.get(currentQuestion.id)?.isMarkedForReview)
-      updateLocalAnswer(currentQuestion, { isMarkedForReview: false })
-    if (navigator.onLine) void flushPending()
+    const next = buildCommittedAnswerFromWorking(
+      currentQuestion,
+      workingSelectionRef.current,
+      false
+    )
+    enqueueCommittedAnswer(currentQuestion, next, now, {
+      flushImmediately: true,
+    })
+    setWorkingSelection(createWorkingSelection(currentQuestion.id, next))
     if (current < attempt.questions.length - 1) {
       goToQuestion(current + 1, now)
     } else {
-      toast.info("You are on the last question.", {
-        description:
-          "Review your answers or select Submit Assessment when ready.",
-      })
+      toast.info(
+        hasQuestionResponse(currentQuestion, next)
+          ? "Response saved on the last question."
+          : "You are on the last question.",
+        {
+          description:
+            "Review your answers or select Submit Assessment when ready.",
+        }
+      )
     }
   }
 
   function handleMarkForReviewAndNext(now: number) {
     if (!currentQuestion) return
-    if (!drafts.get(currentQuestion.id)?.isMarkedForReview)
-      updateLocalAnswer(currentQuestion, { isMarkedForReview: true })
+    const next = buildCommittedAnswerFromWorking(
+      currentQuestion,
+      workingSelectionRef.current,
+      true
+    )
+    enqueueCommittedAnswer(currentQuestion, next, now, {
+      flushImmediately: true,
+    })
+    setWorkingSelection(createWorkingSelection(currentQuestion.id, next))
     if (current < attempt.questions.length - 1) {
       goToQuestion(current + 1, now)
     } else {
@@ -865,16 +916,26 @@ export function AttemptPlayer({
 
   function handleClearResponse(now: number) {
     if (!currentQuestion) return
-    persistAnswer(
-      currentQuestion,
-      {
-        selectedKeys: [],
-        answerText: "",
-        isMarkedForReview: false,
-      },
-      now
-    )
+    const { committed, working } = buildClearedAnswer(currentQuestion.id)
+    enqueueCommittedAnswer(currentQuestion, committed, now, {
+      flushImmediately: true,
+    })
+    setWorkingSelection(working)
     toast.info("Response cleared")
+  }
+
+  function handleSaveUnsavedCurrentQuestion(now: number) {
+    if (!currentQuestion) return
+    const next = buildCommittedAnswerFromWorking(
+      currentQuestion,
+      workingSelectionRef.current,
+      false
+    )
+    enqueueCommittedAnswer(currentQuestion, next, now, {
+      flushImmediately: true,
+    })
+    setWorkingSelection(createWorkingSelection(currentQuestion.id, next))
+    toast.success(`Question #${current + 1} saved`)
   }
 
   function handlePrevious(now: number) {
@@ -1150,7 +1211,7 @@ export function AttemptPlayer({
           const opt = currentQuestion.options[Number(e.key) - 1]
           if (opt) {
             e.preventDefault()
-            toggleOption(opt.key, Date.now())
+            toggleOption(opt.key)
           }
         } else if (e.key === "Enter" && !target?.closest("button, select, a")) {
           e.preventDefault()
@@ -1380,7 +1441,8 @@ export function AttemptPlayer({
                   {/* Option rows */}
                   <div className="space-y-2">
                     {currentQuestion.options.map((opt) => {
-                      const isSelected = answer.selectedKeys.includes(opt.key)
+                      const isSelected =
+                        activeWorkingSelection.selectedKeys.includes(opt.key)
                       const isSingle =
                         currentQuestion.kind === "SINGLE_CHOICE" ||
                         currentQuestion.kind === "TRUE_FALSE"
@@ -1388,7 +1450,7 @@ export function AttemptPlayer({
                       return (
                         <div
                           key={opt.key}
-                          onClick={() => toggleOption(opt.key, Date.now())}
+                          onClick={() => toggleOption(opt.key)}
                           className={cn(
                             "flex cursor-pointer items-start gap-3 rounded-none border p-3 text-sm transition-colors select-none sm:text-base",
                             isSelected
@@ -1434,11 +1496,12 @@ export function AttemptPlayer({
                       Select:
                     </span>
                     {currentQuestion.options.map((opt) => {
-                      const isSelected = answer.selectedKeys.includes(opt.key)
+                      const isSelected =
+                        activeWorkingSelection.selectedKeys.includes(opt.key)
                       return (
                         <label
                           key={opt.key}
-                          onClick={() => toggleOption(opt.key, Date.now())}
+                          onClick={() => toggleOption(opt.key)}
                           className="flex cursor-pointer items-center gap-1.5 rounded-none px-1.5 py-1 hover:bg-slate-100"
                         >
                           <input
@@ -1472,10 +1535,8 @@ export function AttemptPlayer({
                     <input
                       id="nat-input"
                       type="text"
-                      value={answer.answerText ?? ""}
-                      onChange={(e) =>
-                        handleAnswerTextChange(e.target.value, Date.now())
-                      }
+                      value={activeWorkingSelection.answerText ?? ""}
+                      onChange={(e) => handleAnswerTextChange(e.target.value)}
                       placeholder="e.g. 42 or -3.14"
                       className="w-full rounded-none border border-slate-300 bg-white px-4 py-2.5 font-mono text-xl font-bold text-slate-900 shadow-none placeholder:text-slate-400 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 focus:outline-none"
                     />
@@ -1512,21 +1573,18 @@ export function AttemptPlayer({
                           key={k}
                           type="button"
                           onClick={() => {
-                            const cur = answer.answerText ?? ""
+                            const cur = activeWorkingSelection.answerText ?? ""
                             if (k === "Backspace") {
-                              handleAnswerTextChange(
-                                cur.slice(0, -1),
-                                Date.now()
-                              )
+                              handleAnswerTextChange(cur.slice(0, -1))
                             } else if (k === "Clear") {
-                              handleAnswerTextChange("", Date.now())
+                              handleAnswerTextChange("")
                             } else if (k === "+/-") {
                               if (cur.startsWith("-"))
-                                handleAnswerTextChange(cur.slice(1), Date.now())
+                                handleAnswerTextChange(cur.slice(1))
                               else if (cur)
-                                handleAnswerTextChange("-" + cur, Date.now())
+                                handleAnswerTextChange("-" + cur)
                             } else {
-                              handleAnswerTextChange(cur + k, Date.now())
+                              handleAnswerTextChange(cur + k)
                             }
                           }}
                           className={cn(
@@ -1545,6 +1603,22 @@ export function AttemptPlayer({
               )}
             </div>
           </div>
+
+          {/* Subtle unsaved-selection cue above Sticky Action Footer Bar */}
+          {hasCurrentUnsavedChange && !isInstructionsOpen ? (
+            <div
+              role="status"
+              aria-live="polite"
+              data-unsaved-selection-cue="true"
+              className="flex shrink-0 items-center justify-between gap-2 border-t border-brand-amber-line bg-brand-amber-soft px-4 py-1 text-[11px] font-medium text-brand-amber-ink select-none"
+            >
+              <span>
+                {hasQuestionResponse(currentQuestion, activeWorkingSelection)
+                  ? "Unsaved selection — click Save & Next to record"
+                  : "Unsaved edit — click Save & Next to record"}
+              </span>
+            </div>
+          ) : null}
 
           {/* 4. Sticky Action Footer Bar (matches screenshot) */}
           <footer
@@ -1814,6 +1888,20 @@ export function AttemptPlayer({
             submissionIssue={submissionIssue}
             pendingSyncCount={queueSnapshot.pendingCount}
             isOnline={isOnline}
+            unsavedQuestion={
+              hasCurrentUnsavedChange
+                ? {
+                    questionNumber: current + 1,
+                    hasAnswer: hasQuestionResponse(
+                      currentQuestion,
+                      activeWorkingSelection
+                    ),
+                  }
+                : null
+            }
+            onSaveUnsavedQuestion={() =>
+              handleSaveUnsavedCurrentQuestion(Date.now())
+            }
             onSubmit={beginSubmit}
             onReloadAttempt={() => window.location.reload()}
             onDiscardDraftAndReload={handleDiscardDraftAndReload}
