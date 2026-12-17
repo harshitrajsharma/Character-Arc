@@ -17,6 +17,15 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-17 — OAuth Consent Default-All-Tools (`defaultSelectedForRead` / `defaultSelectedForWrite`)
+
+- **Context & Motivation**: Pre-selected all OAuth-eligible read and non-destructive mutate capabilities by default on the OAuth AI consent screen so newly connected assistants receive full candidate study, authoring, recommendations, manual test records, and private/workspace publishing access out of the box without manual multi-checkbox opt-in, while preserving user customization and strict exclusions.
+- **Changes (`lib/tools/capability-catalog.ts`, `lib/mcp/oauth/consent-state.ts`, `components/integrations/consent-flow.tsx`)**:
+  - Updated `listOAuthConsentCapabilities` in `lib/tools/capability-catalog.ts` to compute `defaultSelectedForRead: entry.effect === "read"` and `defaultSelectedForWrite: entry.effect === "read" || entry.effect === "mutate"` instead of gating on `entry.legacyOAuth`. Kept `legacyOAuth`, `oauthEligible`, `LEGACY_COMPAT` profiles, and all tool manifests/fingerprints untouched. Explicit `entry.effect` matching ensures any hypothetical future `effect: "delete"` capability cannot auto-select even if OAuth-eligible.
+  - Updated `resolveConsentCapabilityKeysForModeChange` JSDoc in `lib/mcp/oauth/consent-state.ts` and permission summary copy in `components/integrations/consent-flow.tsx` while keeping individual capability checkboxes toggleable and VIEWER read-only restrictions intact.
+- **Tests (`tests/integrations/consent-ui.test.tsx`, `tests/tools/phase-2b-mock-tests-authoring.test.ts`, `tests/tools/phase-2c-exam-prep-authoring.test.ts`, `tests/tools/phase-3-mcp-complete-loop.test.ts`)**:
+  - Updated expectations so Read mode pre-selects all OAuth-eligible read capabilities, Write mode pre-selects all OAuth-eligible read + mutate capabilities, custom user toggles / individual unchecks continue to work, hypothetical `effect: "delete"` capabilities never default-select, and `LEGACY_COMPAT` + `oauthEligible: false` capabilities remain excluded.
+
 ### 2026-12-17 — Milestone 4B: Controlled Cutover Enablement & Candidate AI Onboarding
 
 - **Context & Motivation**: Removed the Phase 1 same-`handlerVersion` activation blocker so operators can safely promote existing remote workspaces to reviewed `core.exam-prep@1.14.0` and `core.mock-tests@1.6.0` releases, switched `firstPartyManifests` defaults so new workspaces provision `1.14.0` and `1.6.0` out of the box, added a masked interactive multi-workspace promotion CLI (`npm run db:promote-releases:remote`), and surfaced candidate **Starter Workflows** prompts in **Settings → AI Connections**.

@@ -1480,13 +1480,13 @@ describe("Milestone 3 Phase 3 MCP Complete Loop", () => {
     expect(pubPrivate?.categoryLabel).toBe("Mock Tests")
     expect(pubPrivate?.minimumRole).toBe("writer")
     expect(pubPrivate?.defaultSelectedForRead).toBe(false)
-    expect(pubPrivate?.defaultSelectedForWrite).toBe(false)
+    expect(pubPrivate?.defaultSelectedForWrite).toBe(true)
 
     expect(pubWorkspace?.title).toBe("Publish workspace mock tests")
     expect(pubWorkspace?.categoryLabel).toBe("Mock Tests")
     expect(pubWorkspace?.minimumRole).toBe("writer")
     expect(pubWorkspace?.defaultSelectedForRead).toBe(false)
-    expect(pubWorkspace?.defaultSelectedForWrite).toBe(false)
+    expect(pubWorkspace?.defaultSelectedForWrite).toBe(true)
 
     expect(
       oauthConsent.some((c) => c.id === "assessment.publish.legacy")

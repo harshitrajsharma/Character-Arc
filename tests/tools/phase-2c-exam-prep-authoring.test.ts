@@ -2316,7 +2316,7 @@ describe("Phase 2C Exam Prep Authoring", () => {
       ).rejects.toMatchObject({ code: "FORBIDDEN" })
     })
 
-    test("consent-flow.tsx Read -> Write does not auto-check opt-in Phase 2C capabilities", async () => {
+    test("consent-flow.tsx pre-selects OAuth-eligible Phase 2C capabilities in Write mode while preserving Read-only and non-OAuth exclusions", async () => {
       const oauthCaps = listOAuthConsentCapabilities()
       const phase2cIds = [
         "study.syllabus.edit",
@@ -2329,7 +2329,7 @@ describe("Phase 2C Exam Prep Authoring", () => {
         const cap = oauthCaps.find((c) => c.id === id)
         expect(cap).toBeDefined()
         expect(cap!.defaultSelectedForRead).toBe(false)
-        expect(cap!.defaultSelectedForWrite).toBe(false)
+        expect(cap!.defaultSelectedForWrite).toBe(true)
       }
 
       const html = renderToStaticMarkup(
@@ -2364,24 +2364,31 @@ describe("Phase 2C Exam Prep Authoring", () => {
       const submittedCapabilities = [
         ...html.matchAll(/<input type="hidden" name="capability" value="([^"]+)"/g),
       ].map((m) => m[1])
-      expect(submittedCapabilities).toHaveLength(7)
+      expect(submittedCapabilities).toHaveLength(oauthCaps.length)
       for (const id of phase2cIds) {
-        expect(submittedCapabilities).not.toContain(`${id}@1`)
+        expect(submittedCapabilities).toContain(`${id}@1`)
       }
+      expect(submittedCapabilities).not.toContain("study.remove@1")
+      expect(submittedCapabilities).not.toContain("assessment.remove@1")
+      expect(submittedCapabilities).not.toContain("assessment.publish.legacy@1")
 
       const {
         getDefaultConsentCapabilityKeys,
         resolveConsentCapabilityKeysForModeChange,
       } = await import("@/lib/mcp/oauth/consent-state")
       const readKeys = getDefaultConsentCapabilityKeys(oauthCaps, "read")
+      expect(readKeys).toHaveLength(5)
+      for (const id of phase2cIds) {
+        expect(readKeys).not.toContain(`${id}@1`)
+      }
       const writeAfterToggle = resolveConsentCapabilityKeysForModeChange({
         availableCapabilities: oauthCaps,
         selectedCapabilityKeys: readKeys,
         nextMode: "write",
       })
-      expect(writeAfterToggle).toHaveLength(7)
+      expect(writeAfterToggle).toHaveLength(oauthCaps.length)
       for (const id of phase2cIds) {
-        expect(writeAfterToggle).not.toContain(`${id}@1`)
+        expect(writeAfterToggle).toContain(`${id}@1`)
       }
 
       const consentSource = readFileSync(
