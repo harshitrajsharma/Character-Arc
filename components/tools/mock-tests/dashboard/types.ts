@@ -121,6 +121,7 @@ export interface EmptyStateCardProps {
 
 export interface MockTestsDashboardProps {
   activeTab: DashboardTab
+  communityEnabled?: boolean
   attemptHistory: AttemptHistoryPage | null
   workspaceSlug: string
   assessments: MockTestListItem[]

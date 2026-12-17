@@ -6,6 +6,7 @@ import { toast } from "sonner"
 
 import { cloneAssessmentAction } from "@/lib/tools/mock-tests/actions/assessment-actions"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 
 import { ActiveAttemptBanner } from "./dashboard/active-attempt-banner"
 import { CommunityHubView } from "./dashboard/community-hub-view"
@@ -32,6 +33,7 @@ export function MockTestsDashboard({
   communityAssessments = [],
   recentAttempts,
   activeTab,
+  communityEnabled = isCommunityDiscoveryEnabled(),
   attemptHistory,
   canWrite,
 }: MockTestsDashboardProps) {
@@ -39,9 +41,16 @@ export function MockTestsDashboard({
   const [isPending, startTransition] = useTransition()
 
   // Primary Tab & View Mode
+  const effectiveActiveTab: DashboardTab =
+    !communityEnabled && activeTab === "community" ? "workspace" : activeTab
   const [tabPending, startTabTransition] = useTransition()
-  const [requestedTab, setRequestedTab] = useState<DashboardTab>(activeTab)
-  const displayedTab = tabPending ? requestedTab : activeTab
+  const [requestedTab, setRequestedTab] =
+    useState<DashboardTab>(effectiveActiveTab)
+  const safeRequestedTab: DashboardTab =
+    !communityEnabled && requestedTab === "community"
+      ? "workspace"
+      : requestedTab
+  const displayedTab = tabPending ? safeRequestedTab : effectiveActiveTab
   const [viewMode, setViewMode] = useAssessmentView(workspaceSlug)
 
   // Community cloning state
@@ -61,6 +70,7 @@ export function MockTestsDashboard({
 
   // URL sync on tab change
   const handleTabChange = (tab: DashboardTab) => {
+    if (!communityEnabled && tab === "community") return
     if (tab === displayedTab) return
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href)
@@ -117,7 +127,10 @@ export function MockTestsDashboard({
         return b.questionCount - a.questionCount
       }
       if (workspaceSortBy === "best_score") {
-        return (b.myBestPercentage ?? -1) - (a.myBestPercentage ?? -1)
+        if (a.myBestPercentage === null && b.myBestPercentage === null) return 0
+        if (a.myBestPercentage === null) return 1
+        if (b.myBestPercentage === null) return -1
+        return b.myBestPercentage - a.myBestPercentage
       }
       return 0
     })
@@ -183,7 +196,7 @@ export function MockTestsDashboard({
   const hasActiveFilters =
     searchQuery.trim() !== "" ||
     selectedPaperType !== "ALL" ||
-    (activeTab === "workspace"
+    (effectiveActiveTab === "workspace"
       ? workspaceStatus !== "ALL" || workspaceSortBy !== "newest"
       : communityScope !== "ALL" || communitySortBy !== "popular")
 
@@ -252,12 +265,14 @@ export function MockTestsDashboard({
           >
             My papers
           </TabsTrigger>
-          <TabsTrigger
-            value="community"
-            className="h-12 flex-none px-2 sm:px-4"
-          >
-            Community
-          </TabsTrigger>
+          {communityEnabled ? (
+            <TabsTrigger
+              value="community"
+              className="h-12 flex-none px-2 sm:px-4"
+            >
+              Community
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger value="attempts" className="h-12 flex-none px-2 sm:px-4">
             Attempts
           </TabsTrigger>
@@ -268,7 +283,7 @@ export function MockTestsDashboard({
             <AssessmentFiltersSkeleton />
           ) : (
             <DashboardFilterToolbar
-              activeTab={activeTab}
+              activeTab={effectiveActiveTab}
               onTabChange={handleTabChange}
               workspaceCount={assessments.length}
               communityCount={communityAssessments.length}
@@ -311,25 +326,27 @@ export function MockTestsDashboard({
             />
           )}
         </TabsContent>
-        <TabsContent value="community">
-          {tabPending ? (
-            <AssessmentContentSkeleton tab="community" viewMode={viewMode} />
-          ) : (
-            <CommunityHubView
-              key={`${searchQuery}|${selectedPaperType}|${communityScope}|${communitySortBy}`}
-              canWrite={canWrite}
-              workspaceSlug={workspaceSlug}
-              communityAssessments={filteredCommunity}
-              totalCount={communityAssessments.length}
-              viewMode={viewMode}
-              cloningId={cloningId}
-              isPending={isPending}
-              hasActiveFilters={hasActiveFilters}
-              onResetFilters={resetAllFilters}
-              onClonePaper={handleClonePaper}
-            />
-          )}
-        </TabsContent>
+        {communityEnabled ? (
+          <TabsContent value="community">
+            {tabPending ? (
+              <AssessmentContentSkeleton tab="community" viewMode={viewMode} />
+            ) : (
+              <CommunityHubView
+                key={`${searchQuery}|${selectedPaperType}|${communityScope}|${communitySortBy}`}
+                canWrite={canWrite}
+                workspaceSlug={workspaceSlug}
+                communityAssessments={filteredCommunity}
+                totalCount={communityAssessments.length}
+                viewMode={viewMode}
+                cloningId={cloningId}
+                isPending={isPending}
+                hasActiveFilters={hasActiveFilters}
+                onResetFilters={resetAllFilters}
+                onClonePaper={handleClonePaper}
+              />
+            )}
+          </TabsContent>
+        ) : null}
         <TabsContent value="attempts">
           {tabPending ? (
             <AssessmentContentSkeleton tab="attempts" />
