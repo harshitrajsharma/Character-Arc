@@ -33,6 +33,7 @@ This document tracks all major architectural milestones, system decisions, tool 
   - Updated `scripts/validate-tool-manifests.ts` so `readOnly: true` actions with `legacyOAuth: null` (`oauthEligible: true`) validate cleanly without weakening `legacyOAuth` read/write consistency checks, and appended `core.exam-prep@1.14.0` (`104f8f69bc5da0cae037b28a1518ac41ee6426730f5955db5e65ea3ec772b006`) and `core.mock-tests@1.6.0` (`e73d425dbd7cd30b06bd83d1e6807c92820b56f0bc220ed99d4a5ed08780c5ae`) to the fingerprint ledger without altering prior hashes.
 - **Verification**:
   - Added `tests/tools/phase-3-mcp-complete-loop.test.ts` and updated catalog count assertions in affected Phase 1/2 tests.
+  - Scoped `countToolsForCapabilityGrants` in `scripts/verify-tool-release-fixture.ts` to the installed fixture releases (`core.exam-prep@1.12.0` + `core.mock-tests@1.4.0`, yielding 9 tools) via `buildActiveCapabilityCatalog` so staged `1.6.0` read actions do not inflate the fixture assertion before cutover.
   - Verified full `npm run verify` (`prisma validate`, `tools:validate` across all 8 releases, `tsc --noEmit`, `eslint`, `bun test`: `748 pass, 0 fail, 3974 expect() calls` across `105 files`), `npm run mcp:audit -- --target source`, `npm run mcp:audit -- --target fixture`, `npm run build`, and `git diff --check origin/main...HEAD`.
 
 ### 2026-12-17 — Milestone 2: TCS iON CBT 5-state Save & Next workflow and Scientific Calculator
