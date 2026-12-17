@@ -1,4 +1,5 @@
 import { ExamSubjectRecommendationsSkeleton } from "@/components/tools/exam-prep/subjects/exam-recommendations/recommendations-skeleton"
+import { ExamSubjectsGridSkeleton } from "@/components/tools/exam-prep/subjects/exam-subjects-grid-skeleton"
 import { Skeleton } from "@/components/ui/skeleton"
 
 export default function ExamDetailLoading() {
@@ -21,8 +22,9 @@ export default function ExamDetailLoading() {
           <Skeleton className="h-11 w-full max-w-60" />
         </div>
       </div>
-      <div className="mt-4">
+      <div className="mt-4 space-y-6">
         <ExamSubjectRecommendationsSkeleton />
+        <ExamSubjectsGridSkeleton />
       </div>
     </main>
   )

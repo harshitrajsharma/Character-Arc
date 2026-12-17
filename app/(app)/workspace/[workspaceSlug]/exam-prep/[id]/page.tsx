@@ -8,6 +8,7 @@ import { SubjectsView } from "@/components/tools/exam-prep/subjects/subjects-vie
 import { getSubjectOverview } from "@/components/tools/exam-prep/subjects/progress-helper"
 import { ExamSubjectRecommendations } from "@/components/tools/exam-prep/subjects/exam-recommendations"
 import { ExamSubjectRecommendationsSkeleton } from "@/components/tools/exam-prep/subjects/exam-recommendations/recommendations-skeleton"
+import { ExamSubjectsGridSkeleton } from "@/components/tools/exam-prep/subjects/exam-subjects-grid-skeleton"
 import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context"
 import { ExamDetailHeader } from "@/components/tools/exam-prep/exam-detail-header"
 import { generateExamSubjectRecommendations } from "@/lib/tools/exam-prep/recommendations"
@@ -80,8 +81,9 @@ export default async function ExamDetailPage({
 
       <Suspense
         fallback={
-          <div className="mt-4">
+          <div className="mt-4 space-y-6">
             <ExamSubjectRecommendationsSkeleton />
+            <ExamSubjectsGridSkeleton />
           </div>
         }
       >

@@ -178,10 +178,6 @@ export async function reorderSubjectsAction(
       subjectIds: parsed.subjectIds,
     },
   })
-
-  revalidatePath(
-    workspaceRoutes.examPrep.exam(parsed.workspaceSlug, parsed.examId)
-  )
 }
 
 export type AttachableSubject = {
