@@ -12,6 +12,8 @@ import { AssessmentPanel } from "./detail/assessment-panel"
 import { ScoreTrajectoryGraph } from "./detail/score-trajectory-graph"
 import { AttemptHistoryList } from "./detail/attempt-history-list"
 import { ShareAssessmentDialog } from "./share-assessment-dialog"
+import { AttemptMasteryMatrix } from "./attempt-mastery-matrix"
+import type { AttemptMasteryMatrixModel } from "@/lib/tools/mock-tests/attempt-mastery-matrix"
 import type {
   AssessmentOverview,
   AssessmentActivity,
@@ -25,6 +27,9 @@ export function MockTestDetailView({
   history,
   canWrite,
   subjectReturnHref,
+  masteryMatrix,
+  masteryEarlierHref,
+  masteryNewerHref,
 }: {
   workspaceSlug: string
   assessment: AssessmentOverview
@@ -32,6 +37,9 @@ export function MockTestDetailView({
   history: AttemptHistoryPage | null
   canWrite: boolean
   subjectReturnHref?: string | null
+  masteryMatrix?: AttemptMasteryMatrixModel | null
+  masteryEarlierHref?: string | null
+  masteryNewerHref?: string | null
 }) {
   const [shareOpen, setShareOpen] = useState(false)
   const router = useRouter()
@@ -157,6 +165,15 @@ export function MockTestDetailView({
           </div>
         )}
       </AssessmentPanel>
+      {masteryMatrix ? (
+        <AttemptMasteryMatrix
+          model={masteryMatrix}
+          workspaceSlug={workspaceSlug}
+          subjectReturnHref={subjectReturnHref}
+          earlierPageHref={masteryEarlierHref}
+          newerPageHref={masteryNewerHref}
+        />
+      ) : null}
       {canWrite && assessment.status === "published" ? (
         <ShareAssessmentDialog
           open={shareOpen}

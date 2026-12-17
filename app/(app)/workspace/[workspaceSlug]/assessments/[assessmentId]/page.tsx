@@ -6,6 +6,8 @@ import { z } from "zod"
 import { MockTestDetailView } from "@/components/tools/mock-tests/mock-test-detail-view"
 import { getAssessmentOverviewAction } from "@/lib/tools/mock-tests/actions/assessment-overview-actions"
 import { getAttemptHistoryAction } from "@/lib/tools/mock-tests/actions/attempt-history-actions"
+import { getAttemptMasteryMatrixAction } from "@/lib/tools/mock-tests/actions/attempt-mastery-actions"
+import { buildMasteryPageHref } from "@/lib/tools/mock-tests/attempt-mastery-matrix"
 import { AssessmentDetailSkeleton } from "@/components/tools/mock-tests/detail/assessment-detail-skeleton"
 
 import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context"
@@ -20,6 +22,7 @@ type PageProps = {
   searchParams: Promise<{
     attemptPage?: string
     coveragePage?: string
+    masteryPage?: string
     returnTo?: string
   }>
 }
@@ -30,7 +33,7 @@ async function AssessmentContent({ params, searchParams }: PageProps) {
     searchParams,
   ])
   if (!z.uuid().safeParse(assessmentId).success) notFound()
-  const [overview, history] = await Promise.all([
+  const [overview, history, masteryMatrix] = await Promise.all([
     getAssessmentOverviewAction({
       workspaceSlug,
       assessmentId,
@@ -44,10 +47,40 @@ async function AssessmentContent({ params, searchParams }: PageProps) {
       unstable_rethrow(error)
       return null
     }),
+    getAttemptMasteryMatrixAction({
+      workspaceSlug,
+      assessmentId,
+      takePage: query.masteryPage,
+    }).catch((error) => {
+      unstable_rethrow(error)
+      return null
+    }),
   ])
   if (!overview) notFound()
   const { assessment, activity, canWrite } = overview
   const study = await resolveSubjectTestsReturn(workspaceSlug, query.returnTo)
+  const detailPath = workspaceRoutes.mockTests.detail(workspaceSlug, assessmentId)
+  const preservedMasteryParams = {
+    attemptPage: query.attemptPage,
+    coveragePage: query.coveragePage,
+    returnTo: query.returnTo,
+  }
+  const masteryEarlierHref =
+    masteryMatrix && masteryMatrix.hasEarlierTakes
+      ? buildMasteryPageHref(
+          detailPath,
+          preservedMasteryParams,
+          masteryMatrix.page + 1
+        )
+      : null
+  const masteryNewerHref =
+    masteryMatrix && masteryMatrix.hasNewerTakes
+      ? buildMasteryPageHref(
+          detailPath,
+          preservedMasteryParams,
+          masteryMatrix.page - 1
+        )
+      : null
   return (
     <>
       <SetNavbarBreadcrumbs
@@ -75,6 +108,9 @@ async function AssessmentContent({ params, searchParams }: PageProps) {
         history={history}
         canWrite={canWrite}
         subjectReturnHref={study?.returnHref}
+        masteryMatrix={masteryMatrix}
+        masteryEarlierHref={masteryEarlierHref}
+        masteryNewerHref={masteryNewerHref}
       />
     </>
   )
