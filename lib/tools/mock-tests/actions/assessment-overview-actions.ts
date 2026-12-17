@@ -18,6 +18,10 @@ import {
 } from "../assessment-overview-model"
 import { workspaceSlugSchema } from "./common"
 import { personalAttemptWhere } from "../attempt-history-query"
+import {
+  resolveCoverageHierarchy,
+  resolveOwningExamIdFromStudyBlock,
+} from "../coverage-context"
 import { SCORE_TREND_LIMIT } from "../score-trend"
 
 const schema = z.object({
@@ -53,15 +57,73 @@ export async function getAssessmentOverviewAction(input: {
   const { workspaceId } = context
   return prisma.$transaction(
     async (tx) => {
+      // One bounded hierarchy template shared by both target coverage lookup and
+      // owning-exam disambiguation (`take: 20` on incoming edges supports shared
+      // subjects attached to multiple exams without unbounded graph expansion).
+      const parentEdge = {
+        where: {
+          workspaceId,
+          relationType: {
+            key: {
+              in: [
+                "exam-prep.chapter-has-topic",
+                "exam-prep.subject-has-chapter",
+                "exam-prep.exam-has-subject",
+              ],
+            },
+          },
+          fromBlock: {
+            workspaceId,
+            status: "ACTIVE" as const,
+            archivedAt: null,
+          },
+        },
+        orderBy: [{ position: "asc" as const }, { id: "asc" as const }],
+        take: 20,
+      }
+      const parentLeaf = {
+        id: true,
+        title: true,
+        blockType: { select: { key: true } },
+      } as const
+      const parentNext = {
+        ...parentLeaf,
+        incomingRelations: {
+          ...parentEdge,
+          select: { fromBlock: { select: parentLeaf } },
+        },
+      }
+      const parentRoot = {
+        ...parentLeaf,
+        incomingRelations: {
+          ...parentEdge,
+          select: { fromBlock: { select: parentNext } },
+        },
+      }
       const paper = await tx.assessment.findFirst({
         where: { blockId: assessmentId, workspaceId, block: { workspaceId } },
         select: {
+          examBlockId: true,
           status: true,
           durationMinutes: true,
           totalMarks: true,
           instructions: true,
           blueprint: true,
           publishedAt: true,
+          examBlock: {
+            select: {
+              id: true,
+              title: true,
+              workspaceId: true,
+              status: true,
+              archivedAt: true,
+              blockType: { select: { key: true } },
+              incomingRelations: {
+                ...parentEdge,
+                select: { fromBlock: { select: parentRoot } },
+              },
+            },
+          },
           block: {
             select: {
               title: true,
@@ -79,6 +141,13 @@ export async function getAssessmentOverviewAction(input: {
         },
       })
       if (!paper) return null
+      const preferredExamId =
+        paper.examBlock &&
+        paper.examBlock.workspaceId === workspaceId &&
+        paper.examBlock.status === "ACTIVE" &&
+        paper.examBlock.archivedAt === null
+          ? resolveOwningExamIdFromStudyBlock(paper.examBlock)
+          : null
       const allocations = {
         workspaceId,
         assessmentId,
@@ -173,47 +242,6 @@ export async function getAssessmentOverviewAction(input: {
       const pageSize = 10
       const totalPages = Math.max(1, Math.ceil(coverageTotal / pageSize))
       const page = Math.min(parsed.data.coveragePage, totalPages)
-      // One stable, authorized context path per visible area; never expand the syllabus tree.
-      const parentEdge = {
-        where: {
-          workspaceId,
-          relationType: {
-            key: {
-              in: [
-                "exam-prep.chapter-has-topic",
-                "exam-prep.subject-has-chapter",
-                "exam-prep.exam-has-subject",
-              ],
-            },
-          },
-          fromBlock: {
-            workspaceId,
-            status: "ACTIVE" as const,
-            archivedAt: null,
-          },
-        },
-        orderBy: [{ position: "asc" as const }, { id: "asc" as const }],
-        take: 1,
-      }
-      const parentLeaf = {
-        id: true,
-        title: true,
-        blockType: { select: { key: true } },
-      } as const
-      const parentNext = {
-        ...parentLeaf,
-        incomingRelations: {
-          ...parentEdge,
-          select: { fromBlock: { select: parentLeaf } },
-        },
-      }
-      const parentRoot = {
-        ...parentLeaf,
-        incomingRelations: {
-          ...parentEdge,
-          select: { fromBlock: { select: parentNext } },
-        },
-      }
       const targets = await tx.block.findMany({
         where: targetWhere,
         orderBy: [{ title: "asc" }, { id: "asc" }],
@@ -355,34 +383,10 @@ export async function getAssessmentOverviewAction(input: {
           allowAgentAccess: paper.block.allowAgentAccess,
           authorName: paper.block.createdBy?.displayName ?? null,
           coverage: {
-            items: targets.map((target) => {
-              const first = target.incomingRelations[0]?.fromBlock
-              const second = first?.incomingRelations[0]?.fromBlock
-              const third = second?.incomingRelations[0]?.fromBlock
-              const nodes = [target, first, second, third].filter(
-                (node) => node !== undefined
-              )
-              const subject = nodes.find(
-                (node) => node.blockType.key === "exam-prep.subject"
-              )
-              const exam = nodes.find(
-                (node) => node.blockType.key === "exam-prep.exam"
-              )
-              return {
-                id: target.id,
-                title: target.title,
-                type: target.blockType.key,
-                questionCount: target._count.questionTargets,
-                context: nodes
-                  .slice(1)
-                  .reverse()
-                  .map((node) => node.title)
-                  .join(" / "),
-                ...(subject && exam
-                  ? { subject: { id: subject.id, examId: exam.id } }
-                  : {}),
-              }
-            }),
+            items: targets.map((target) => ({
+              ...resolveCoverageHierarchy(target, preferredExamId),
+              questionCount: target._count.questionTargets,
+            })),
             total: coverageTotal,
             page,
             pageSize,

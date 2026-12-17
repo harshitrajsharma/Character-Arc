@@ -17,6 +17,17 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-17 — Shared-Subject Exam Context Resolution for Assessment Coverage & Subject Tests
+
+- **Context & Motivation**: Fixed two shared-subject context bugs when an Exam Prep subject is attached to multiple exams (`GATE DA` and `GATE CSIT`): (1) the Assessment Detail Syllabus coverage card previously picked the first active `exam-prep.exam-has-subject` edge (`take: 1`) regardless of `paper.examBlockId`, showing/linking a sibling exam instead of the assessment's scoped exam; and (2) the Subject Tests listing filtered question-target matches to `examBlockId IN [examId, null]`, hiding assessments created under a sibling exam even when their questions directly targeted topics inside the shared subject.
+- **Assessment Overview Coverage ([`lib/tools/mock-tests/coverage-context.ts`](../../lib/tools/mock-tests/coverage-context.ts), [`lib/tools/mock-tests/actions/assessment-overview-actions.ts`](../../lib/tools/mock-tests/actions/assessment-overview-actions.ts))**:
+  - Extracted pure helpers `resolveOwningExamIdFromStudyBlock` and `resolveCoverageHierarchy`.
+  - Updated `getAssessmentOverviewAction` to select `examBlockId` and active `examBlock` metadata, expand `incomingRelations` lookup bound from `take: 1` to `take: 20` on `parentEdge`, prefer the owning exam matching the assessment's `examBlockId` (for `exam` and unambiguous single-exam `subject`/`chapter`/`topic` ancestors), and fall back deterministically to the first active relation ordered by `position ASC, id ASC`, updating both breadcrumb `context` and clickable `subject: { id, examId }` link.
+- **Subject Linked Assessments ([`lib/tools/exam-prep/linked-assessments.ts`](../../lib/tools/exam-prep/linked-assessments.ts))**:
+  - Updated `getSubjectAssessmentData` so question-target matches (`questions.some...targets.some.targetWhere`) include assessments regardless of sibling `examBlockId` while strictly excluding unrelated sibling-exam assessments with zero question targets in the subject.
+  - Preserved exact `linkage` classification: `"context"` when `examBlockId` is inside `targetIds`, `"exam"` only when `examBlockId === examId`, and `"syllabus"` when matched via shared-subject question targets (including sibling-exam and unlinked papers), with `workspaceId` & active/non-archived checks reinforced across subqueries.
+- **Tests ([`tests/tools/shared-subject-assessment-context.test.ts`](../../tests/tools/shared-subject-assessment-context.test.ts))**:
+  - Added unit and integration regression tests verifying shared-subject overview context/links, fallback ordering, Exam A vs Exam B `getSubjectAssessmentData` `linkage` classification, exclusion of untargeted sibling-exam assessments, and workspace/archive isolation.
 ### 2026-12-17 — OAuth Consent Default-All-Tools (`defaultSelectedForRead` / `defaultSelectedForWrite`)
 
 - **Context & Motivation**: Pre-selected all OAuth-eligible read and non-destructive mutate capabilities by default on the OAuth AI consent screen so newly connected assistants receive full candidate study, authoring, recommendations, manual test records, and private/workspace publishing access out of the box without manual multi-checkbox opt-in, while preserving user customization and strict exclusions.
