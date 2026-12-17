@@ -201,6 +201,454 @@ export function checkSubjectEligibility({
 
 // --- Query Functions ---
 
+async function getExamDashboardChapters(
+  chapterIds: string[],
+  workspaceId: string,
+  installationId: string,
+  chapterHasTopic: string,
+  db: Prisma.TransactionClient
+) {
+  const uniqueChapterIds = Array.from(new Set(chapterIds))
+  const [chapters, topicsRels] = await Promise.all([
+    uniqueChapterIds.length > 0
+      ? db.block.findMany({
+          where: {
+            id: { in: uniqueChapterIds },
+            workspaceId,
+            status: "ACTIVE",
+            archivedAt: null,
+            blockType: { key: "exam-prep.chapter" },
+            originToolInstallationId: installationId,
+          },
+          select: {
+            id: true,
+            title: true,
+            properties: true,
+            createdAt: true,
+            updatedAt: true,
+            chapterDetails: { select: { isImportant: true } },
+          },
+        })
+      : [],
+    uniqueChapterIds.length > 0
+      ? db.blockRelation.findMany({
+          where: {
+            workspaceId,
+            fromBlockId: { in: uniqueChapterIds },
+            relationTypeId: chapterHasTopic,
+          },
+          select: { fromBlockId: true, toBlockId: true, position: true },
+          orderBy: [{ fromBlockId: "asc" }, { position: "asc" }],
+          take: 5000,
+        })
+      : [],
+  ])
+  const uniqueTopicIds = Array.from(new Set(topicsRels.map((r) => r.toBlockId)))
+  const topics =
+    uniqueTopicIds.length > 0
+      ? await db.block.findMany({
+          where: {
+            id: { in: uniqueTopicIds },
+            workspaceId,
+            status: "ACTIVE",
+            archivedAt: null,
+            blockType: { key: "exam-prep.topic" },
+            originToolInstallationId: installationId,
+          },
+          select: {
+            id: true,
+            title: true,
+            properties: true,
+            createdAt: true,
+            updatedAt: true,
+            topicDetails: { select: { isImportant: true } },
+          },
+        })
+      : []
+  return { chapters, topicsRels, topics }
+}
+
+type SubjectBlockRow = {
+  id: string
+  title: string
+  properties: unknown
+  status: string
+  archivedAt: Date | null
+  originToolInstallationId: string | null
+  workspaceId: string
+  createdAt: Date
+  updatedAt: Date
+  subjectDetails: {
+    foundationLevel: "BEGINNER" | "MODERATE" | "ADVANCED"
+  } | null
+}
+
+type ChapterBlockRow = {
+  id: string
+  title: string
+  properties: unknown
+  createdAt: Date
+  updatedAt: Date
+  chapterDetails: { isImportant: boolean } | null
+}
+
+type TopicBlockRow = {
+  id: string
+  title: string
+  properties: unknown
+  createdAt: Date
+  updatedAt: Date
+  topicDetails: { isImportant: boolean } | null
+}
+
+function buildSubjectWithRelationsBase({
+  subj,
+  index,
+  examSubjectConfig,
+  relationPosition,
+  chaptersBySubject,
+  topicsByChapter,
+  chapterPositionByPair,
+  topicPositionByPair,
+  subjectTestRecords,
+  subjectScheduledTests,
+}: {
+  subj: SubjectBlockRow
+  index: number
+  examSubjectConfig?: { weightage: unknown; isRequired: boolean } | null
+  relationPosition?: number
+  chaptersBySubject: Map<string, ChapterBlockRow[]>
+  topicsByChapter: Map<string, TopicBlockRow[]>
+  chapterPositionByPair: Map<string, number>
+  topicPositionByPair: Map<string, number>
+  subjectTestRecords: ReturnType<typeof normalizeTestRecord>[]
+  subjectScheduledTests: ScheduledTest[]
+}): SubjectWithRelations {
+  const subjectProps = (subj.properties as any) || {}
+  const subjChapters = chaptersBySubject.get(subj.id) || []
+  let totalTopicCount = 0
+
+  const chapters = subjChapters.map((chap, cIndex) => {
+    const chapTopics = topicsByChapter.get(chap.id) || []
+    totalTopicCount += chapTopics.length
+    return {
+      id: chap.id,
+      name: chap.title,
+      important: chap.chapterDetails?.isImportant ?? false,
+      overallProgress: 0,
+      learningProgress: 0,
+      revisionProgress: 0,
+      practiceProgress: 0,
+      testProgress: 0,
+      position: chapterPositionByPair.get(`${subj.id}:${chap.id}`) ?? cIndex,
+      subjectId: subj.id,
+      createdAt: chap.createdAt,
+      updatedAt: chap.updatedAt,
+      topicCount: chapTopics.length,
+      testRecords: subjectTestRecords.filter(
+        (record) =>
+          record.chapterId === chap.id ||
+          record.targetChapterIds.includes(chap.id)
+      ),
+      subject: null as any,
+      topics: chapTopics.map((top, tIndex) => {
+        const topProps = (top.properties as any) || {}
+        return {
+          id: top.id,
+          name: top.title,
+          important: top.topicDetails?.isImportant ?? false,
+          learningStatus: topProps.learningStatus ?? false,
+          revisionCount: topProps.revisionCount ?? 0,
+          practiceCount: topProps.practiceCount ?? 0,
+          testCount: topProps.testCount ?? 0,
+          position: topicPositionByPair.get(`${chap.id}:${top.id}`) ?? tIndex,
+          learningCompletedAt: topProps.learningCompletedAt
+            ? new Date(topProps.learningCompletedAt)
+            : null,
+          lastRevised: topProps.lastRevised
+            ? new Date(topProps.lastRevised)
+            : null,
+          lastPracticed: topProps.lastPracticed
+            ? new Date(topProps.lastPracticed)
+            : null,
+          nextRevision: topProps.nextRevision
+            ? new Date(topProps.nextRevision)
+            : null,
+          chapterId: chap.id,
+          createdAt: top.createdAt,
+          updatedAt: top.updatedAt,
+        }
+      }),
+    }
+  })
+
+  return {
+    id: subj.id,
+    name: subj.title,
+    weightage: Number(examSubjectConfig?.weightage ?? 0),
+    isRequired: examSubjectConfig?.isRequired ?? true,
+    expectedMarks: null,
+    foundationLevel: toFoundationLevel(subj.subjectDetails?.foundationLevel),
+    overallProgress: 0,
+    learningProgress: 0,
+    revisionProgress: 0,
+    practiceProgress: 0,
+    testProgress: 0,
+    position: relationPosition ?? index,
+    userId: "",
+    createdAt: subj.createdAt,
+    updatedAt: subj.updatedAt,
+    chapterCount: chapters.length,
+    topicCount: totalTopicCount,
+    tests: [],
+    mockTests: [],
+    testRecords: subjectTestRecords,
+    scheduledTests: subjectScheduledTests,
+    progressPolicy: normalizeSubjectProgressPolicy(subjectProps),
+    chapters,
+  }
+}
+
+function buildHierarchyIndexMaps(
+  chapters: ChapterBlockRow[],
+  chaptersRels: Array<{
+    fromBlockId: string
+    toBlockId: string
+    position: number
+  }>,
+  topics: TopicBlockRow[],
+  topicsRels: Array<{
+    fromBlockId: string
+    toBlockId: string
+    position: number
+  }>
+) {
+  const chapterById = new Map(chapters.map((chapter) => [chapter.id, chapter]))
+  const chaptersBySubject = new Map<string, ChapterBlockRow[]>()
+  const chapterPositionByPair = new Map<string, number>()
+
+  for (const rel of chaptersRels) {
+    chapterPositionByPair.set(`${rel.fromBlockId}:${rel.toBlockId}`, rel.position)
+    const chapter = chapterById.get(rel.toBlockId)
+    if (!chapter) continue
+    const arr = chaptersBySubject.get(rel.fromBlockId) || []
+    arr.push(chapter)
+    chaptersBySubject.set(rel.fromBlockId, arr)
+  }
+
+  const topicById = new Map(topics.map((topic) => [topic.id, topic]))
+  const topicsByChapter = new Map<string, TopicBlockRow[]>()
+  const topicPositionByPair = new Map<string, number>()
+
+  for (const rel of topicsRels) {
+    topicPositionByPair.set(`${rel.fromBlockId}:${rel.toBlockId}`, rel.position)
+    const topic = topicById.get(rel.toBlockId)
+    if (!topic) continue
+    const arr = topicsByChapter.get(rel.fromBlockId) || []
+    arr.push(topic)
+    topicsByChapter.set(rel.fromBlockId, arr)
+  }
+
+  return {
+    chaptersBySubject,
+    topicsByChapter,
+    chapterPositionByPair,
+    topicPositionByPair,
+  }
+}
+
+/**
+ * Loads active subjects, chapters, topics, and test records for a bounded
+ * batch of exams in flat queries without per-exam waterfalls.
+ */
+export async function getExamsDashboardSubjectsBatch(
+  examIds: readonly string[],
+  workspaceId: string,
+  installationId: string,
+  userId: string,
+  db: Prisma.TransactionClient = prisma
+): Promise<{
+  subjectsByExamId: Map<string, SubjectWithRelations[]>
+  examTestRecordCounts: Map<string, number>
+} | null> {
+  const uuid = z.string().uuid()
+  if (
+    !uuid.safeParse(workspaceId).success ||
+    !uuid.safeParse(installationId).success ||
+    !uuid.safeParse(userId).success
+  ) {
+    return { subjectsByExamId: new Map(), examTestRecordCounts: new Map() }
+  }
+
+  const validExamIds = Array.from(
+    new Set(examIds.filter((id) => uuid.safeParse(id).success))
+  )
+  if (validExamIds.length === 0) {
+    return { subjectsByExamId: new Map(), examTestRecordCounts: new Map() }
+  }
+
+  const relTypeIds = await getExamPrepRelationTypeIds(db)
+  if (!relTypeIds) return null
+
+  const [subjectsRels, testRecords] = await Promise.all([
+    db.blockRelation.findMany({
+      where: {
+        workspaceId,
+        fromBlockId: { in: validExamIds },
+        relationTypeId: relTypeIds.examHasSubject,
+      },
+      select: {
+        fromBlockId: true,
+        toBlockId: true,
+        position: true,
+        examSubject: { select: { weightage: true, isRequired: true } },
+      },
+      orderBy: [
+        { fromBlockId: "asc" },
+        { position: "asc" },
+        { createdAt: "asc" },
+      ],
+      take: 1000,
+    }),
+    db.testRecord.findMany({
+      where: {
+        workspaceId,
+        userId,
+        examId: { in: validExamIds },
+      },
+      take: 2000,
+      include: {
+        targetChapters: {
+          select: { chapterId: true },
+          orderBy: { position: "asc" },
+        },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    }),
+  ])
+
+  const examTestRecordCounts = new Map<string, number>()
+  const testRecordsByExamSubject = new Map<
+    string,
+    ReturnType<typeof normalizeTestRecord>[]
+  >()
+  for (const record of testRecords) {
+    examTestRecordCounts.set(
+      record.examId,
+      (examTestRecordCounts.get(record.examId) ?? 0) + 1
+    )
+    if (!record.subjectId) continue
+    const key = `${record.examId}:${record.subjectId}`
+    const list = testRecordsByExamSubject.get(key) ?? []
+    list.push(normalizeTestRecord(record))
+    testRecordsByExamSubject.set(key, list)
+  }
+
+  const uniqueSubjectIds = Array.from(
+    new Set(subjectsRels.map((relation) => relation.toBlockId))
+  )
+  const subjectsByExamId = new Map<string, SubjectWithRelations[]>()
+  if (uniqueSubjectIds.length === 0) {
+    return { subjectsByExamId, examTestRecordCounts }
+  }
+
+  const [subjectsData, chaptersRels] = await Promise.all([
+    db.block.findMany({
+      where: {
+        id: { in: uniqueSubjectIds },
+        workspaceId,
+        status: "ACTIVE",
+        archivedAt: null,
+        blockType: { key: "exam-prep.subject" },
+        originToolInstallationId: installationId,
+      },
+      select: {
+        id: true,
+        title: true,
+        properties: true,
+        status: true,
+        archivedAt: true,
+        originToolInstallationId: true,
+        workspaceId: true,
+        createdAt: true,
+        updatedAt: true,
+        subjectDetails: { select: { foundationLevel: true } },
+      },
+    }),
+    db.blockRelation.findMany({
+      where: {
+        workspaceId,
+        fromBlockId: { in: uniqueSubjectIds },
+        relationTypeId: relTypeIds.subjectHasChapter,
+      },
+      select: { fromBlockId: true, toBlockId: true, position: true },
+      orderBy: [{ fromBlockId: "asc" }, { position: "asc" }],
+      take: 2500,
+    }),
+  ])
+
+  const eligibleSubjectById = new Map(
+    subjectsData
+      .filter((subject) =>
+        checkSubjectOnlyEligibility(workspaceId, installationId, subject)
+      )
+      .map((subject) => [subject.id, subject])
+  )
+
+  const { chapters, topicsRels, topics } = await getExamDashboardChapters(
+    chaptersRels.map((relation) => relation.toBlockId),
+    workspaceId,
+    installationId,
+    relTypeIds.chapterHasTopic,
+    db
+  )
+
+  const {
+    chaptersBySubject,
+    topicsByChapter,
+    chapterPositionByPair,
+    topicPositionByPair,
+  } = buildHierarchyIndexMaps(chapters, chaptersRels, topics, topicsRels)
+
+  const relationsByExamId = new Map<string, typeof subjectsRels>()
+  for (const relation of subjectsRels) {
+    const arr = relationsByExamId.get(relation.fromBlockId) ?? []
+    arr.push(relation)
+    relationsByExamId.set(relation.fromBlockId, arr)
+  }
+
+  for (const examId of validExamIds) {
+    const examRelations = relationsByExamId.get(examId) ?? []
+    const builtSubjects: SubjectWithRelations[] = []
+
+    examRelations.forEach((relation, index) => {
+      const subj = eligibleSubjectById.get(relation.toBlockId)
+      if (!subj) return
+
+      const subjectTestRecords =
+        testRecordsByExamSubject.get(`${examId}:${subj.id}`) ?? []
+      builtSubjects.push(
+        buildSubjectWithRelationsBase({
+          subj,
+          index,
+          examSubjectConfig: relation.examSubject,
+          relationPosition: relation.position,
+          chaptersBySubject,
+          topicsByChapter,
+          chapterPositionByPair,
+          topicPositionByPair,
+          subjectTestRecords,
+          subjectScheduledTests: [],
+        })
+      )
+    })
+
+    subjectsByExamId.set(examId, builtSubjects)
+  }
+
+  return { subjectsByExamId, examTestRecordCounts }
+}
+
 export const getExamDashboardData = cache(
   async (
     examId: string,
