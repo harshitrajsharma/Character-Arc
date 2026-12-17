@@ -11,7 +11,6 @@ import { NavigationLinkFeedback } from "@/components/navigation/navigation-link-
 import { ExamSubjectRecommendations } from "@/components/tools/exam-prep/subjects/exam-recommendations/exam-subject-recommendations"
 import { SubjectCard } from "@/components/tools/exam-prep/subjects/subject-card"
 import { buttonVariants } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import {
   Empty,
   EmptyContent,
@@ -283,33 +282,36 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
   })
 
   const activeExamSubjects = activeExam ? activeExam.subjects.slice(0, 6) : []
+  const containerClass = "mx-auto w-full max-w-6xl px-4 md:px-6 xl:px-10"
 
   return (
-    <main className="mx-auto w-full max-w-6xl min-w-0 space-y-6 px-4 pt-20 pb-28 sm:pt-24 md:px-6 xl:px-10">
-      {/* 1. Top Exam Switcher & Live MCP Status Bar */}
-      <WorkspaceCockpitHeader
-        workspaceName={workspace.name}
-        workspaceSlug={slug}
-        exams={switcherExams}
-        selectedExamId={selectedExamId}
-        activeConnections={mcpActiveConnections}
-        hasExamPrep={hasExamPrep}
-        canEdit={canEdit}
-      />
+    <main className="w-full min-w-0 space-y-6 pt-20 pb-28 sm:pt-24 lg:pb-12">
+      {/* 1. Top Workspace Header & Exam Switcher */}
+      <div className={containerClass}>
+        <WorkspaceCockpitHeader
+          workspaceName={workspace.name}
+          workspaceSlug={slug}
+          exams={switcherExams}
+          selectedExamId={selectedExamId}
+          activeConnections={mcpActiveConnections}
+          hasExamPrep={hasExamPrep}
+          canEdit={canEdit}
+        />
+      </div>
 
       {/* 2. Urgent Live CBT Banner (Conditional) */}
       {activeAttempt ? (
-        <section aria-label="Active mock test">
+        <section aria-label="Active mock test" className={containerClass}>
           <div className="flex flex-col justify-between gap-4 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 sm:flex-row sm:items-center sm:px-5">
             <div className="flex min-w-0 items-start gap-3">
-              <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-destructive text-destructive-foreground">
+              <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-destructive text-destructive-foreground">
                 <TimerIcon className="size-4.5" aria-hidden="true" />
               </span>
               <div className="min-w-0">
                 <p className="text-xs font-semibold tracking-wide text-destructive uppercase">
                   Test in progress
                 </p>
-                <p className="truncate font-heading text-base font-bold text-foreground">
+                <p className="truncate font-heading text-base font-semibold text-foreground">
                   {activeAttempt.assessmentTitle}
                 </p>
                 <p className="text-xs text-muted-foreground">
@@ -325,7 +327,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
                 href={workspaceRoutes.mockTests.attempt(slug, activeAttempt.id)}
                 className={cn(
                   buttonVariants({ size: "sm" }),
-                  "min-h-10 shrink-0 gap-1.5 bg-destructive text-destructive-foreground hover:bg-destructive/90 motion-reduce:transition-none"
+                  "min-h-10 shrink-0 gap-1.5 rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90 motion-reduce:transition-none"
                 )}
               >
                 <span>Resume test</span>
@@ -343,87 +345,90 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
 
       {/* Tool / Onboarding Empty States */}
       {!hasExamPrep && !hasAssessments ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <CompassIcon className="size-5" aria-hidden="true" />
-            </EmptyMedia>
-            <EmptyTitle>Set up your study cockpit</EmptyTitle>
-            <EmptyDescription>
-              Install Exam Prep to track syllabi and revision, or Mock Tests to
-              author timed assessments and analyze scores.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-            <Link
-              href={workspaceRoutes.tools.detail("exam-prep")}
-              className={cn(buttonVariants({ size: "sm" }), "min-h-10")}
-            >
-              Explore Exam Prep
-              <NavigationLinkFeedback />
-            </Link>
-            <Link
-              href="/tools"
-              className={cn(
-                buttonVariants({ variant: "outline", size: "sm" }),
-                "min-h-10"
-              )}
-            >
-              Browse tools
-              <NavigationLinkFeedback />
-            </Link>
-          </EmptyContent>
-        </Empty>
+        <div className={containerClass}>
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <CompassIcon className="size-5" aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>Set up your study cockpit</EmptyTitle>
+              <EmptyDescription>
+                Install Exam Prep to track syllabi and revision, or Mock Tests
+                to author timed assessments and analyze scores.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+              <Link
+                href={workspaceRoutes.tools.detail("exam-prep")}
+                className={cn(buttonVariants({ size: "sm" }), "min-h-10 rounded-full")}
+              >
+                Explore Exam Prep
+                <NavigationLinkFeedback />
+              </Link>
+              <Link
+                href="/tools"
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "min-h-10 rounded-full"
+                )}
+              >
+                Browse tools
+                <NavigationLinkFeedback />
+              </Link>
+            </EmptyContent>
+          </Empty>
+        </div>
       ) : null}
 
       {!hasExamPrep && hasAssessments ? (
-        <>
-          <Card className="border-border/80 bg-card shadow-xs">
-            <CardContent className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center">
-              <div className="min-w-0 space-y-1">
-                <h2 className="font-heading text-lg font-bold text-foreground">
-                  Assessments workspace ready
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  {communityEnabled
-                    ? "Browse workspace papers, explore shared assessments in Community, or create an assessment to start practicing."
-                    : "Browse workspace papers or create an assessment to start practicing."}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
+        <div className={cn(containerClass, "space-y-6")}>
+          <section className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center">
+            <div className="min-w-0 space-y-1">
+              <h2 className="font-heading text-lg font-semibold text-foreground">
+                Assessments workspace ready
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {communityEnabled
+                  ? "Browse workspace papers, explore shared assessments in Community, or create an assessment to start practicing."
+                  : "Browse workspace papers or create an assessment to start practicing."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={workspaceRoutes.mockTests.home(slug)}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "min-h-9 rounded-full"
+                )}
+              >
+                Open Assessments
+                <NavigationLinkFeedback />
+              </Link>
+              {canEdit ? (
                 <Link
-                  href={workspaceRoutes.mockTests.home(slug)}
+                  href={workspaceRoutes.mockTests.new(slug)}
                   className={cn(
-                    buttonVariants({ variant: "outline", size: "sm" }),
-                    "min-h-9"
+                    buttonVariants({ size: "sm" }),
+                    "min-h-9 gap-1 rounded-full"
                   )}
                 >
-                  Open Assessments
+                  <PlusIcon className="size-3.5" aria-hidden="true" />
+                  <span>Create assessment</span>
                   <NavigationLinkFeedback />
                 </Link>
-                {canEdit ? (
-                  <Link
-                    href={workspaceRoutes.mockTests.new(slug)}
-                    className={cn(buttonVariants({ size: "sm" }), "min-h-9 gap-1")}
-                  >
-                    <PlusIcon className="size-3.5" aria-hidden="true" />
-                    <span>Create assessment</span>
-                    <NavigationLinkFeedback />
-                  </Link>
-                ) : null}
-                <Link
-                  href={workspaceRoutes.tools.detail("exam-prep")}
-                  className={cn(
-                    buttonVariants({ variant: "ghost", size: "sm" }),
-                    "min-h-9"
-                  )}
-                >
-                  Add Exam Prep
-                  <NavigationLinkFeedback />
-                </Link>
-              </div>
-            </CardContent>
-          </Card>
+              ) : null}
+              <Link
+                href={workspaceRoutes.tools.detail("exam-prep")}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "sm" }),
+                  "min-h-9 rounded-full"
+                )}
+              >
+                Add Exam Prep
+                <NavigationLinkFeedback />
+              </Link>
+            </div>
+          </section>
 
           <WorkspaceCockpitBody
             workspaceName={workspace.name}
@@ -440,11 +445,11 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
             hasExamPrep={false}
             hasAssessments={hasAssessments}
           />
-        </>
+        </div>
       ) : null}
 
       {hasExamPrep && !activeExam ? (
-        <>
+        <div className={cn(containerClass, "space-y-6")}>
           <Empty>
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -460,7 +465,10 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
               {canEdit ? (
                 <Link
                   href={workspaceRoutes.examPrep.new(slug)}
-                  className={cn(buttonVariants({ size: "sm" }), "min-h-10 gap-1.5")}
+                  className={cn(
+                    buttonVariants({ size: "sm" }),
+                    "min-h-10 gap-1.5 rounded-full"
+                  )}
                 >
                   <PlusIcon className="size-4" aria-hidden="true" />
                   <span>Create exam</span>
@@ -471,7 +479,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
                 href={workspaceRoutes.examPrep.home(slug)}
                 className={cn(
                   buttonVariants({ variant: "outline", size: "sm" }),
-                  "min-h-10"
+                  "min-h-10 rounded-full"
                 )}
               >
                 Open Exam Prep
@@ -493,32 +501,30 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
               pendingSubmission={pendingSubmission}
               scheduledTests={scheduledTests}
               today={today}
-              hasExamPrep={true}
+              hasExamPrep={false}
               hasAssessments={true}
             />
           ) : null}
-        </>
+        </div>
       ) : null}
 
       {/* Full Daily Study Cockpit when active exam exists */}
       {hasExamPrep && activeExam ? (
         <>
           {/* 3. Exam Horizon / Overall Card */}
-          <section aria-label="Exam Horizon overview">
+          <div className={containerClass}>
             <ExamHorizonCard workspaceSlug={slug} exam={activeExam} />
-          </section>
+          </div>
 
-          {/* 4. Recommended Next (VERBATIM protected ExamSubjectRecommendations) */}
-          <section aria-label="Recommended next subjects">
-            <ExamSubjectRecommendations
-              workspaceSlug={slug}
-              examId={activeExam.id}
-              output={activeExam.recommendations}
-            />
-          </section>
+          {/* 4. Recommended Next (VERBATIM protected ExamSubjectRecommendations at full inset width) */}
+          <ExamSubjectRecommendations
+            workspaceSlug={slug}
+            examId={activeExam.id}
+            output={activeExam.recommendations}
+          />
 
           {/* 5. Two-Column Operational Body */}
-          <section aria-label="Study operations">
+          <section aria-label="Study operations" className={containerClass}>
             <WorkspaceCockpitBody
               workspaceName={workspace.name}
               workspaceSlug={slug}
@@ -537,16 +543,19 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
           </section>
 
           {/* 6. Full-Width Jump Into A Subject Section (VERBATIM protected SubjectCard) */}
-          <section aria-labelledby="jump-into-subject-heading" className="space-y-4">
+          <section
+            aria-labelledby="jump-into-subject-heading"
+            className={cn(containerClass, "space-y-4")}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2
                   id="jump-into-subject-heading"
-                  className="font-heading text-lg font-bold tracking-tight text-foreground sm:text-xl"
+                  className="font-heading text-lg font-semibold tracking-tight text-foreground sm:text-xl"
                 >
                   Jump into a subject
                 </h2>
-                <p className="text-xs text-muted-foreground font-mono tabular-nums">
+                <p className="font-mono text-xs text-muted-foreground tabular-nums">
                   {formatSyllabusCounts(
                     activeExam.subjectCount,
                     activeExam.topicCount
@@ -556,7 +565,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
 
               <Link
                 href={workspaceRoutes.examPrep.exam(slug, activeExam.id)}
-                className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-medium text-brand-violet-ink transition-colors hover:bg-brand-violet-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
+                className="inline-flex min-h-9 items-center gap-1 rounded-full px-3 py-1.5 text-sm font-medium text-brand-violet-ink transition-colors hover:bg-brand-violet-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none"
               >
                 <span>View all {activeExam.subjectCount} subjects</span>
                 <ArrowRightIcon className="size-4" aria-hidden="true" />
@@ -576,7 +585,10 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
                 ))}
               </div>
             ) : (
-              <Empty variant="compact" className="border border-dashed border-border bg-card py-10">
+              <Empty
+                variant="compact"
+                className="border border-dashed border-border bg-card py-10"
+              >
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
                     <BookOpenIcon className="size-5" aria-hidden="true" />
@@ -591,7 +603,10 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
                 </EmptyHeader>
                 <Link
                   href={workspaceRoutes.examPrep.exam(slug, activeExam.id)}
-                  className={cn(buttonVariants({ size: "sm" }), "min-h-9")}
+                  className={cn(
+                    buttonVariants({ size: "sm" }),
+                    "min-h-9 rounded-full"
+                  )}
                 >
                   Open syllabus
                   <NavigationLinkFeedback />

@@ -641,29 +641,29 @@ export function buildCopilotWorkflows(input: {
       id: "weak-topic-drill",
       label: "Weak-Topic Drill",
       description:
-        "Run a targeted Concept Check + practice drill on your lowest-proficiency topics.",
-      prompt: `Using the Character Arc MCP tools for ${horizonContext}, inspect my weakest topics and schedule/topic readiness. Focus especially on: ${weakTopicSummary}. Give me a 35-minute active recall and practice drill with 5 diagnostic questions, common traps to avoid, and tell me which Character Arc topic statuses to update afterward.`,
+        "Run a focused active-recall drill on your lowest-proficiency topics.",
+      prompt: `Review my ${horizonContext} readiness and weak areas, focusing on: ${weakTopicSummary}. Give me a 35-minute active recall drill with 5 diagnostic questions, common pitfalls to watch for, and which syllabus topics I should update afterward.`,
     },
     {
       id: "daily-plan",
       label: "Daily Plan",
       description:
-        "Build a realistic time-boxed study plan balanced across Learn, Revise, Practice, and Test.",
-      prompt: `Use Character Arc MCP tools to review ${horizonContext}. My top priority areas right now are: ${topPriorities}. Build a focused 2-hour today study plan that balances Learn, Revise, Practice, and Test, respects exam weightage, and links directly to exact chapters/topics in my syllabus.`,
+        "Build a balanced 2-hour session across Learn, Revise, Practice, and Test.",
+      prompt: `Look at my ${horizonContext} progress. Top priority areas right now: ${topPriorities}. Build a realistic 2-hour study plan for today balancing Learn, Revise, Practice, and Test while respecting exam weightage.`,
     },
     {
       id: "custom-mock",
       label: "Custom Mock",
       description:
-        "Generate and publish a targeted mock test targeting weak concepts and exam weightage.",
-      prompt: `Using Character Arc MCP tools for ${horizonContext}, design a 15-question, 30-minute custom practice assessment targeting ${weakTopicSummary}. Include realistic exam-style questions (MCQ, MSQ, and numerical where appropriate), create/update the draft assessment in Character Arc with clear explanations, and tell me when it is ready to take.`,
+        "Create a targeted mock paper weighted toward weak concepts.",
+      prompt: `Design a 15-question, 30-minute practice test for ${horizonContext} targeting ${weakTopicSummary}. Use realistic exam-style questions with worked explanations and save it as a draft assessment ready for me to review.`,
     },
     {
       id: "diagnose-mistakes",
       label: "Diagnose Mistakes",
       description:
-        "Turn your latest evaluated test errors into specific revision and practice fixes.",
-      prompt: `Use Character Arc MCP tools in ${examLabel} to inspect ${latestAttemptSummary} alongside my topic proficiency (${weakTopicSummary}). Categorize errors into conceptual gaps vs speed/silly mistakes, surface high-ROI fixes, and map each weakness to exact topics to revise next.`,
+        "Turn recent test mistakes into concrete revision and practice steps.",
+      prompt: `Inspect ${latestAttemptSummary} alongside my topic proficiency in ${examLabel} (${weakTopicSummary}). Separate conceptual gaps from speed or silly errors, highlight high-ROI fixes, and list exact topics to revise next.`,
     },
   ]
 }

@@ -2,21 +2,8 @@
 
 import { useState } from "react"
 import Image from "next/image"
-import {
-  CheckIcon,
-  CopyIcon,
-  ExternalLinkIcon,
-  RotateCcwIcon,
-  SparklesIcon,
-} from "lucide-react"
+import { CheckIcon, CopyIcon, RotateCcwIcon, SparklesIcon } from "lucide-react"
 import { Button, buttonVariants } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { Textarea } from "@/components/ui/textarea"
 import {
   getAssistantPromptLaunchDescriptors,
@@ -95,7 +82,7 @@ export function AiCopilotCard({
       setCopiedPrompt(true)
       setFeedback({
         label: "Prompt copied",
-        message: "Ready to paste into your connected MCP assistant.",
+        message: "Copied to clipboard. Paste it into your connected assistant.",
       })
       window.setTimeout(() => setCopiedPrompt(false), 1800)
       return
@@ -103,7 +90,7 @@ export function AiCopilotCard({
     setFeedback({
       label: "Clipboard unavailable",
       message:
-        "Browser clipboard permission was blocked. Select and copy the prompt text directly.",
+        "Clipboard access was blocked. Select and copy the study brief text manually.",
       isError: true,
     })
   }
@@ -142,9 +129,9 @@ export function AiCopilotCard({
       assistantId: assistant.id,
       label: assistant.name,
       message: !copiedOk
-        ? "Clipboard permission was blocked. Copy the prompt above manually before pasting in Gemini."
+        ? "Clipboard permission was blocked. Copy the brief above manually before pasting in Gemini."
         : popupBlocked
-          ? "Prompt copied to clipboard, but the new Gemini tab was blocked."
+          ? "Brief copied to clipboard, but the new Gemini tab was blocked."
           : assistant.launchHint,
       fallbackHref: popupBlocked ? assistant.launchUrl : undefined,
       isError: !copiedOk || popupBlocked,
@@ -152,21 +139,28 @@ export function AiCopilotCard({
   }
 
   return (
-    <Card id={id} className="border-border/80 bg-card shadow-xs">
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 border-b border-border/70 pb-4">
-        <div className="min-w-0">
-          <CardTitle className="flex items-center gap-2 font-heading text-base font-semibold">
+    <section
+      id={id}
+      aria-labelledby="ai-assistant-heading"
+      className="overflow-hidden rounded-2xl border border-border bg-card"
+    >
+      <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
+        <div className="min-w-0 flex-1">
+          <h2
+            id="ai-assistant-heading"
+            className="flex items-center gap-2 font-heading text-base font-semibold text-foreground"
+          >
             <SparklesIcon
               className="size-4 text-brand-violet-ink"
               aria-hidden="true"
             />
-            <span>AI Co-Pilot Studio</span>
-          </CardTitle>
-          <CardDescription>
+            <span>AI Study Assistant</span>
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {examTitle
-              ? `Exam-aware MCP workflows grounded in ${examTitle}`
+              ? `Ready-to-run study workflows grounded in ${examTitle}`
               : `Study workflows grounded in ${workspaceName}`}
-          </CardDescription>
+          </p>
         </div>
 
         <OpenAiConnectionsTrigger
@@ -174,14 +168,14 @@ export function AiCopilotCard({
           activeConnections={mcpActiveConnections}
           variant="link"
         />
-      </CardHeader>
+      </div>
 
-      <CardContent className="space-y-4 pt-4">
-        {/* 4 exam-aware workflow tabs */}
+      <div className="space-y-4 p-5">
+        {/* Clean segmented workflow picker */}
         <div
           role="tablist"
-          aria-label="AI Co-Pilot workflows"
-          className="grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+          aria-label="Study assistant workflows"
+          className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1 sm:grid-cols-4"
         >
           {workflows.map((workflow) => {
             const isSelected = workflow.id === activeWorkflow.id
@@ -196,10 +190,10 @@ export function AiCopilotCard({
                   setFeedback(null)
                 }}
                 className={cn(
-                  "min-h-9 rounded-lg border px-2.5 py-1.5 text-center text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
+                  "min-h-9 rounded-lg px-2.5 py-1.5 text-center text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
                   isSelected
-                    ? "border-brand-violet-line bg-brand-violet-soft text-brand-violet-ink shadow-xs"
-                    : "border-border/70 bg-surface-inset/50 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    ? "border border-border bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
                 )}
               >
                 {workflow.label}
@@ -226,7 +220,7 @@ export function AiCopilotCard({
                   })
                   setFeedback(null)
                 }}
-                className="h-7 gap-1 px-2 text-xs text-muted-foreground"
+                className="h-7 gap-1 rounded-full px-2.5 text-xs text-muted-foreground"
               >
                 <RotateCcwIcon className="size-3" aria-hidden="true" />
                 <span>Reset</span>
@@ -235,67 +229,68 @@ export function AiCopilotCard({
           </div>
 
           <Textarea
-            aria-label="AI Co-Pilot prompt"
-            rows={4}
+            aria-label="AI study prompt"
+            rows={5}
             value={currentPrompt}
             onChange={(event) => {
               const value = event.target.value
               setDrafts((current) => ({ ...current, [draftKey]: value }))
             }}
-            className="resize-y border-border/80 bg-surface-inset/60 font-mono text-xs leading-relaxed"
+            className="min-h-28 resize-y rounded-lg border-border bg-muted/25 p-3 text-xs leading-relaxed text-foreground"
           />
         </div>
 
-        {/* Action bar reusing canonical assistant onboarding descriptors */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Single primary Copy CTA + compact assistant pills */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
           <Button
             type="button"
-            variant="secondary"
             size="sm"
             onClick={() => void handleCopyPrompt()}
-            className="min-h-9 gap-1.5 motion-reduce:transition-none"
+            className="min-h-9 gap-1.5 rounded-full motion-reduce:transition-none"
           >
             {copiedPrompt ? (
-              <CheckIcon className="size-3.5 text-success-ink" aria-hidden="true" />
+              <CheckIcon className="size-3.5" aria-hidden="true" />
             ) : (
               <CopyIcon className="size-3.5" aria-hidden="true" />
             )}
-            <span>{copiedPrompt ? "Copied prompt" : "Copy prompt"}</span>
+            <span>{copiedPrompt ? "Copied" : "Copy prompt"}</span>
           </Button>
 
-          {assistants.map((assistant) => (
-            <Button
-              key={assistant.id}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void handleLaunchAssistant(assistant)}
-              className="min-h-9 gap-1.5 motion-reduce:transition-none"
-            >
-              <Image
-                src={assistant.logoPath}
-                alt=""
-                width={14}
-                height={14}
-                className={cn("size-3.5 shrink-0", assistant.logoClassName)}
-              />
-              <span>Open in {assistant.name}</span>
-              <ExternalLinkIcon
-                className="size-3 text-muted-foreground"
-                aria-hidden="true"
-              />
-            </Button>
-          ))}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="hidden text-xs text-muted-foreground sm:inline">
+              Open in
+            </span>
+            {assistants.map((assistant) => (
+              <Button
+                key={assistant.id}
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={`Open in ${assistant.name}`}
+                onClick={() => void handleLaunchAssistant(assistant)}
+                className="min-h-9 gap-1.5 rounded-full px-3 text-xs motion-reduce:transition-none"
+              >
+                <Image
+                  src={assistant.logoPath}
+                  alt=""
+                  width={14}
+                  height={14}
+                  className={cn("size-3.5 shrink-0", assistant.logoClassName)}
+                />
+                <span>{assistant.name}</span>
+              </Button>
+            ))}
+          </div>
         </div>
 
         {feedback ? (
           <div
             role="status"
             className={cn(
-              "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs",
+              "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs",
               feedback.isError
                 ? "border-destructive/30 bg-destructive/10 text-destructive"
-                : "border-border bg-muted/50 text-muted-foreground"
+                : "border-border bg-muted/40 text-muted-foreground"
             )}
           >
             <span>{feedback.message}</span>
@@ -306,16 +301,15 @@ export function AiCopilotCard({
                 rel="noopener noreferrer"
                 className={cn(
                   buttonVariants({ variant: "outline", size: "sm" }),
-                  "h-7 gap-1 px-2 text-xs"
+                  "h-7 rounded-full px-2.5 text-xs"
                 )}
               >
-                <span>Open {feedback.label}</span>
-                <ExternalLinkIcon className="size-3" aria-hidden="true" />
+                Open {feedback.label}
               </a>
             ) : null}
           </div>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   )
 }

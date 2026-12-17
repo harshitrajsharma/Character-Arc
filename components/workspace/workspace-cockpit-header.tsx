@@ -1,15 +1,12 @@
 "use client"
 
 import Link from "next/link"
-import { ArrowUpRightIcon, PlugZapIcon, PlusIcon } from "lucide-react"
+import { ArrowRightIcon, PlusIcon } from "lucide-react"
 import { NavigationLinkFeedback } from "@/components/navigation/navigation-link-feedback"
 import { useOptionalSettings } from "@/components/settings/settings-context"
 import { buttonVariants } from "@/components/ui/button"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
-import {
-  getCountdownPillClassName,
-  type ExamCountdownTone,
-} from "@/lib/tools/exam-prep/overview"
+import { type ExamCountdownTone } from "@/lib/tools/exam-prep/overview"
 import { cn } from "@/lib/utils"
 
 export type SwitcherExamTab = {
@@ -33,7 +30,9 @@ export function OpenAiConnectionsTrigger({
   const settings = useOptionalSettings()
   const isConnected = activeConnections > 0
   const connectionText = isConnected
-    ? `MCP Connected · ${activeConnections} ${activeConnections === 1 ? "client" : "clients"}`
+    ? activeConnections > 1
+      ? `AI connected · ${activeConnections}`
+      : "AI connected"
     : "Connect AI"
 
   const handleOpen = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -46,19 +45,12 @@ export function OpenAiConnectionsTrigger({
         type="button"
         onClick={handleOpen}
         className={cn(
-          "inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
+          "inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
           className
         )}
       >
-        <span
-          aria-hidden="true"
-          className={cn(
-            "size-2 rounded-full",
-            isConnected ? "bg-success" : "bg-muted-foreground/50"
-          )}
-        />
-        <span>AI Connections</span>
-        <ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
+        <span>AI connections</span>
+        <ArrowRightIcon className="size-3.5" aria-hidden="true" />
       </button>
     )
   }
@@ -68,11 +60,16 @@ export function OpenAiConnectionsTrigger({
       type="button"
       onClick={handleOpen}
       data-testid="mcp-status-pill"
+      aria-label={
+        isConnected
+          ? `${activeConnections} AI ${activeConnections === 1 ? "assistant" : "assistants"} connected. Manage AI connections`
+          : "Connect AI assistant"
+      }
       className={cn(
         "inline-flex min-h-9 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
         isConnected
           ? "border-success-line bg-success-soft text-success-ink hover:opacity-90"
-          : "border-border bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
+          : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
         className
       )}
     >
@@ -83,8 +80,7 @@ export function OpenAiConnectionsTrigger({
           isConnected ? "bg-success" : "bg-muted-foreground/50"
         )}
       />
-      <PlugZapIcon className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className="truncate font-mono tabular-nums">{connectionText}</span>
+      <span className="truncate">{connectionText}</span>
     </button>
   )
 }
@@ -107,16 +103,15 @@ export function WorkspaceCockpitHeader({
   canEdit: boolean
 }) {
   const homePath = workspaceRoutes.home(workspaceSlug)
+  const showExamSwitcher = hasExamPrep && exams.length > 1
 
   return (
     <header className="flex flex-col gap-4 border-b border-border pb-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          <p className="text-xs font-medium text-muted-foreground">Workspace</p>
+          <h1 className="mt-0.5 truncate font-heading text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
             {workspaceName}
-          </p>
-          <h1 className="mt-0.5 font-heading text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            Daily Study Cockpit
           </h1>
         </div>
 
@@ -131,11 +126,11 @@ export function WorkspaceCockpitHeader({
               href={workspaceRoutes.examPrep.home(workspaceSlug)}
               className={cn(
                 buttonVariants({ variant: "outline", size: "sm" }),
-                "min-h-9 gap-1.5 motion-reduce:transition-none"
+                "min-h-9 gap-1.5 rounded-full motion-reduce:transition-none"
               )}
             >
               <span>All exams</span>
-              <ArrowUpRightIcon className="size-3.5" aria-hidden="true" />
+              <ArrowRightIcon className="size-3.5" aria-hidden="true" />
               <NavigationLinkFeedback />
             </Link>
           ) : null}
@@ -144,7 +139,7 @@ export function WorkspaceCockpitHeader({
               href={workspaceRoutes.examPrep.new(workspaceSlug)}
               className={cn(
                 buttonVariants({ size: "sm" }),
-                "min-h-9 gap-1.5 motion-reduce:transition-none"
+                "min-h-9 gap-1.5 rounded-full motion-reduce:transition-none"
               )}
             >
               <PlusIcon className="size-3.5" aria-hidden="true" />
@@ -155,12 +150,12 @@ export function WorkspaceCockpitHeader({
         </div>
       </div>
 
-      {hasExamPrep && exams.length > 0 ? (
+      {showExamSwitcher ? (
         <nav
           aria-label="Exam switcher"
-          className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5"
+          className="-mx-1 flex items-center overflow-x-auto px-1 pb-0.5"
         >
-          <div className="inline-flex min-w-0 items-center gap-1 rounded-xl border border-border/80 bg-muted/40 p-1">
+          <div className="inline-flex min-w-0 items-center gap-1 rounded-full border border-border bg-muted/40 p-1">
             {exams.map((exam) => {
               const isActive = exam.id === selectedExamId
               return (
@@ -170,20 +165,23 @@ export function WorkspaceCockpitHeader({
                   scroll={false}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none",
+                    "inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none sm:gap-2 sm:px-3.5 sm:text-sm",
                     isActive
                       ? "border border-border bg-card text-foreground shadow-xs"
-                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <span className="max-w-44 truncate">{exam.title}</span>
+                  <span className="max-w-40 truncate sm:max-w-48">
+                    {exam.title}
+                  </span>
                   {exam.countdownLabel ? (
                     <span
                       className={cn(
-                        "rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none font-semibold tabular-nums",
-                        exam.countdownTone
-                          ? getCountdownPillClassName(exam.countdownTone)
-                          : "bg-muted text-muted-foreground"
+                        "font-mono text-xs tabular-nums",
+                        exam.countdownTone === "soon" ||
+                          exam.countdownTone === "today"
+                          ? "font-semibold text-brand-amber-ink"
+                          : "text-muted-foreground"
                       )}
                     >
                       {exam.countdownLabel}
