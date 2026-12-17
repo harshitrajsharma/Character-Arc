@@ -33,10 +33,12 @@ export async function generateMetadata({
 
 export default async function CommunityPaperSharePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ assessmentId: string }>
+  searchParams: Promise<{ leaderboardPage?: string }>
 }) {
-  const { assessmentId } = await params
+  const [{ assessmentId }, query] = await Promise.all([params, searchParams])
   const [paper, claims] = await Promise.all([
     getCommunityPaperDetail(assessmentId),
     getVerifiedClaims(),
@@ -45,7 +47,11 @@ export default async function CommunityPaperSharePage({
 
   const viewerUserId = claims?.sub ?? undefined
   const [leaderboard, memberships] = await Promise.all([
-    getCommunityPaperLeaderboard(assessmentId, viewerUserId),
+    getCommunityPaperLeaderboard(
+      assessmentId,
+      viewerUserId,
+      query.leaderboardPage
+    ),
     claims ? getAppShellData() : Promise.resolve([]),
   ])
 
@@ -53,7 +59,7 @@ export default async function CommunityPaperSharePage({
     resolveShareWorkspace(memberships, paper.workspaceSlug)
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 pt-6 pb-12 sm:pt-10 sm:pb-16 md:px-6 xl:px-8">
+    <main className="mx-auto w-full max-w-5xl px-3.5 pt-4 pb-10 sm:px-6 sm:pt-10 sm:pb-16 xl:px-8">
       <CommunityPaperLanding
         paper={paper}
         leaderboard={leaderboard}

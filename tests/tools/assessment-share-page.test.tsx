@@ -11,6 +11,7 @@ mock.module("next/navigation", () => ({
     refresh: () => {},
     push: () => {},
   }),
+  useSearchParams: () => new URLSearchParams(),
 }))
 
 mock.module("@/lib/tools/mock-tests/actions/assessment-actions", () => ({
@@ -22,6 +23,7 @@ mock.module("@/lib/tools/mock-tests/actions/assessment-actions", () => ({
 
 import type {
   CommunityLeaderboardEntry,
+  CommunityLeaderboardPage,
   CommunityPaperDetailView,
 } from "@/lib/tools/definitions/mock-tests/repository"
 
@@ -34,8 +36,10 @@ const {
   summarizePaperMetadata,
 } = await import("@/lib/tools/mock-tests/share-page-model")
 const {
+  LEADERBOARD_PAGE_SIZE,
   buildCommunityLeaderboardWhere,
   isLeaderboardAttemptReleased,
+  leaderboardPageBounds,
   mapCommunityLeaderboardEntries,
 } = await import("@/lib/tools/mock-tests/community-leaderboard-query")
 const { CommunityPaperLanding } = await import(
@@ -269,7 +273,40 @@ describe("share-page metadata, visibility, and attribution helpers", () => {
   })
 })
 
-describe("leaderboard release gating, viewer matching, and privacy", () => {
+describe("leaderboard release gating, pagination, viewer matching, and privacy", () => {
+  test("computes bounded leaderboard pagination offsets cleanly", () => {
+    expect(leaderboardPageBounds("1", 0)).toEqual({
+      page: 1,
+      pageSize: LEADERBOARD_PAGE_SIZE,
+      totalPages: 1,
+      skip: 0,
+    })
+    expect(leaderboardPageBounds("2", 24)).toEqual({
+      page: 2,
+      pageSize: LEADERBOARD_PAGE_SIZE,
+      totalPages: 3,
+      skip: LEADERBOARD_PAGE_SIZE,
+    })
+    expect(leaderboardPageBounds("999", 24)).toEqual({
+      page: 3,
+      pageSize: LEADERBOARD_PAGE_SIZE,
+      totalPages: 3,
+      skip: LEADERBOARD_PAGE_SIZE * 2,
+    })
+    expect(leaderboardPageBounds("abc", 24)).toEqual({
+      page: 1,
+      pageSize: LEADERBOARD_PAGE_SIZE,
+      totalPages: 3,
+      skip: 0,
+    })
+    expect(leaderboardPageBounds(-3, 24)).toEqual({
+      page: 1,
+      pageSize: LEADERBOARD_PAGE_SIZE,
+      totalPages: 3,
+      skip: 0,
+    })
+  })
+
   test("buildCommunityLeaderboardWhere includes released versions and excludes future release holds", () => {
     const now = new Date("2026-12-16T10:00:00.000Z")
     const where = buildCommunityLeaderboardWhere(BASE_PAPER.id, now)
@@ -291,7 +328,7 @@ describe("leaderboard release gating, viewer matching, and privacy", () => {
     })
   })
 
-  test("excludes unreleased scheduled attempts, omits raw userId, sets stable rowKey, and flags isCurrentUser", () => {
+  test("excludes unreleased scheduled attempts, omits raw userId, sets stable rowKey, flags isCurrentUser, and applies rankOffset", () => {
     const now = new Date("2026-12-16T10:00:00.000Z")
     expect(isLeaderboardAttemptReleased(null, now)).toBe(true)
     expect(
@@ -337,17 +374,18 @@ describe("leaderboard release gating, viewer matching, and privacy", () => {
           timeSpentSeconds: 1200,
           submittedAt: new Date("2026-12-15T15:00:00.000Z"),
           version: null,
-          user: { displayName: "Harshit", avatarUrl: null },
+          user: { displayName: null, avatarUrl: null },
         },
       ],
       "viewer-user-99",
-      now
+      now,
+      10
     )
 
     expect(entries).toHaveLength(2)
     expect(entries[0]).toEqual({
       rowKey: "attempt-released-1",
-      rank: 1,
+      rank: 11,
       isCurrentUser: false,
       userName: "Aarav",
       userAvatarUrl: null,
@@ -359,9 +397,9 @@ describe("leaderboard release gating, viewer matching, and privacy", () => {
     })
     expect(entries[1]).toEqual({
       rowKey: "attempt-released-viewer",
-      rank: 2,
+      rank: 12,
       isCurrentUser: true,
-      userName: "Harshit",
+      userName: "Candidate 12",
       userAvatarUrl: null,
       score: 9,
       maxScore: 12,
@@ -375,7 +413,7 @@ describe("leaderboard release gating, viewer matching, and privacy", () => {
 })
 
 describe("CommunityPaperLanding component render contracts", () => {
-  const leaderboard: CommunityLeaderboardEntry[] = [
+  const sampleEntries: CommunityLeaderboardEntry[] = [
     {
       rowKey: "row-1",
       rank: 1,
@@ -390,11 +428,27 @@ describe("CommunityPaperLanding component render contracts", () => {
     },
   ]
 
-  test("logged-out view shows Character Arc brand bar, Copy Link, Sign in to take assessment, and separate instructions", () => {
+  const singlePageLeaderboard: CommunityLeaderboardPage = {
+    items: sampleEntries,
+    total: 1,
+    page: 1,
+    pageSize: LEADERBOARD_PAGE_SIZE,
+    totalPages: 1,
+  }
+
+  const emptyLeaderboard: CommunityLeaderboardPage = {
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: LEADERBOARD_PAGE_SIZE,
+    totalPages: 1,
+  }
+
+  test("logged-out view shows Assessment Leaderboard, single-row flex justify-between taxonomy + author, light mobile heading, and instructions", () => {
     const html = renderToStaticMarkup(
       <CommunityPaperLanding
         paper={{ ...BASE_PAPER, visibility: "unlisted" }}
-        leaderboard={leaderboard}
+        leaderboard={singlePageLeaderboard}
         isAuthorOrInSameWorkspace={false}
         signedIn={false}
       />
@@ -404,11 +458,15 @@ describe("CommunityPaperLanding component render contracts", () => {
     expect(html).toContain("Copy Link")
     expect(html).toContain("Sign in to take assessment")
     expect(html).toContain("Link-only Assessment")
+    expect(html).toContain("Assessment Leaderboard")
+    expect(html).not.toContain("Cohort Leaderboard")
+    expect(html).toContain("justify-between")
+    expect(html).toContain("Algorithms / Graphs, Dynamic Programming")
+    expect(html).toContain("By Harshit")
+    expect(html).not.toContain("By Harshit · Harshit")
     expect(html).toContain("Marks")
     expect(html).not.toContain("Configured marks")
     expect(html).not.toContain("Public Community Paper")
-    expect(html).not.toContain("By Harshit · Harshit")
-    expect(html).toContain("By Harshit")
     expect(html).toContain("Instructions &amp; Rules")
     expect(html).toContain("Read every numerical prompt carefully")
     expect(html).toContain("Timed diagnostic covering shortest paths and DP")
@@ -416,11 +474,55 @@ describe("CommunityPaperLanding component render contracts", () => {
     expect(html).toContain("tabular-nums")
   })
 
+  test("renders paginated leaderboard range and navigation links when total exceeds pageSize", () => {
+    const page2Entries: CommunityLeaderboardEntry[] = [
+      {
+        ...sampleEntries[0]!,
+        rowKey: "row-11",
+        rank: 11,
+        userName: "Riya",
+        isCurrentUser: false,
+      },
+      {
+        ...sampleEntries[0]!,
+        rowKey: "row-12",
+        rank: 12,
+        userName: "Kabir",
+        isCurrentUser: true,
+      },
+    ]
+
+    const html = renderToStaticMarkup(
+      <CommunityPaperLanding
+        paper={BASE_PAPER}
+        leaderboard={{
+          items: page2Entries,
+          total: 12,
+          page: 2,
+          pageSize: 10,
+          totalPages: 2,
+        }}
+        userWorkspaceSlug="personal-harshit"
+        isAuthorOrInSameWorkspace={true}
+        signedIn={true}
+      />
+    )
+
+    expect(html).toContain("#11")
+    expect(html).toContain("#12")
+    expect(html).toContain("12 ranked")
+    expect(html).toContain("11–12 of 12 entries")
+    expect(html).toContain("leaderboardPage=1")
+    expect(html).toContain("leaderboardPage=2")
+    expect(html).toContain("Assessment Leaderboard")
+    expect(html).toContain("entries pages")
+  })
+
   test("signed-in author view prioritizes Open in Workspace without Clone to My Workspace and highlights current user", () => {
     const html = renderToStaticMarkup(
       <CommunityPaperLanding
         paper={BASE_PAPER}
-        leaderboard={leaderboard}
+        leaderboard={singlePageLeaderboard}
         userWorkspaceSlug="personal-harshit"
         isAuthorOrInSameWorkspace={true}
         signedIn={true}
@@ -438,7 +540,7 @@ describe("CommunityPaperLanding component render contracts", () => {
     const html = renderToStaticMarkup(
       <CommunityPaperLanding
         paper={BASE_PAPER}
-        leaderboard={[]}
+        leaderboard={emptyLeaderboard}
         userWorkspaceSlug="learner-ws"
         isAuthorOrInSameWorkspace={false}
         signedIn={true}

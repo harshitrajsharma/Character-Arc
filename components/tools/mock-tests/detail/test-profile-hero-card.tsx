@@ -89,17 +89,27 @@ export function TestProfileHeroCard({
 
   return (
     <AssessmentPanel aria-labelledby="public-assessment-title">
-      <div className="flex min-w-0 flex-col gap-3 p-5 sm:p-6">
+      <div className="flex min-w-0 flex-col gap-2.5 p-4 sm:gap-3 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {type ? <Badge variant="outline">{type.label}</Badge> : null}
-            <Badge variant="secondary">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            {type ? (
+              <Badge
+                variant="outline"
+                className="text-[11px] font-normal sm:text-xs sm:font-medium"
+              >
+                {type.label}
+              </Badge>
+            ) : null}
+            <Badge
+              variant="secondary"
+              className="text-[11px] font-normal sm:text-xs sm:font-medium"
+            >
               <VisibilityIcon className="size-3" aria-hidden="true" />
               {visibility.label}
             </Badge>
           </div>
           {paper.publishedAt ? (
-            <p className="text-xs text-muted-foreground tabular-nums">
+            <p className="text-[11px] text-muted-foreground tabular-nums sm:text-xs">
               Published {formatAttemptDate(paper.publishedAt)}
             </p>
           ) : null}
@@ -107,7 +117,7 @@ export function TestProfileHeroCard({
 
         <h1
           id="public-assessment-title"
-          className="font-heading text-2xl leading-tight font-bold break-words sm:text-3xl"
+          className="font-heading text-lg leading-snug font-semibold break-words sm:text-2xl lg:text-[1.75rem]"
         >
           {paper.title}
         </h1>
@@ -115,22 +125,21 @@ export function TestProfileHeroCard({
         {paper.summary?.trim() ? (
           <RichContent
             html={paper.summary}
-            className="max-w-3xl text-sm leading-relaxed text-muted-foreground"
+            className="max-w-3xl text-[13px] leading-relaxed text-muted-foreground sm:text-sm"
           />
         ) : null}
 
-        {taxonomyLine ? (
-          <p className="text-sm break-words text-muted-foreground">
-            {taxonomyLine}
-          </p>
-        ) : null}
+        <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground sm:text-[13px]">
+          {taxonomyLine ? (
+            <p className="min-w-0 break-words">{taxonomyLine}</p>
+          ) : null}
+          <p className="shrink-0 text-xs">{attribution}</p>
+        </div>
 
-        <p className="text-xs text-muted-foreground">{attribution}</p>
-
-        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 sm:gap-2">
           {metadata.breakdownText ? (
             <span
-              className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-1 text-xs font-medium text-foreground/90 tabular-nums"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-0.5 text-[11px] font-normal text-foreground/90 tabular-nums sm:py-1 sm:text-xs"
               title={metadata.kindBreakdown
                 .map((item) => `${item.count} ${item.fullLabel}`)
                 .join(", ")}
@@ -147,8 +156,8 @@ export function TestProfileHeroCard({
             <span
               className={
                 metadata.hasNegativeMarking
-                  ? "inline-flex items-center gap-1.5 rounded-full border border-brand-amber-line bg-brand-amber-soft px-2.5 py-1 text-xs font-medium text-brand-amber-ink"
-                  : "inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-1 text-xs font-medium text-muted-foreground"
+                  ? "inline-flex items-center gap-1.5 rounded-full border border-brand-amber-line bg-brand-amber-soft px-2.5 py-0.5 text-[11px] font-normal text-brand-amber-ink sm:py-1 sm:text-xs"
+                  : "inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-0.5 text-[11px] font-normal text-muted-foreground sm:py-1 sm:text-xs"
               }
             >
               {metadata.hasNegativeMarking ? (
@@ -166,53 +175,61 @@ export function TestProfileHeroCard({
             </span>
           ) : null}
 
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-1 text-xs font-medium text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-muted/40 px-2.5 py-0.5 text-[11px] font-normal text-muted-foreground sm:py-1 sm:text-xs">
             <CalculatorIcon className="size-3 shrink-0" aria-hidden="true" />
             {metadata.calculatorLabel}
           </span>
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 border-t border-border bg-muted/20 sm:grid-cols-4 [&>div]:min-w-0 [&>div]:border-border [&>div]:p-4 sm:[&>div]:px-6 sm:[&>div+div]:border-l [&>div:nth-child(even)]:border-l [&>div:nth-child(n+3)]:border-t sm:[&>div:nth-child(n+3)]:border-t-0">
+      <dl className="grid grid-cols-2 border-t border-border bg-muted/20 sm:grid-cols-4 [&>div]:min-w-0 [&>div]:border-border [&>div]:p-3.5 sm:[&>div]:px-6 sm:[&>div]:py-4 sm:[&>div+div]:border-l [&>div:nth-child(even)]:border-l [&>div:nth-child(n+3)]:border-t sm:[&>div:nth-child(n+3)]:border-t-0">
         <div>
-          <dt className="text-xs text-muted-foreground">Questions</dt>
-          <dd className="mt-1 text-lg font-semibold tabular-nums">
+          <dt className="text-[11px] text-muted-foreground sm:text-xs">
+            Questions
+          </dt>
+          <dd className="mt-0.5 text-[15px] font-semibold tabular-nums sm:mt-1 sm:text-lg">
             {formatNumber(paper.questionCount)}
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-muted-foreground">Duration</dt>
-          <dd className="mt-1 text-lg font-semibold tabular-nums">
+          <dt className="text-[11px] text-muted-foreground sm:text-xs">
+            Duration
+          </dt>
+          <dd className="mt-0.5 text-[15px] font-semibold tabular-nums sm:mt-1 sm:text-lg">
             {paper.durationMinutes
               ? `${formatNumber(paper.durationMinutes)} min`
               : "Untimed"}
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-muted-foreground">Marks</dt>
-          <dd className="mt-1 text-lg font-semibold tabular-nums">
+          <dt className="text-[11px] text-muted-foreground sm:text-xs">
+            Marks
+          </dt>
+          <dd className="mt-0.5 text-[15px] font-semibold tabular-nums sm:mt-1 sm:text-lg">
             {paper.totalMarks === null ? "—" : formatNumber(paper.totalMarks)}
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-muted-foreground">Cohort attempts</dt>
-          <dd className="mt-1 text-lg font-semibold tabular-nums">
+          <dt className="text-[11px] text-muted-foreground sm:text-xs">
+            Cohort attempts
+          </dt>
+          <dd className="mt-0.5 text-[15px] font-semibold tabular-nums sm:mt-1 sm:text-lg">
             {formatNumber(paper.attemptsCount)}
           </dd>
           {paper.avgScorePercentage !== null ? (
-            <dd className="mt-1 text-xs text-muted-foreground tabular-nums">
+            <dd className="mt-0.5 text-[11px] text-muted-foreground tabular-nums sm:mt-1 sm:text-xs">
               Average score: {formatNumber(paper.avgScorePercentage)}%
             </dd>
           ) : null}
         </div>
       </dl>
 
-      <div className="flex flex-col gap-3 border-t border-border p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="flex flex-col gap-3 border-t border-border p-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
         <div className="min-w-0 space-y-1.5">
           <p className="text-xs leading-relaxed text-muted-foreground">
             {helperCopy}
           </p>
-          <p className="flex items-start gap-1.5 text-xs text-muted-foreground lg:hidden">
+          <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground sm:text-xs lg:hidden">
             <MonitorIcon
               className="mt-0.5 size-3.5 shrink-0"
               aria-hidden="true"
@@ -228,7 +245,9 @@ export function TestProfileHeroCard({
                 userWorkspaceSlug,
                 paper.id
               )}
-              className={buttonVariants({ className: "h-11" })}
+              className={buttonVariants({
+                className: "h-10 px-4 text-[13px] sm:h-11 sm:text-sm",
+              })}
             >
               <PlayIcon data-icon="inline-start" aria-hidden="true" />
               Open in Workspace
@@ -238,7 +257,7 @@ export function TestProfileHeroCard({
               {paper.allowCloning ? (
                 <Button
                   variant="outline"
-                  className="h-11"
+                  className="h-10 px-3.5 text-[13px] sm:h-11 sm:px-4 sm:text-sm"
                   disabled={cloning}
                   onClick={onCloneAndStart}
                 >
@@ -251,7 +270,7 @@ export function TestProfileHeroCard({
                 assessmentId={paper.id}
                 community
                 label="Take Assessment"
-                className="h-11"
+                className="h-10 px-4 text-[13px] sm:h-11 sm:text-sm"
               />
             </>
           ) : signedIn ? (
@@ -259,7 +278,7 @@ export function TestProfileHeroCard({
               href="/tools"
               className={buttonVariants({
                 variant: "outline",
-                className: "h-11",
+                className: "h-10 px-4 text-[13px] sm:h-11 sm:text-sm",
               })}
             >
               Explore Assessments Tools
@@ -267,7 +286,9 @@ export function TestProfileHeroCard({
           ) : (
             <Link
               href={`/login?next=${encodeURIComponent(workspaceRoutes.mockTests.share(paper.id))}`}
-              className={buttonVariants({ className: "h-11" })}
+              className={buttonVariants({
+                className: "h-10 px-4 text-[13px] sm:h-11 sm:text-sm",
+              })}
             >
               Sign in to take assessment
             </Link>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState, useTransition } from "react"
+import { Suspense, useEffect, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner"
 
 import { CharacterArcMark } from "@/components/brand/character-arc-logo"
+import { UrlPagination } from "@/components/shared/url-pagination"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
@@ -27,7 +28,7 @@ import {
 import { formatAttemptDate } from "@/lib/dates/attempt-date"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import type {
-  CommunityLeaderboardEntry,
+  CommunityLeaderboardPage,
   CommunityPaperDetailView,
 } from "@/lib/tools/definitions/mock-tests/repository"
 import { cloneAssessmentAction } from "@/lib/tools/mock-tests/actions/assessment-actions"
@@ -72,7 +73,7 @@ export function CommunityPaperLanding({
   signedIn,
 }: {
   paper: CommunityPaperDetailView
-  leaderboard: CommunityLeaderboardEntry[]
+  leaderboard: CommunityLeaderboardPage
   userWorkspaceSlug?: string
   isAuthorOrInSameWorkspace: boolean
   signedIn: boolean
@@ -147,40 +148,43 @@ export function CommunityPaperLanding({
   const instructionsText = paper.instructions?.trim() ?? ""
 
   return (
-    <div className="space-y-8 pb-12 font-sans text-foreground antialiased">
+    <div className="space-y-6 pb-10 font-sans text-foreground antialiased sm:space-y-8 sm:pb-12">
       {/* Top navigation / public brand header */}
-      <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+      <header className="flex min-w-0 flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         {signedIn ? (
           <Link
             href={backHref}
-            className="inline-flex min-h-11 items-center gap-2 rounded-full px-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:min-h-9"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:gap-2 sm:text-sm"
           >
-            <ArrowLeftIcon className="size-4" aria-hidden="true" />
+            <ArrowLeftIcon className="size-3.5 sm:size-4" aria-hidden="true" />
             <span>Back to Assessments</span>
           </Link>
         ) : (
           <Link
             href="/"
-            className="inline-flex min-h-11 items-center gap-2.5 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/40 sm:min-h-9"
+            className="inline-flex min-h-9 items-center gap-2 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/40 sm:gap-2.5"
             aria-label="Character Arc home"
           >
             <CharacterArcMark />
-            <span className="font-heading text-base font-semibold tracking-tight text-foreground">
+            <span className="font-heading text-sm font-semibold tracking-tight text-foreground sm:text-base">
               Character Arc
             </span>
           </Link>
         )}
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="h-11 gap-1.5 rounded-full px-3.5 text-xs font-medium sm:h-9"
+            className="h-9 gap-1.5 rounded-full px-3 text-xs font-medium"
             onClick={handleCopyLink}
           >
             {copied ? (
-              <CheckIcon className="size-3.5 text-success-ink" aria-hidden="true" />
+              <CheckIcon
+                className="size-3.5 text-success-ink"
+                aria-hidden="true"
+              />
             ) : (
               <Link2Icon className="size-3.5" aria-hidden="true" />
             )}
@@ -192,7 +196,7 @@ export function CommunityPaperLanding({
               className={buttonVariants({
                 variant: "ghost",
                 size: "sm",
-                className: "h-11 rounded-full px-3.5 text-xs font-medium sm:h-9",
+                className: "h-9 rounded-full px-3 text-xs font-medium",
               })}
             >
               Sign in
@@ -219,7 +223,7 @@ export function CommunityPaperLanding({
           onOpenChange={setInstructionsOpen}
         >
           <AssessmentPanel aria-labelledby="share-instructions-heading">
-            <CollapsibleTrigger className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors outline-none hover:bg-muted/30 focus-visible:ring-3 focus-visible:ring-ring/30 sm:px-6">
+            <CollapsibleTrigger className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors outline-none hover:bg-muted/30 focus-visible:ring-3 focus-visible:ring-ring/30 sm:px-6 sm:py-3.5">
               <div className="flex min-w-0 items-center gap-2">
                 <FileTextIcon
                   className="size-4 shrink-0 text-brand-violet-ink"
@@ -227,7 +231,7 @@ export function CommunityPaperLanding({
                 />
                 <h2
                   id="share-instructions-heading"
-                  className="font-heading text-base font-semibold tracking-tight"
+                  className="font-heading text-sm font-semibold tracking-tight sm:text-base"
                 >
                   Instructions &amp; Rules
                 </h2>
@@ -245,11 +249,11 @@ export function CommunityPaperLanding({
             </CollapsibleTrigger>
             <CollapsibleContent
               keepMounted
-              className="border-t border-border px-4 py-4 data-closed:hidden sm:px-6 sm:py-5"
+              className="border-t border-border px-4 py-3.5 data-closed:hidden sm:px-6 sm:py-5"
             >
               <AssessmentInstructionContent
                 content={instructionsText}
-                className="max-w-3xl text-sm leading-relaxed text-muted-foreground [&_h1]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_strong]:text-foreground"
+                className="max-w-3xl text-[13px] leading-relaxed text-muted-foreground sm:text-sm [&_h1]:text-foreground [&_h2]:text-foreground [&_h3]:text-foreground [&_strong]:text-foreground"
               />
             </CollapsibleContent>
           </AssessmentPanel>
@@ -258,11 +262,14 @@ export function CommunityPaperLanding({
 
       {/* Syllabus & section structure */}
       {sectionStats.sections.length > 0 ? (
-        <section aria-labelledby="share-sections-heading" className="space-y-4">
+        <section
+          aria-labelledby="share-sections-heading"
+          className="space-y-3 sm:space-y-4"
+        >
           <div className="flex items-center justify-between gap-3">
             <h2
               id="share-sections-heading"
-              className="flex items-center gap-2 font-heading text-base font-semibold tracking-tight sm:text-lg"
+              className="flex items-center gap-2 font-heading text-[15px] font-semibold tracking-tight sm:text-lg"
             >
               <LayersIcon
                 className="size-4 shrink-0 text-brand-violet-ink"
@@ -270,31 +277,31 @@ export function CommunityPaperLanding({
               />
               <span>Syllabus &amp; Section Structure</span>
             </h2>
-            <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums sm:text-xs">
               {sectionStats.sections.length}{" "}
               {sectionStats.sections.length === 1 ? "section" : "sections"}
             </span>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-2.5 sm:grid-cols-2 sm:gap-3">
             {sectionStats.sections.map((section, idx) => (
               <div
                 key={section.key || idx}
-                className="flex min-w-0 flex-col justify-between gap-2.5 rounded-2xl border border-border bg-card p-4"
+                className="flex min-w-0 flex-col justify-between gap-2 rounded-2xl border border-border bg-card p-3.5 sm:gap-2.5 sm:p-4"
               >
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs tracking-wider text-muted-foreground uppercase tabular-nums">
+                    <span className="font-mono text-[11px] tracking-wider text-muted-foreground uppercase tabular-nums sm:text-xs">
                       Section {idx + 1}
                     </span>
-                    <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums sm:text-xs">
                       {formatNumber(section.questionCount)}{" "}
                       {section.questionCount === 1 ? "Q" : "Qs"} ·{" "}
                       {formatNumber(section.totalMarks)}{" "}
                       {section.totalMarks === 1 ? "Mark" : "Marks"}
                     </span>
                   </div>
-                  <h3 className="text-sm font-semibold break-words text-foreground">
+                  <h3 className="text-[13px] font-medium break-words text-foreground sm:text-sm sm:font-semibold">
                     {section.title}
                   </h3>
                   {section.description ? (
@@ -305,7 +312,7 @@ export function CommunityPaperLanding({
                 </div>
 
                 {section.hasNegativeMarking ? (
-                  <p className="inline-flex items-center gap-1 text-xs font-medium text-brand-amber-ink">
+                  <p className="inline-flex items-center gap-1 text-[11px] font-medium text-brand-amber-ink sm:text-xs">
                     <AlertTriangleIcon
                       className="size-3 shrink-0"
                       aria-hidden="true"
@@ -329,38 +336,42 @@ export function CommunityPaperLanding({
         </section>
       ) : null}
 
-      {/* Cohort Leaderboard */}
-      <section aria-labelledby="share-leaderboard-heading" className="space-y-4">
+      {/* Assessment Leaderboard */}
+      <section
+        aria-labelledby="share-leaderboard-heading"
+        className="space-y-3 sm:space-y-4"
+      >
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2
               id="share-leaderboard-heading"
-              className="flex items-center gap-2 font-heading text-base font-semibold tracking-tight sm:text-lg"
+              tabIndex={-1}
+              className="flex scroll-mt-10 items-center gap-2 font-heading text-[15px] font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-lg"
             >
               <TrophyIcon
                 className="size-4 shrink-0 text-brand-amber-ink"
                 aria-hidden="true"
               />
-              <span>Cohort Leaderboard</span>
+              <span>Assessment Leaderboard</span>
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
               Released scores from candidates who opted into public rankings.
             </p>
           </div>
-          {leaderboard.length > 0 ? (
-            <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-              {formatNumber(leaderboard.length)} ranked
+          {leaderboard.total > 0 ? (
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums sm:text-xs">
+              {formatNumber(leaderboard.total)} ranked
             </span>
           ) : null}
         </div>
 
-        {leaderboard.length === 0 ? (
-          <AssessmentPanel className="p-8 text-center sm:p-10">
+        {leaderboard.total === 0 || leaderboard.items.length === 0 ? (
+          <AssessmentPanel className="p-7 text-center sm:p-10">
             <AwardIcon
-              className="mx-auto mb-3 size-8 text-muted-foreground/60"
+              className="mx-auto mb-2.5 size-7 text-muted-foreground/60 sm:mb-3 sm:size-8"
               aria-hidden="true"
             />
-            <h3 className="text-sm font-semibold text-foreground">
+            <h3 className="text-[13px] font-semibold text-foreground sm:text-sm">
               No ranked attempts yet
             </h3>
             <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">
@@ -369,96 +380,107 @@ export function CommunityPaperLanding({
             </p>
           </AssessmentPanel>
         ) : (
-          <AssessmentPanel className="divide-y divide-border">
-            <div className="hidden bg-muted/40 px-6 py-3 font-mono text-[11px] font-medium tracking-wider text-muted-foreground uppercase sm:grid sm:grid-cols-[72px_minmax(0,1.5fr)_130px_100px_120px] sm:items-center sm:gap-4">
-              <div>Rank</div>
-              <div>Candidate</div>
-              <div className="text-right">Score</div>
-              <div className="text-right">Time taken</div>
-              <div className="text-right">Attempt date</div>
-            </div>
-
-            {leaderboard.map((entry) => (
-              <div
-                key={entry.rowKey}
-                data-current-user={entry.isCurrentUser ? "true" : undefined}
-                className={cn(
-                  "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3.5 text-sm transition-colors sm:grid-cols-[72px_minmax(0,1.5fr)_130px_100px_120px] sm:gap-4 sm:px-6",
-                  entry.isCurrentUser
-                    ? "bg-brand-violet-soft/60 ring-1 ring-inset ring-brand-violet-line"
-                    : "hover:bg-muted/20"
-                )}
-              >
-                {/* Rank badge */}
-                <div className="shrink-0">
-                  <span
-                    className={cn(
-                      "inline-flex size-7 items-center justify-center rounded-full border font-mono text-xs tabular-nums",
-                      entry.rank <= 3 ? "font-semibold" : "font-medium",
-                      rankBadgeClasses(entry.rank)
-                    )}
-                  >
-                    #{entry.rank}
-                  </span>
-                </div>
-
-                {/* Candidate avatar + name */}
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
-                    {entry.userAvatarUrl ? (
-                      <img
-                        src={entry.userAvatarUrl}
-                        alt={entry.userName}
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      entry.userName.slice(0, 2).toUpperCase()
-                    )}
-                  </div>
-                  <span className="truncate font-medium text-foreground">
-                    {entry.userName}
-                  </span>
-                  {entry.isCurrentUser ? (
-                    <Badge
-                      variant="secondary"
-                      className="shrink-0 border border-brand-violet-line bg-brand-violet-soft px-1.5 py-0 text-[11px] font-semibold text-brand-violet-ink"
-                    >
-                      You
-                    </Badge>
-                  ) : null}
-                </div>
-
-                {/* Score */}
-                <div className="text-right font-mono tabular-nums sm:text-sm">
-                  <span className="font-semibold text-foreground">
-                    {entry.score === null ? "—" : formatNumber(entry.score)}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {entry.maxScore !== null
-                      ? ` / ${formatNumber(entry.maxScore)}`
-                      : ""}
-                  </span>
-                  {entry.percentage !== null ? (
-                    <span className="ml-1.5 text-xs font-semibold text-success-ink">
-                      ({entry.percentage}%)
-                    </span>
-                  ) : null}
-                </div>
-
-                {/* Time & Date: grouped in row 2 on mobile (< sm), unboxed to cols 4 & 5 on sm+ */}
-                <div className="col-span-2 col-start-2 flex items-center gap-2 font-mono text-xs text-muted-foreground tabular-nums sm:contents">
-                  <span className="sm:text-right">
-                    {formatLeaderboardDuration(entry.timeSpentSeconds)}
-                  </span>
-                  <span aria-hidden="true" className="sm:hidden">
-                    ·
-                  </span>
-                  <span className="sm:text-right">
-                    {formatLeaderboardDate(entry.submittedAt)}
-                  </span>
-                </div>
+          <AssessmentPanel>
+            <div className="divide-y divide-border">
+              <div className="hidden bg-muted/40 px-6 py-3 font-mono text-[11px] font-medium tracking-wider text-muted-foreground uppercase sm:grid sm:grid-cols-[72px_minmax(0,1.5fr)_130px_100px_120px] sm:items-center sm:gap-4">
+                <div>Rank</div>
+                <div>Candidate</div>
+                <div className="text-right">Score</div>
+                <div className="text-right">Time taken</div>
+                <div className="text-right">Attempt date</div>
               </div>
-            ))}
+
+              {leaderboard.items.map((entry) => (
+                <div
+                  key={entry.rowKey}
+                  data-current-user={entry.isCurrentUser ? "true" : undefined}
+                  className={cn(
+                    "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 px-3.5 py-3 text-[13px] transition-colors sm:grid-cols-[72px_minmax(0,1.5fr)_130px_100px_120px] sm:gap-4 sm:px-6 sm:py-3.5 sm:text-sm",
+                    entry.isCurrentUser
+                      ? "bg-brand-violet-soft/60 ring-1 ring-inset ring-brand-violet-line"
+                      : "hover:bg-muted/20"
+                  )}
+                >
+                  {/* Rank badge */}
+                  <div className="shrink-0">
+                    <span
+                      className={cn(
+                        "inline-flex size-6 items-center justify-center rounded-full border font-mono text-[11px] tabular-nums sm:size-7 sm:text-xs",
+                        entry.rank <= 3 ? "font-semibold" : "font-medium",
+                        rankBadgeClasses(entry.rank)
+                      )}
+                    >
+                      #{entry.rank}
+                    </span>
+                  </div>
+
+                  {/* Candidate avatar + name */}
+                  <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+                    <div className="flex size-5.5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-[9px] font-semibold text-muted-foreground sm:size-6 sm:text-[10px]">
+                      {entry.userAvatarUrl ? (
+                        <img
+                          src={entry.userAvatarUrl}
+                          alt={entry.userName}
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        entry.userName.slice(0, 2).toUpperCase()
+                      )}
+                    </div>
+                    <span className="truncate font-medium text-foreground">
+                      {entry.userName}
+                    </span>
+                    {entry.isCurrentUser ? (
+                      <Badge
+                        variant="secondary"
+                        className="shrink-0 border border-brand-violet-line bg-brand-violet-soft px-1.5 py-0 text-[10px] font-medium text-brand-violet-ink sm:text-[11px] sm:font-semibold"
+                      >
+                        You
+                      </Badge>
+                    ) : null}
+                  </div>
+
+                  {/* Score */}
+                  <div className="text-right font-mono text-xs tabular-nums sm:text-sm">
+                    <span className="font-semibold text-foreground">
+                      {entry.score === null ? "—" : formatNumber(entry.score)}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground sm:text-xs">
+                      {entry.maxScore !== null
+                        ? ` / ${formatNumber(entry.maxScore)}`
+                        : ""}
+                    </span>
+                    {entry.percentage !== null ? (
+                      <span className="ml-1 text-[11px] font-medium text-success-ink sm:ml-1.5 sm:text-xs sm:font-semibold">
+                        ({entry.percentage}%)
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {/* Time & Date: grouped in row 2 on mobile (< sm), unboxed to cols 4 & 5 on sm+ */}
+                  <div className="col-span-2 col-start-2 flex items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums sm:contents sm:text-xs">
+                    <span className="sm:text-right">
+                      {formatLeaderboardDuration(entry.timeSpentSeconds)}
+                    </span>
+                    <span aria-hidden="true" className="sm:hidden">
+                      ·
+                    </span>
+                    <span className="sm:text-right">
+                      {formatLeaderboardDate(entry.submittedAt)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <Suspense fallback={null}>
+              <UrlPagination
+                pagination={leaderboard}
+                pathname={workspaceRoutes.mockTests.share(paper.id)}
+                queryKey="leaderboardPage"
+                unit="entries"
+                headingId="share-leaderboard-heading"
+              />
+            </Suspense>
           </AssessmentPanel>
         )}
       </section>

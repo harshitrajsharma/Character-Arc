@@ -1,6 +1,8 @@
 import type { Prisma } from "@/generated/prisma/client"
 import { sharedPaperWhere } from "@/lib/tools/mock-tests/community-access"
 
+export const LEADERBOARD_PAGE_SIZE = 10
+
 type NumericLike = { toString(): string } | number | null
 
 export type LeaderboardAttemptRecord = {
@@ -30,10 +32,41 @@ export type MappedLeaderboardEntry = {
   submittedAt: string | null
 }
 
+export type CommunityLeaderboardPage = {
+  items: MappedLeaderboardEntry[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+}
+
 function toNumeric(value: NumericLike): number | null {
   if (value === null || value === undefined) return null
   const parsed = Number(value.toString())
   return Number.isFinite(parsed) ? parsed : null
+}
+
+/**
+ * Computes bounded leaderboard pagination metadata and offset for a total entry count.
+ */
+export function leaderboardPageBounds(requested: unknown, total: number) {
+  const numeric =
+    typeof requested === "number"
+      ? requested
+      : typeof requested === "string" && /^\d+$/.test(requested.trim())
+        ? Number(requested.trim())
+        : 1
+  const totalPages = Math.max(1, Math.ceil(total / LEADERBOARD_PAGE_SIZE))
+  const page = Math.min(
+    totalPages,
+    Number.isSafeInteger(numeric) && numeric > 0 ? numeric : 1
+  )
+  return {
+    page,
+    pageSize: LEADERBOARD_PAGE_SIZE,
+    totalPages,
+    skip: (page - 1) * LEADERBOARD_PAGE_SIZE,
+  }
 }
 
 /**
@@ -80,11 +113,13 @@ export function buildCommunityLeaderboardWhere(
 export function mapCommunityLeaderboardEntries(
   attempts: LeaderboardAttemptRecord[],
   viewerUserId?: string,
-  now = new Date()
+  now = new Date(),
+  rankOffset = 0
 ): MappedLeaderboardEntry[] {
   return attempts
     .filter((att) => isLeaderboardAttemptReleased(att.version, now))
     .map((att, index) => {
+      const rank = rankOffset + index + 1
       const score = toNumeric(att.score)
       const maxScore = toNumeric(att.maxScore)
       const percentage =
@@ -94,9 +129,9 @@ export function mapCommunityLeaderboardEntries(
 
       return {
         rowKey: att.id,
-        rank: index + 1,
+        rank,
         isCurrentUser: Boolean(viewerUserId && att.userId === viewerUserId),
-        userName: att.user.displayName ?? `Candidate ${index + 1}`,
+        userName: att.user.displayName ?? `Candidate ${rank}`,
         userAvatarUrl: att.user.avatarUrl ?? null,
         score,
         maxScore,

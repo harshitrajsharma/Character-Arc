@@ -7,8 +7,11 @@ import { requireVerifiedClaims } from "@/lib/auth/session"
 import { prisma } from "@/lib/prisma"
 import { sharedPaperWhere } from "@/lib/tools/mock-tests/community-access"
 import {
+  LEADERBOARD_PAGE_SIZE,
   buildCommunityLeaderboardWhere,
+  leaderboardPageBounds,
   mapCommunityLeaderboardEntries,
+  type CommunityLeaderboardPage,
   type MappedLeaderboardEntry,
 } from "@/lib/tools/mock-tests/community-leaderboard-query"
 import { Prisma } from "@/generated/prisma/client"
@@ -75,6 +78,7 @@ export type CommunityMockTestItem = {
 }
 
 export type CommunityLeaderboardEntry = MappedLeaderboardEntry
+export type { CommunityLeaderboardPage }
 
 export type RecentAttemptItem = {
   id: string
@@ -1582,14 +1586,34 @@ export const getCommunityPaperDetail = cache(
 export const getCommunityPaperLeaderboard = cache(
   async (
     assessmentId: string,
-    viewerUserId?: string
-  ): Promise<CommunityLeaderboardEntry[]> => {
+    viewerUserId?: string,
+    requestedPage?: unknown
+  ): Promise<CommunityLeaderboardPage> => {
     const parsed = z.string().uuid().safeParse(assessmentId)
-    if (!parsed.success) return []
+    if (!parsed.success) {
+      return {
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: LEADERBOARD_PAGE_SIZE,
+        totalPages: 1,
+      }
+    }
 
     const now = new Date()
+    const where = buildCommunityLeaderboardWhere(assessmentId, now)
+
+    const total = await prisma.attempt.count({ where })
+    const { page, pageSize, totalPages, skip } = leaderboardPageBounds(
+      requestedPage,
+      total
+    )
+    if (!total) {
+      return { items: [], total: 0, page: 1, pageSize, totalPages: 1 }
+    }
+
     const attempts = await prisma.attempt.findMany({
-      where: buildCommunityLeaderboardWhere(assessmentId, now),
+      where,
       select: {
         id: true,
         userId: true,
@@ -1615,9 +1639,16 @@ export const getCommunityPaperLeaderboard = cache(
         { submittedAt: "asc" },
         { id: "asc" },
       ],
-      take: 25,
+      skip,
+      take: pageSize,
     })
 
-    return mapCommunityLeaderboardEntries(attempts, viewerUserId, now)
+    return {
+      items: mapCommunityLeaderboardEntries(attempts, viewerUserId, now, skip),
+      total,
+      page,
+      pageSize,
+      totalPages,
+    }
   }
 )
