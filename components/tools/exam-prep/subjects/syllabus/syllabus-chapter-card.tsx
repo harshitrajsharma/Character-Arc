@@ -2,6 +2,7 @@
 
 import {
   memo,
+  useMemo,
   useState,
   useRef,
   useCallback,
@@ -249,6 +250,23 @@ export const SyllabusChapterCard = memo(function SyllabusChapterCard({
     }
   }
 
+  const handleChapterActionsUpdate = useCallback(
+    (update: SyllabusItemUpdate) => onChapterUpdate(chapter.id, update),
+    [onChapterUpdate, chapter.id]
+  )
+  const handleChapterActionsDelete = useCallback(
+    () => onChapterDelete(chapter.id),
+    [onChapterDelete, chapter.id]
+  )
+  const handleOpenSchedulePlanner = useCallback(
+    () => setIsSchedulePlannerOpen(true),
+    []
+  )
+  const topicIds = useMemo(
+    () => chapter.topics.map((topic) => topic.id),
+    [chapter.topics]
+  )
+
   return (
     <Card
       ref={setCombinedRef}
@@ -353,9 +371,9 @@ export const SyllabusChapterCard = memo(function SyllabusChapterCard({
             hoverGroup="chapter"
             name={chapter.name}
             important={chapter.important}
-            onUpdate={(update) => onChapterUpdate(chapter.id, update)}
-            onDelete={() => onChapterDelete(chapter.id)}
-            onScheduleTest={() => setIsSchedulePlannerOpen(true)}
+            onUpdate={handleChapterActionsUpdate}
+            onDelete={handleChapterActionsDelete}
+            onScheduleTest={handleOpenSchedulePlanner}
           />
         </div>
       </CardHeader>
@@ -394,26 +412,25 @@ export const SyllabusChapterCard = memo(function SyllabusChapterCard({
                   onDragEnd={handleTopicDragEnd}
                 >
                   <SortableContext
-                    items={chapter.topics.map((topic) => topic.id)}
+                    items={topicIds}
                     strategy={verticalListSortingStrategy}
                   >
                     <div className="flex flex-col gap-2">
                       {chapter.topics.map((topic) => (
                         <SyllabusTopicRow
                           key={topic.id}
+                          chapterId={chapter.id}
                           topic={topic}
                           progressPolicy={progressPolicy}
                           stage={stage}
                           pending={pendingTopicIds.has(topic.id)}
-                          navigationTarget={navigationTarget}
+                          isNavigationTarget={
+                            navigationTarget?.topicId === topic.id
+                          }
                           onNavigationComplete={onNavigationComplete}
-                          onProgress={(selectedTopic, value) =>
-                            onTopicProgress(chapter.id, selectedTopic, value)
-                          }
-                          onUpdate={(update) =>
-                            onTopicUpdate(chapter.id, topic.id, update)
-                          }
-                          onDelete={() => onTopicDelete(chapter.id, topic.id)}
+                          onProgress={onTopicProgress}
+                          onUpdate={onTopicUpdate}
+                          onDelete={onTopicDelete}
                         />
                       ))}
                     </div>

@@ -164,6 +164,59 @@ function invalidInput(message: string): never {
   throw new ToolActionExecutionError(message, "INVALID_INPUT")
 }
 
+async function applyDiffChildOrder(
+  tx: Prisma.TransactionClient,
+  args: {
+    relations: Array<{
+      id: string
+      toBlockId: string
+      position?: number
+      toBlock: { allowAgentAccess: boolean }
+    }>
+    orderedTargetIds: string[]
+    isAgent: boolean
+    hiddenErrorMessage: string
+    mismatchErrorMessage: string
+  }
+) {
+  if (
+    args.isAgent &&
+    args.relations.some((rel) => !rel.toBlock.allowAgentAccess)
+  ) {
+    throw new ToolActionExecutionError(args.hiddenErrorMessage, "FORBIDDEN")
+  }
+
+  const relationByTargetId = new Map(
+    args.relations.map((rel) => [rel.toBlockId, rel])
+  )
+  if (
+    new Set(args.orderedTargetIds).size !== args.orderedTargetIds.length ||
+    relationByTargetId.size !== args.orderedTargetIds.length ||
+    args.orderedTargetIds.some((id) => !relationByTargetId.has(id))
+  ) {
+    invalidInput(args.mismatchErrorMessage)
+  }
+
+  const updates: Array<{ id: string; position: number }> = []
+  for (let position = 0; position < args.orderedTargetIds.length; position += 1) {
+    const rel = relationByTargetId.get(args.orderedTargetIds[position])!
+    if (rel.position !== position) {
+      updates.push({ id: rel.id, position })
+    }
+  }
+
+  if (updates.length > 0) {
+    await Promise.all(
+      updates.map((update) =>
+        tx.blockRelation.update({
+          where: { id: update.id },
+          data: { position: update.position },
+        })
+      )
+    )
+  }
+}
+
 export function parseSyllabusApplyInput(rawInput: unknown): {
   examId: string | null
   subjectId: string | null
@@ -1095,38 +1148,20 @@ export async function applyExamPrepSyllabusInTransaction(
           select: {
             id: true,
             toBlockId: true,
+            position: true,
             toBlock: { select: { allowAgentAccess: true } },
           },
         })
 
-        if (isAgent && relations.some((rel) => !rel.toBlock.allowAgentAccess)) {
-          throw new ToolActionExecutionError(
+        await applyDiffChildOrder(tx, {
+          relations,
+          orderedTargetIds: orderedChapterIds,
+          isAgent,
+          hiddenErrorMessage:
             "Cannot reorder chapters while agent-hidden chapters exist.",
-            "FORBIDDEN"
-          )
-        }
-
-        const relationByChapterId = new Map(
-          relations.map((rel) => [rel.toBlockId, rel.id])
-        )
-        if (
-          new Set(orderedChapterIds).size !== orderedChapterIds.length ||
-          relationByChapterId.size !== orderedChapterIds.length ||
-          orderedChapterIds.some((id) => !relationByChapterId.has(id))
-        ) {
-          invalidInput(
-            "The submitted chapterRefs do not match the active chapters in this subject."
-          )
-        }
-
-        await Promise.all(
-          orderedChapterIds.map((id, position) =>
-            tx.blockRelation.update({
-              where: { id: relationByChapterId.get(id)! },
-              data: { position },
-            })
-          )
-        )
+          mismatchErrorMessage:
+            "The submitted chapterRefs do not match the active chapters in this subject.",
+        })
 
         touchedBlockIds.add(targetSubjectId)
         break
@@ -1182,38 +1217,20 @@ export async function applyExamPrepSyllabusInTransaction(
           select: {
             id: true,
             toBlockId: true,
+            position: true,
             toBlock: { select: { allowAgentAccess: true } },
           },
         })
 
-        if (isAgent && relations.some((rel) => !rel.toBlock.allowAgentAccess)) {
-          throw new ToolActionExecutionError(
+        await applyDiffChildOrder(tx, {
+          relations,
+          orderedTargetIds: orderedTopicIds,
+          isAgent,
+          hiddenErrorMessage:
             "Cannot reorder topics while agent-hidden topics exist.",
-            "FORBIDDEN"
-          )
-        }
-
-        const relationByTopicId = new Map(
-          relations.map((rel) => [rel.toBlockId, rel.id])
-        )
-        if (
-          new Set(orderedTopicIds).size !== orderedTopicIds.length ||
-          relationByTopicId.size !== orderedTopicIds.length ||
-          orderedTopicIds.some((id) => !relationByTopicId.has(id))
-        ) {
-          invalidInput(
-            "The submitted topicRefs do not match the active topics in this chapter."
-          )
-        }
-
-        await Promise.all(
-          orderedTopicIds.map((id, position) =>
-            tx.blockRelation.update({
-              where: { id: relationByTopicId.get(id)! },
-              data: { position },
-            })
-          )
-        )
+          mismatchErrorMessage:
+            "The submitted topicRefs do not match the active topics in this chapter.",
+        })
 
         touchedBlockIds.add(targetChapterId)
         break
@@ -1236,38 +1253,20 @@ export async function applyExamPrepSyllabusInTransaction(
           select: {
             id: true,
             toBlockId: true,
+            position: true,
             toBlock: { select: { allowAgentAccess: true } },
           },
         })
 
-        if (isAgent && relations.some((rel) => !rel.toBlock.allowAgentAccess)) {
-          throw new ToolActionExecutionError(
+        await applyDiffChildOrder(tx, {
+          relations,
+          orderedTargetIds: op.subjectIds,
+          isAgent,
+          hiddenErrorMessage:
             "Cannot reorder subjects while agent-hidden subjects exist.",
-            "FORBIDDEN"
-          )
-        }
-
-        const relationBySubjectId = new Map(
-          relations.map((rel) => [rel.toBlockId, rel.id])
-        )
-        if (
-          new Set(op.subjectIds).size !== op.subjectIds.length ||
-          relationBySubjectId.size !== op.subjectIds.length ||
-          op.subjectIds.some((id) => !relationBySubjectId.has(id))
-        ) {
-          invalidInput(
-            "The submitted subjectIds do not match the active subjects attached to this exam."
-          )
-        }
-
-        await Promise.all(
-          op.subjectIds.map((id, position) =>
-            tx.blockRelation.update({
-              where: { id: relationBySubjectId.get(id)! },
-              data: { position },
-            })
-          )
-        )
+          mismatchErrorMessage:
+            "The submitted subjectIds do not match the active subjects attached to this exam.",
+        })
 
         touchedBlockIds.add(examId!)
         break

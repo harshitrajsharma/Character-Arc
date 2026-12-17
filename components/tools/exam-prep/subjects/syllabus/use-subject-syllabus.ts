@@ -41,9 +41,11 @@ export function useSubjectSyllabus(
   const setStage = onStageChange
   const chapters = subject.chapters
   const chaptersRef = useRef(chapters)
+  const stageRef = useRef(stage)
   useLayoutEffect(() => {
     chaptersRef.current = chapters
-  }, [chapters])
+    stageRef.current = stage
+  }, [chapters, stage])
   const [pendingTopicsByChapter, setPendingTopicsByChapter] = useState<
     ReadonlyMap<string, ReadonlySet<string>>
   >(() => new Map())
@@ -63,37 +65,41 @@ export function useSubjectSyllabus(
     [updateChapters]
   )
 
-  async function handleChapterDragEnd(event: DragEndEvent) {
-    if (!event.over || event.active.id === event.over.id) return
-    const oldIndex = chapters.findIndex(
-      (chapter) => chapter.id === event.active.id
-    )
-    const newIndex = chapters.findIndex(
-      (chapter) => chapter.id === event.over?.id
-    )
-    if (oldIndex < 0 || newIndex < 0) return
-
-    const previousChapters = chapters
-    const nextChapters = arrayMove(chapters, oldIndex, newIndex).map(
-      (chapter, position) => ({ ...chapter, position })
-    )
-    updateChapters(nextChapters)
-
-    try {
-      await reorderChaptersAction({
-        workspaceSlug,
-        subjectId: subject.id,
-        chapterIds: nextChapters.map((chapter) => chapter.id),
-      })
-    } catch (error) {
-      updateChapters(previousChapters)
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Could not save the chapter order."
+  const handleChapterDragEnd = useCallback(
+    async (event: DragEndEvent) => {
+      if (!event.over || event.active.id === event.over.id) return
+      const currentChapters = chaptersRef.current
+      const oldIndex = currentChapters.findIndex(
+        (chapter) => chapter.id === event.active.id
       )
-    }
-  }
+      const newIndex = currentChapters.findIndex(
+        (chapter) => chapter.id === event.over?.id
+      )
+      if (oldIndex < 0 || newIndex < 0) return
+
+      const previousChapters = currentChapters
+      const nextChapters = arrayMove(currentChapters, oldIndex, newIndex).map(
+        (chapter, position) => ({ ...chapter, position })
+      )
+      updateChapters(nextChapters)
+
+      try {
+        await reorderChaptersAction({
+          workspaceSlug,
+          subjectId: subject.id,
+          chapterIds: nextChapters.map((chapter) => chapter.id),
+        })
+      } catch (error) {
+        updateChapters(previousChapters)
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Could not save the chapter order."
+        )
+      }
+    },
+    [subject.id, updateChapters, workspaceSlug]
+  )
 
   const handleChapterUpdate = useCallback(
     async (chapterId: string, update: SyllabusItemUpdate) => {
@@ -262,6 +268,23 @@ export function useSubjectSyllabus(
     []
   )
 
+  const setTopicPendingState = useCallback(
+    (chapterId: string, topicId: string, isPending: boolean) => {
+      setPendingTopicsByChapter((current) => {
+        const existing = current.get(chapterId)
+        if ((existing?.has(topicId) ?? false) === isPending) return current
+        const topicIds = new Set(existing)
+        if (isPending) topicIds.add(topicId)
+        else topicIds.delete(topicId)
+        const next = new Map(current)
+        if (topicIds.size > 0) next.set(chapterId, topicIds)
+        else next.delete(chapterId)
+        return next
+      })
+    },
+    []
+  )
+
   const progressQueue = useRef<{
     workspaceSlug: string
     subjectId: string
@@ -307,18 +330,10 @@ export function useSubjectSyllabus(
                     : chapter
                 )
               )
-              setPendingTopicsByChapter((current) => {
-                const existing = current.get(chapterId)
-                if ((existing?.has(topicId) ?? false) === pending)
-                  return current
-                const topicIds = new Set(existing)
-                if (pending) topicIds.add(topicId)
-                else topicIds.delete(topicId)
-                const next = new Map(current)
-                if (topicIds.size > 0) next.set(chapterId, topicIds)
-                else next.delete(chapterId)
-                return next
-              })
+              setTopicPendingState(chapterId, topicId, pending)
+            },
+            clearPending: ({ chapterId, topicId }) => {
+              setTopicPendingState(chapterId, topicId, false)
             },
             reportError: (error) => {
               toast.error(
@@ -335,15 +350,22 @@ export function useSubjectSyllabus(
           }),
         }
       }
+      const activeStage = stageRef.current
       progressQueue.current.enqueue(
         chapterId,
         topic,
-        stage === "learning"
-          ? { stage, value: value === true }
-          : { stage, value: Number(value) }
+        activeStage === "learning"
+          ? { stage: activeStage, value: value === true }
+          : { stage: activeStage, value: Number(value) }
       )
     },
-    [workspaceSlug, subject.id, updateChapters, celebrateLearned, stage]
+    [
+      workspaceSlug,
+      subject.id,
+      updateChapters,
+      setTopicPendingState,
+      celebrateLearned,
+    ]
   )
 
   return {
