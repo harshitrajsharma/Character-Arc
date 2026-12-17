@@ -771,7 +771,7 @@ export function ConsentFlow({
                       </span>
                       <span className="block text-xs leading-relaxed text-muted-foreground">
                         {workspaceAllowsWrite
-                          ? "Read visible exams, subjects, syllabus topics, progress summaries, and assessment listings, plus create study plans and subjects, record topic progress, draft practice assessments, and take or submit attempts. Resource visibility rules and destructive delete blocks stay enforced."
+                          ? "Read visible exams, syllabus context, recommendations, and assessment listings, plus edit your syllabus, record progress and test scores, author questions and assessments, publish private or workspace tests, and take attempts. Resource visibility rules and destructive delete blocks stay enforced."
                           : `Unavailable because your role in ${selectedMembership?.workspace.name ?? "this workspace"} is Viewer (read-only).`}
                       </span>
                     </span>
@@ -833,9 +833,9 @@ export function ConsentFlow({
                         ) : null}
                       </span>
                       <span className="block text-xs leading-relaxed text-muted-foreground">
-                        Read visible exams, subjects, syllabus topics, progress
-                        summaries, and assessment listings only. Cannot create,
-                        modify, or delete records.
+                        Read visible exams, subjects, syllabus topics, study
+                        recommendations, progress summaries, and assessment
+                        listings only. Cannot create, modify, or delete records.
                       </span>
                     </span>
                     <span

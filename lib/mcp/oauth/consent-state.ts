@@ -196,9 +196,10 @@ export function getDefaultConsentCapabilityKeys(
 
 /**
  * Resolves selected capability keys when switching consent mode.
- * When entering write mode with no write scopes checked yet, selects only
- * `defaultSelectedForWrite` write scopes so opt-in authoring groups never
- * auto-enable on Read → Write toggles.
+ * Preserves the user's current read/write selections when non-empty; when
+ * entering write mode with no write capabilities checked yet, selects all
+ * `defaultSelectedForWrite` write capabilities (all OAuth-eligible non-destructive
+ * `mutate` capabilities).
  */
 export function resolveConsentCapabilityKeysForModeChange(args: {
   availableCapabilities: readonly ConsentCapabilityGroup[]

@@ -28,6 +28,14 @@ This document tracks all major architectural milestones, system decisions, tool 
   - Preserved exact `linkage` classification: `"context"` when `examBlockId` is inside `targetIds`, `"exam"` only when `examBlockId === examId`, and `"syllabus"` when matched via shared-subject question targets (including sibling-exam and unlinked papers), with `workspaceId` & active/non-archived checks reinforced across subqueries.
 - **Tests ([`tests/tools/shared-subject-assessment-context.test.ts`](../../tests/tools/shared-subject-assessment-context.test.ts))**:
   - Added unit and integration regression tests verifying shared-subject overview context/links, fallback ordering, Exam A vs Exam B `getSubjectAssessmentData` `linkage` classification, exclusion of untargeted sibling-exam assessments, and workspace/archive isolation.
+### 2026-12-17 — OAuth Consent Default-All-Tools (`defaultSelectedForRead` / `defaultSelectedForWrite`)
+
+- **Context & Motivation**: Pre-selected all OAuth-eligible read and non-destructive mutate capabilities by default on the OAuth AI consent screen so newly connected assistants receive full candidate study, authoring, recommendations, manual test records, and private/workspace publishing access out of the box without manual multi-checkbox opt-in, while preserving user customization and strict exclusions.
+- **Changes (`lib/tools/capability-catalog.ts`, `lib/mcp/oauth/consent-state.ts`, `components/integrations/consent-flow.tsx`)**:
+  - Updated `listOAuthConsentCapabilities` in `lib/tools/capability-catalog.ts` to compute `defaultSelectedForRead: entry.effect === "read"` and `defaultSelectedForWrite: entry.effect === "read" || entry.effect === "mutate"` instead of gating on `entry.legacyOAuth`. Kept `legacyOAuth`, `oauthEligible`, `LEGACY_COMPAT` profiles, and all tool manifests/fingerprints untouched. Explicit `entry.effect` matching ensures any hypothetical future `effect: "delete"` capability cannot auto-select even if OAuth-eligible.
+  - Updated `resolveConsentCapabilityKeysForModeChange` JSDoc in `lib/mcp/oauth/consent-state.ts` and permission summary copy in `components/integrations/consent-flow.tsx` while keeping individual capability checkboxes toggleable and VIEWER read-only restrictions intact.
+- **Tests (`tests/integrations/consent-ui.test.tsx`, `tests/tools/phase-2b-mock-tests-authoring.test.ts`, `tests/tools/phase-2c-exam-prep-authoring.test.ts`, `tests/tools/phase-3-mcp-complete-loop.test.ts`)**:
+  - Updated expectations so Read mode pre-selects all OAuth-eligible read capabilities, Write mode pre-selects all OAuth-eligible read + mutate capabilities, custom user toggles / individual unchecks continue to work, hypothetical `effect: "delete"` capabilities never default-select, and `LEGACY_COMPAT` + `oauthEligible: false` capabilities remain excluded.
 
 ### 2026-12-17 — Milestone 4B: Controlled Cutover Enablement & Candidate AI Onboarding
 
