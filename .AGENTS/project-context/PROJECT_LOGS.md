@@ -17,6 +17,16 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-17 — Subject Settings inline `<Accordion multiple>` alignment
+
+- **Context & Motivation**: Replaced the 4-subpage drill-down inside Subject Settings (`Standard Topics`, `High-Yield Focus`, `Testing Rules`, `Algorithm & Logic`) with the same inline `<Accordion multiple>` surface used by `ExamSettingsForm` (PR #19), while preserving deep-link compatibility and single-draft save/reset/validation semantics.
+- **UI & Settings Navigation (`components/tools/exam-prep/subjects/settings/subject-settings-form.tsx`, `components/settings/settings-learning.tsx`)**:
+  - Replaced `section` / `hidden={!section}` on `SubjectSettingsForm` with `initialSection?: SubjectSettingsSection`, `openSections` state (collapsed by default or pre-opened via `initialSection` including dynamic prop updates), and all 4 panels inside `<Accordion multiple>` with matching container, trigger, status dot (`bg-destructive` / `bg-brand-violet`), and `<fieldset disabled>` styling.
+  - Added live trigger summary subtitles (`subjectSectionSummary`) reflecting current revision/practice targets, chapter/full-subject test targets, and `25% Learn · 30% Revise · 30% Practice · 15% Test` weights, while keeping `ProgressCalculatorExplainer` wired to live `previewPolicy` inside `Algorithm & Logic`.
+  - Auto-expands newly invalid sections during client edits (e.g., standard target exceeding high-yield target or clamped `> 100` inputs), blocks invalid form submission via `onSubmit`/`onInvalid`, and auto-expands + focuses the first invalid field across client and server `fieldErrors`.
+  - Removed the intermediate `subjectSettingsSections` `<SettingsRow>` drill-down from `SettingsLearning` (`destination.kind === "subject"`), rendering `<SettingsIdentity>` directly above `<SubjectSettingsForm initialSection={destination.section} ... />` and resolving `title` to `resolvedSubjectTitle ?? "Subject"`.
+- **Verification**: Added `tests/settings/subject-settings-form.test.tsx` covering inline accordion rendering, `initialSection` pre-opening, live explainer/subtitle previews, validation and `> 100` clamp auto-expansion, `updateSubjectSettingsAction` persistence/validation, and `editable={false}` read-only disabling; verified `npm run verify`, `npm run build`, and `git diff --check`.
+
 ### 2026-12-16 — Phase 2C Exam Prep authoring (`core.exam-prep@1.13.0`)
 
 - **Context & Motivation**: Extended `core.exam-prep` with bounded composite syllabus and progress authoring (`syllabus.apply`, `progress.apply`), hardened granular syllabus creation (`chapter.create`, `topic.create`), and opt-in OAuth/scoped-Developer-key exposure for existing syllabus, progress, and non-destructive `scheduled-test.*` lifecycle actions while preserving `core.exam-prep@1.12.0` compatibility and frozen legacy credential profiles (`12` OAuth Read-only, `20` OAuth Read & Write, `63` Developer-key; scoped Developer-key profiles `read_only` [`13`], `oauth_workspace` [`20`], `non_destructive_authoring` [`56`], `full_workbench` [`63`]).
