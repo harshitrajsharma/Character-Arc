@@ -5,6 +5,11 @@ import { useParams, usePathname } from "next/navigation"
 import dynamic from "next/dynamic"
 import { getSettingsModalData } from "@/lib/workspaces/settings-actions"
 import {
+  SettingsContext,
+  useOptionalSettings,
+  useSettings,
+} from "./settings-context"
+import {
   type SettingsDestination,
   type SettingsDraft,
   type SettingsSectionKey,
@@ -39,23 +44,7 @@ export type SettingsNavigationActions = {
   failSave: () => void
 }
 
-type SettingsContextType = {
-  isOpen: boolean
-  openSettings: (
-    destination?: SettingsDestination | SettingsSectionKey,
-    workspaceSlug?: string,
-    trigger?: HTMLElement | null
-  ) => void
-}
-
-const SettingsContext = React.createContext<SettingsContextType | null>(null)
-
-export function useSettings() {
-  const context = React.useContext(SettingsContext)
-  if (!context)
-    throw new Error("useSettings must be used within a SettingsProvider")
-  return context
-}
+export { useOptionalSettings, useSettings }
 
 export function SettingsProvider({
   children,
