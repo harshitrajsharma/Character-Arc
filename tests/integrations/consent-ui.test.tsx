@@ -134,7 +134,7 @@ describe("Standalone MCP OAuth consent UI components", () => {
         surface: "oauth",
         role: "OWNER",
       })
-    ).toBe(12)
+    ).toBe(13)
 
     const backToWrite = resolveConsentCapabilityKeysForModeChange({
       availableCapabilities: caps,
@@ -147,7 +147,7 @@ describe("Standalone MCP OAuth consent UI components", () => {
         surface: "oauth",
         role: "OWNER",
       })
-    ).toBe(20)
+    ).toBe(21)
 
     for (const optInKey of [
       "assessment.bank.author@1",
@@ -155,6 +155,10 @@ describe("Standalone MCP OAuth consent UI components", () => {
       "assessment.draft.author@1",
       "assessment.draft.compose@1",
       "assessment.readiness.read@1",
+      "assessment.publish.private@1",
+      "assessment.publish.workspace@1",
+      "study.recommendations.read@1",
+      "study.records.edit@1",
       "study.syllabus.edit@1",
       "study.syllabus.apply@1",
       "study.progress.record@1",

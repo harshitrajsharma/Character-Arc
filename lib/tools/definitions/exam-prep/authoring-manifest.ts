@@ -159,3 +159,23 @@ export const examPrepAuthoringManifest = parseToolManifest({
     },
   ],
 })
+
+export const examPrepCompleteLoopManifest = parseToolManifest({
+  ...examPrepAuthoringManifest,
+  release: {
+    version: "1.14.0",
+    schemaVersion: 1,
+  },
+  actions: examPrepAuthoringManifest.actions.map((action) =>
+    action.key === "exam.get-subject-recommendations"
+      ? {
+          ...action,
+          readOnly: true,
+          output: {
+            ...action.output,
+            writesBlockTypeKeys: [],
+          },
+        }
+      : action
+  ),
+})

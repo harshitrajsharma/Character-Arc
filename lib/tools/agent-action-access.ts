@@ -539,6 +539,27 @@ export async function assertAgentActionAccess(
     )
   }
 
+  if (
+    scope.toolKey === "core.exam-prep" &&
+    ((scope.actionKey === "test-record.create" &&
+      (typeof values.examId !== "string" ||
+        typeof values.subjectId !== "string")) ||
+      (scope.actionKey === "test-record.update" &&
+        typeof values.testRecordId !== "string"))
+  ) {
+    denied()
+  }
+
+  if (
+    scope.toolKey === "core.mock-tests" &&
+    (scope.actionKey === "assessment.publish-private" ||
+      scope.actionKey === "assessment.publish-workspace" ||
+      scope.actionKey === "assessment.get-launch-url") &&
+    typeof values.assessmentId !== "string"
+  ) {
+    denied()
+  }
+
   // Cascading syllabus removal must not be a way around a descendant's flag.
   if (
     scope.actionKey === "exam.delete" ||

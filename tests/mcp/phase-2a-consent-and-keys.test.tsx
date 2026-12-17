@@ -254,9 +254,13 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
     const loaded = await loadMcpOAuthConsent("authz_phase2a_1", deps)
     expect(loaded.status).toBe("ready")
     if (loaded.status === "ready") {
-      expect(loaded.consent.availableCapabilities?.length).toBe(17)
+      expect(loaded.consent.availableCapabilities?.length).toBe(21)
       for (const expectedId of [
         "assessment.draft.compose",
+        "assessment.publish.private",
+        "assessment.publish.workspace",
+        "study.recommendations.read",
+        "study.records.edit",
         "study.syllabus.apply",
         "study.progress.apply",
       ]) {
@@ -679,7 +683,7 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
     })
     expect(created.profileKey).toBe("read_only")
     expect(created.grantModel).toBe("CAPABILITY_GRANTS")
-    expect(created.effectiveToolCount).toBe(13)
+    expect(created.effectiveToolCount).toBe(14)
     expect(created.purpose).toBe("Nightly summary script")
     expect(created.expiresAt).not.toBeNull()
     const createdStored = keyStore.get(created.id)!
@@ -687,14 +691,14 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
       createHash("sha256").update(created.rawSecret).digest("hex")
     )
 
-    // Rotating the legacy key preserves its exact 63 reviewed grants atomically while revoking the old key.
+    // Rotating the legacy key preserves its legacy grant set without adding opt-in Phase 3 publish scopes.
     const rotated = await rotateMcpToken({
       workspaceId,
       tokenId: legacyId,
       expiresInDays: 90,
     })
     expect(rotated.rotatedFromId).toBe(legacyId)
-    expect(rotated.effectiveToolCount).toBe(63)
+    expect(rotated.effectiveToolCount).toBe(64)
     expect(keyStore.get(legacyId)?.revokedAt).toBeInstanceOf(Date)
     expect(rotated.rawSecret).not.toContain("legacy-hash")
 
@@ -806,7 +810,7 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
     )
     expect(panelHtml).toContain("Read Audit")
     expect(panelHtml).toContain("Nightly summary script")
-    expect(panelHtml).toContain("13 tools")
+    expect(panelHtml).toContain("14 tools")
     expect(panelHtml).toContain("Legacy CI Key")
     expect(panelHtml).toContain("Rotated")
     expect(panelHtml).toContain("Effective authority")

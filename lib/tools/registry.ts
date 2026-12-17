@@ -3,17 +3,23 @@ import type { CapabilityDeclaration } from "./capabilities"
 import {
   examPrepAuthoringCapabilities,
   examPrepCapabilities,
+  examPrepCompleteLoopCapabilities,
 } from "./definitions/exam-prep/capabilities"
 import { goalsPathsCapabilities } from "./definitions/goals-paths/capabilities"
 import {
   mockTestsAuthoringCapabilities,
   mockTestsCapabilities,
+  mockTestsCompleteLoopCapabilities,
 } from "./definitions/mock-tests/capabilities"
-import { examPrepAuthoringManifest } from "@/lib/tools/definitions/exam-prep/authoring-manifest"
+import {
+  examPrepAuthoringManifest,
+  examPrepCompleteLoopManifest,
+} from "@/lib/tools/definitions/exam-prep/authoring-manifest"
 import { examPrepManifest } from "@/lib/tools/definitions/exam-prep/manifest"
 import { goalsPathsManifest } from "@/lib/tools/definitions/goals-paths/manifest"
 import {
   mockTestsAuthoringManifest,
+  mockTestsCompleteLoopManifest,
   mockTestsManifest,
 } from "@/lib/tools/definitions/mock-tests/manifest"
 import { isToolPaused } from "@/lib/tools/availability"
@@ -63,6 +69,11 @@ const releaseArtifacts = [
     handlerVersion: "1.13.0",
   },
   {
+    manifest: examPrepCompleteLoopManifest,
+    capabilities: examPrepCompleteLoopCapabilities,
+    handlerVersion: "1.14.0",
+  },
+  {
     manifest: mockTestsManifest,
     capabilities: mockTestsCapabilities,
     handlerVersion: "1.4.0",
@@ -76,6 +87,11 @@ const releaseArtifacts = [
     manifest: mockTestsAuthoringManifest,
     capabilities: mockTestsAuthoringCapabilities,
     handlerVersion: "1.5.0",
+  },
+  {
+    manifest: mockTestsCompleteLoopManifest,
+    capabilities: mockTestsCompleteLoopCapabilities,
+    handlerVersion: "1.6.0",
   },
 ] satisfies TrustedToolRelease[]
 
@@ -100,15 +116,30 @@ export function getTrustedToolRelease(toolKey: string, version: string) {
   )
 }
 
-/** Only this exact pair shares the reviewed handlers, schemas, and worker contract. */
+const REVIEWED_RELEASE_TRANSITIONS: Readonly<
+  Record<string, ReadonlyArray<readonly [string, string]>>
+> = {
+  "core.mock-tests": [
+    ["1.4.0", "1.4.1"],
+    ["1.4.0", "1.6.0"],
+    ["1.4.1", "1.6.0"],
+    ["1.5.0", "1.6.0"],
+  ],
+  "core.exam-prep": [
+    ["1.12.0", "1.14.0"],
+    ["1.13.0", "1.14.0"],
+  ],
+}
+
+/** Only reviewed pairs share compatible handlers, schemas, and worker contracts. */
 export function canChangeInstalledRelease(
   toolKey: string,
   from: string,
   to: string
 ) {
-  return (
-    toolKey === "core.mock-tests" &&
-    ((from === "1.4.0" && to === "1.4.1") ||
-      (from === "1.4.1" && to === "1.4.0"))
+  const pairs = REVIEWED_RELEASE_TRANSITIONS[toolKey]
+  if (!pairs) return false
+  return pairs.some(
+    ([a, b]) => (from === a && to === b) || (from === b && to === a)
   )
 }

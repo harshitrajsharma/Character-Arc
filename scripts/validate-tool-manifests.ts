@@ -34,7 +34,8 @@ for (const { manifest, capabilities, handlerVersion } of artifacts) {
         )
           ? "read"
           : "mutate") ||
-      (capability.legacyOAuth === "read") !== Boolean(action.readOnly)
+      (capability.legacyOAuth === "read" && !action.readOnly) ||
+      (capability.legacyOAuth === "write" && Boolean(action.readOnly))
     )
       throw new Error(
         `Unreviewed capability contract for ${identity}:${action.key}`

@@ -22,6 +22,8 @@ import {
 } from "./mock-tests/assessment-question-authoring"
 
 import { prisma } from "@/lib/prisma"
+import { getConfiguredSiteOrigin } from "@/lib/auth/urls"
+import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import type { ExecuteToolActionInput } from "@/lib/tools/execute-tool-action"
 import type {
@@ -1973,6 +1975,486 @@ export const executeMockTestsAssessmentPublish = {
         }
       },
     }),
+}
+
+type SafePublishAudience = "private" | "workspace"
+
+type SafePublishInput = {
+  assessmentId: string
+  expectedRevision: number
+  resultReleaseAt?: string | null
+  revealSolutions?: boolean
+}
+
+function isWriterRole(role: string): boolean {
+  return role === "OWNER" || role === "EDITOR"
+}
+
+function readBlueprintVisibility(blueprint: unknown): unknown {
+  if (!blueprint || typeof blueprint !== "object" || Array.isArray(blueprint)) {
+    return undefined
+  }
+  return (blueprint as Record<string, unknown>).visibility
+}
+
+async function executeAudienceSafePublish(params: {
+  input: ExecuteToolActionInput
+  principal: ToolExecutionPrincipal
+  handlerVersion: string
+  actionKey: "assessment.publish-private" | "assessment.publish-workspace"
+  audience: SafePublishAudience
+  fallback: string
+}): Promise<ToolActionResult> {
+  const { input, principal, handlerVersion, actionKey, audience, fallback } =
+    params
+  return runWriteAction({
+    input,
+    principal,
+    handlerVersion,
+    actionKey,
+    actionInput: input.input as object,
+    fallback,
+    execute: async (tx, reservation) => {
+      const actionInput = input.input as SafePublishInput
+      const actorId = requireActorFor(principal)
+      const release = z.iso
+        .datetime()
+        .nullable()
+        .optional()
+        .safeParse(actionInput.resultReleaseAt)
+      if (!release.success) {
+        throw new ToolActionExecutionError(
+          "Use a valid UTC result release date.",
+          "INVALID_INPUT"
+        )
+      }
+
+      const [workspace, membership] = await Promise.all([
+        tx.workspace.findFirst({
+          where: { id: input.workspaceId, archivedAt: null },
+          select: { id: true, kind: true, slug: true },
+        }),
+        tx.workspaceMember.findUnique({
+          where: {
+            workspaceId_userId: {
+              workspaceId: input.workspaceId,
+              userId: actorId,
+            },
+          },
+          select: { role: true },
+        }),
+      ])
+      if (!workspace || !membership || !isWriterRole(membership.role)) {
+        throw new ToolActionExecutionError(
+          "Workspace write access is required.",
+          "FORBIDDEN"
+        )
+      }
+      if (audience === "private" && workspace.kind !== "PERSONAL") {
+        throw new ToolActionExecutionError(
+          "Private publication is only permitted in a personal workspace.",
+          "FORBIDDEN"
+        )
+      }
+      if (
+        audience === "workspace" &&
+        workspace.kind !== "PERSONAL" &&
+        workspace.kind !== "SHARED"
+      ) {
+        throw new ToolActionExecutionError(
+          "Workspace publication is not permitted in this workspace type.",
+          "FORBIDDEN"
+        )
+      }
+
+      await lockAssessmentPaper(
+        tx,
+        input.workspaceId,
+        actionInput.assessmentId,
+        true
+      )
+
+      const assessmentRecord = await tx.assessment.findFirst({
+        where: {
+          blockId: actionInput.assessmentId,
+          workspaceId: input.workspaceId,
+          block: {
+            status: BlockStatus.ACTIVE,
+            archivedAt: null,
+            originToolInstallationId: input.installationId,
+            blockType: { key: "mock-tests.assessment" },
+          },
+        },
+        select: {
+          status: true,
+          blueprint: true,
+          block: {
+            select: {
+              allowAgentAccess: true,
+            },
+          },
+          versions: {
+            select: {
+              revision: true,
+              resultReleaseAt: true,
+              revealSolutions: true,
+            },
+            orderBy: { revision: "desc" },
+            take: 1,
+          },
+        },
+      })
+      if (!assessmentRecord || assessmentRecord.status === "ARCHIVED") {
+        throw new ToolActionExecutionError(
+          "The mock test is not available in this workspace.",
+          "NOT_AVAILABLE"
+        )
+      }
+      if (
+        principal.invocationSource !== "web" &&
+        !assessmentRecord.block.allowAgentAccess
+      ) {
+        throw new ToolActionExecutionError(
+          "This test is not exposed to external agents.",
+          "FORBIDDEN"
+        )
+      }
+
+      const visibility = readBlueprintVisibility(assessmentRecord.blueprint)
+      if (
+        visibility !== undefined &&
+        visibility !== null &&
+        visibility !== "private"
+      ) {
+        throw new ToolActionExecutionError(
+          "Public, community, or link-shared assessments cannot be published through agent-safe audience publication.",
+          "FORBIDDEN"
+        )
+      }
+
+      const actualRevision = await requireAssessmentRevision(tx, {
+        workspaceId: input.workspaceId,
+        assessmentId: actionInput.assessmentId,
+        expectedRevision: actionInput.expectedRevision,
+      })
+
+      const previousVersion = assessmentRecord.versions[0]
+      const policy = {
+        resultReleaseAt:
+          release.data === undefined
+            ? (previousVersion?.resultReleaseAt ?? null)
+            : release.data === null
+              ? null
+              : new Date(release.data),
+        revealSolutions:
+          actionInput.revealSolutions ??
+          previousVersion?.revealSolutions ??
+          true,
+      }
+
+      if (previousVersion) {
+        const now = new Date()
+        if (
+          previousVersion.resultReleaseAt !== null &&
+          previousVersion.resultReleaseAt.getTime() > now.getTime()
+        ) {
+          if (
+            policy.resultReleaseAt === null ||
+            policy.resultReleaseAt.getTime() <
+              previousVersion.resultReleaseAt.getTime()
+          ) {
+            throw new ToolActionExecutionError(
+              "Cannot clear or advance an active future result release date when re-publishing.",
+              "FORBIDDEN"
+            )
+          }
+        }
+        if (
+          previousVersion.revealSolutions === false &&
+          policy.revealSolutions === true
+        ) {
+          throw new ToolActionExecutionError(
+            "Cannot reveal worked solutions on re-publish when solutions were previously withheld.",
+            "FORBIDDEN"
+          )
+        }
+        if (
+          assessmentRecord.status === "PUBLISHED" &&
+          previousVersion.revision === BigInt(actualRevision) &&
+          (previousVersion.resultReleaseAt?.getTime() ?? null) ===
+            (policy.resultReleaseAt?.getTime() ?? null) &&
+          previousVersion.revealSolutions === policy.revealSolutions
+        ) {
+          throw new ToolActionExecutionError(
+            "There are no changes to publish for this assessment.",
+            "INVALID_INPUT"
+          )
+        }
+      }
+
+      const readiness = await validateAssessmentReadinessService(
+        tx,
+        {
+          workspaceId: input.workspaceId,
+          installationId: input.installationId,
+          assessmentId: actionInput.assessmentId,
+          expectedRevision: actualRevision,
+        },
+        principal
+      )
+      if (!readiness.assessment.valid || readiness.assessment.questionCount < 1) {
+        const firstError = readiness.issues.find(
+          (issue) => issue.severity === "error"
+        )
+        throw new ToolActionExecutionError(
+          firstError?.message ??
+            "Add at least one valid question before publishing.",
+          "INVALID_INPUT"
+        )
+      }
+
+      await tx.$queryRaw`
+        SELECT q.id FROM assessment_questions aq
+        JOIN questions q ON q.id = aq.question_id
+        WHERE aq.assessment_id = ${actionInput.assessmentId}::uuid
+          AND aq.workspace_id = ${input.workspaceId}::uuid
+        ORDER BY q.id FOR SHARE OF q
+      `
+
+      const nextRevision = actualRevision + 1
+      const versionId = await publishAssessmentVersion(
+        tx,
+        input.workspaceId,
+        actionInput.assessmentId,
+        nextRevision,
+        policy
+      )
+
+      await tx.assessment.update({
+        where: { blockId: actionInput.assessmentId },
+        data: { status: "PUBLISHED", publishedAt: new Date() },
+      })
+      await bumpAssessmentRevision(
+        tx,
+        actionInput.assessmentId,
+        actualRevision
+      )
+
+      const origin = getConfiguredSiteOrigin()
+      const launchUrl = `${origin}${workspaceRoutes.mockTests.start(
+        workspace.slug,
+        actionInput.assessmentId
+      )}`
+      const detailUrl = `${origin}${workspaceRoutes.mockTests.detail(
+        workspace.slug,
+        actionInput.assessmentId
+      )}`
+
+      const data = {
+        assessment: {
+          id: actionInput.assessmentId,
+          status: "published",
+          questionCount: readiness.assessment.questionCount,
+          versionId,
+          revision: nextRevision,
+          audience,
+        },
+        launchUrl,
+        detailUrl,
+      }
+      await completeMockTestsRun(tx, reservation.runId, {
+        rootBlockId: actionInput.assessmentId,
+        createdBlockIds: [],
+        evidenceIds: [],
+        data,
+      })
+      return {
+        status: "succeeded",
+        runId: reservation.runId,
+        rootBlockId: actionInput.assessmentId,
+        createdBlockIds: [],
+        evidenceIds: [],
+        data,
+      }
+    },
+  })
+}
+
+export const executeMockTestsAssessmentPublishPrivate = {
+  handlerVersion: "mock-tests.assessment.publish-private.v1",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    handlerVersion: string
+  ): Promise<ToolActionResult> =>
+    executeAudienceSafePublish({
+      input,
+      principal,
+      handlerVersion,
+      actionKey: "assessment.publish-private",
+      audience: "private",
+      fallback: "Failed to publish the private mock test.",
+    }),
+}
+
+export const executeMockTestsAssessmentPublishWorkspace = {
+  handlerVersion: "mock-tests.assessment.publish-workspace.v1",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    handlerVersion: string
+  ): Promise<ToolActionResult> =>
+    executeAudienceSafePublish({
+      input,
+      principal,
+      handlerVersion,
+      actionKey: "assessment.publish-workspace",
+      audience: "workspace",
+      fallback: "Failed to publish the workspace mock test.",
+    }),
+}
+
+export const executeMockTestsAssessmentGetLaunchUrl = {
+  handlerVersion: "mock-tests.assessment.get-launch-url.v1",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    _handlerVersion: string
+  ): Promise<ToolActionResult> => {
+    const actorId = requireActorFor(principal)
+    const actionInput = input.input as { assessmentId: string }
+
+    try {
+      const result = await runActionTransaction(prisma, input, async (tx) => {
+        const [membership, installation, block] = await Promise.all([
+          tx.workspaceMember.findUnique({
+            where: {
+              workspaceId_userId: {
+                workspaceId: input.workspaceId,
+                userId: actorId,
+              },
+            },
+            select: {
+              role: true,
+              workspace: {
+                select: { slug: true, archivedAt: true },
+              },
+            },
+          }),
+          tx.toolInstallation.findFirst({
+            where: {
+              id: input.installationId,
+              workspaceId: input.workspaceId,
+              status: "ACTIVE",
+            },
+            select: { id: true },
+          }),
+          tx.block.findFirst({
+            where: {
+              id: actionInput.assessmentId,
+              workspaceId: input.workspaceId,
+              originToolInstallationId: input.installationId,
+              status: BlockStatus.ACTIVE,
+              archivedAt: null,
+              blockType: { key: "mock-tests.assessment" },
+            },
+            select: {
+              id: true,
+              allowAgentAccess: true,
+              assessmentDetails: {
+                select: { status: true },
+              },
+            },
+          }),
+        ])
+
+        if (!membership || membership.workspace.archivedAt !== null) {
+          throw new ToolActionExecutionError(
+            "Workspace access is required.",
+            "FORBIDDEN"
+          )
+        }
+        if (!installation) {
+          throw new ToolActionExecutionError(
+            "The active tool installation is unavailable.",
+            "NOT_AVAILABLE"
+          )
+        }
+        if (
+          !block ||
+          !block.assessmentDetails ||
+          block.assessmentDetails.status === "ARCHIVED"
+        ) {
+          throw new ToolActionExecutionError(
+            "The mock test is not available in this workspace.",
+            "NOT_AVAILABLE"
+          )
+        }
+        if (principal.invocationSource !== "web" && !block.allowAgentAccess) {
+          throw new ToolActionExecutionError(
+            "This test is not exposed to external agents.",
+            "FORBIDDEN"
+          )
+        }
+
+        const origin = getConfiguredSiteOrigin()
+        const detailUrl = `${origin}${workspaceRoutes.mockTests.detail(
+          membership.workspace.slug,
+          block.id
+        )}`
+
+        if (block.assessmentDetails.status === "PUBLISHED") {
+          const startUrl = `${origin}${workspaceRoutes.mockTests.start(
+            membership.workspace.slug,
+            block.id
+          )}`
+          return {
+            assessmentId: block.id,
+            data: {
+              assessmentId: block.id,
+              status: "published",
+              playable: true,
+              startUrl,
+              detailUrl,
+            } as Record<string, JsonValue>,
+          }
+        }
+
+        const editUrl = isWriterRole(membership.role)
+          ? `${origin}${workspaceRoutes.mockTests.edit(
+              membership.workspace.slug,
+              block.id
+            )}`
+          : null
+
+        return {
+          assessmentId: block.id,
+          data: {
+            assessmentId: block.id,
+            status: "draft",
+            playable: false,
+            startUrl: null,
+            detailUrl,
+            editUrl,
+          } as Record<string, JsonValue>,
+        }
+      })
+
+      return {
+        status: "succeeded",
+        runId: crypto.randomUUID(),
+        rootBlockId: result.assessmentId,
+        createdBlockIds: [],
+        evidenceIds: [],
+        data: result.data,
+      }
+    } catch (error) {
+      throw rethrowReadError(
+        error,
+        "Failed to resolve the assessment launch URL."
+      )
+    }
+  },
 }
 
 // ---------------------------------------------------------------------------

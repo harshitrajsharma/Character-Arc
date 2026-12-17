@@ -28,9 +28,12 @@ export function safeNextPath(
   }
 }
 
-export async function getApplicationOrigin() {
-  if (process.env.NEXT_PUBLIC_SITE_URL) {
-    const origin = new URL(process.env.NEXT_PUBLIC_SITE_URL)
+export function getConfiguredSiteOrigin(
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  const configured = env.NEXT_PUBLIC_SITE_URL?.trim()
+  if (configured) {
+    const origin = new URL(configured)
     if (
       !["http:", "https:"].includes(origin.protocol) ||
       origin.username ||
@@ -38,7 +41,7 @@ export async function getApplicationOrigin() {
       origin.pathname !== "/" ||
       origin.search ||
       origin.hash ||
-      (process.env.NODE_ENV === "production" && origin.protocol !== "https:")
+      (env.NODE_ENV === "production" && origin.protocol !== "https:")
     )
       throw new Error(
         "NEXT_PUBLIC_SITE_URL must be a trusted HTTP(S) origin (HTTPS in production)."
@@ -46,10 +49,18 @@ export async function getApplicationOrigin() {
     return origin.origin
   }
 
-  if (process.env.NODE_ENV === "production") {
+  if (env.NODE_ENV === "production") {
     throw new Error(
       "Set NEXT_PUBLIC_SITE_URL before serving production authentication flows."
     )
+  }
+
+  return "http://localhost:3000"
+}
+
+export async function getApplicationOrigin() {
+  if (process.env.NEXT_PUBLIC_SITE_URL?.trim() || process.env.NODE_ENV === "production") {
+    return getConfiguredSiteOrigin(process.env)
   }
 
   const requestHeaders = await headers()
@@ -57,7 +68,7 @@ export async function getApplicationOrigin() {
     requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host")
   const protocol = requestHeaders.get("x-forwarded-proto") ?? "http"
 
-  return host ? `${protocol}://${host}` : "http://localhost:3000"
+  return host ? `${protocol}://${host}` : getConfiguredSiteOrigin(process.env)
 }
 
 export function feedbackPath(
