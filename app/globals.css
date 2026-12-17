@@ -832,6 +832,24 @@
     --cbt-toolbar-hover: #494d50;
     --cbt-accent: #086a9a;
     --cbt-palette: #edf7fc;
+    --cbt-calc-header: #317df6;
+    --cbt-calc-header-foreground: #ffffff;
+    --cbt-calc-help: #4ab8df;
+    --cbt-calc-help-hover: #36a4cc;
+    --cbt-calc-shell: #dadada;
+    --cbt-calc-shell-border: #9a9a9a;
+    --cbt-calc-screen: #ffffff;
+    --cbt-calc-screen-border: #b3b3b3;
+    --cbt-calc-key: #f5f5f5;
+    --cbt-calc-key-hover: #e5e5e5;
+    --cbt-calc-key-border: #b8b8b8;
+    --cbt-calc-key-foreground: #111827;
+    --cbt-calc-danger: #e24739;
+    --cbt-calc-danger-hover: #c9372a;
+    --cbt-calc-danger-border: #b52f23;
+    --cbt-calc-equals: #1eb567;
+    --cbt-calc-equals-hover: #179b57;
+    --cbt-calc-equals-border: #138249;
     color: #020617 !important;
     color-scheme: light;
   }

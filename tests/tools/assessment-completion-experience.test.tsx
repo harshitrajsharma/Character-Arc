@@ -184,6 +184,29 @@ describe("AttemptSubmissionDialog presentation and states", () => {
     expect(expiredConflictHtml).not.toContain("Use server answers")
   })
 
+  test("surfaces unsaved selection notice with 1-click Save Q#N & Continue and Submit Without Saving Q#N unless deadline expired", () => {
+    const unsavedHtml = renderDialog({
+      unsavedQuestion: { questionNumber: 2, hasAnswer: true },
+      onSaveUnsavedQuestion: () => {},
+    })
+    expect(unsavedHtml).toContain("data-unsaved-submit-warning")
+    expect(unsavedHtml).toContain(
+      "You have an unsaved selection on Question #2 that will not be counted unless saved."
+    )
+    expect(unsavedHtml).toContain("Save Q#2 &amp; Continue")
+    expect(unsavedHtml).toContain("Submit Without Saving Q#2")
+
+    const expiredUnsavedHtml = renderDialog({
+      deadlineReached: true,
+      submitting: true,
+      submitPhase: "confirming_submission",
+      unsavedQuestion: { questionNumber: 2, hasAnswer: true },
+      onSaveUnsavedQuestion: () => {},
+    })
+    expect(expiredUnsavedHtml).not.toContain("data-unsaved-submit-warning")
+    expect(expiredUnsavedHtml).not.toContain("Submit Without Saving")
+  })
+
   test("removes legacy square colors and premature full-screen overlay from AttemptPlayer", () => {
     const playerSource = readFileSync(
       path.join(
