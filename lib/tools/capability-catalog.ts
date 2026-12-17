@@ -215,6 +215,18 @@ const CAPABILITY_UI_DESCRIPTIONS: Record<string, CapabilityUiDescription> = {
       "Publish finalized mock tests for workspace practice attempts.",
     categoryLabel: "Mock Tests",
   },
+  "assessment.publish.private": {
+    title: "Publish private practice tests",
+    description:
+      "Publish immutable private mock tests in a personal workspace without changing visibility or cloning.",
+    categoryLabel: "Mock Tests",
+  },
+  "assessment.publish.workspace": {
+    title: "Publish workspace mock tests",
+    description:
+      "Publish immutable workspace mock tests within an existing private or shared workspace audience.",
+    categoryLabel: "Mock Tests",
+  },
   "assessment.remove": {
     title: "Archive assessments or questions",
     description:

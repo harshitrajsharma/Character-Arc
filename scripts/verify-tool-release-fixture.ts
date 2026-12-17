@@ -37,6 +37,7 @@ const { backfillLegacyCapabilityGrants } =
   await import("@/lib/mcp/capability-backfill")
 const {
   SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+  buildActiveCapabilityCatalog,
   countToolsForCapabilityGrants,
   getLegacyDeveloperKeyGrants,
   getLegacyOAuthReadGrants,
@@ -817,9 +818,14 @@ try {
       keyPrefix: "fixture-scoped",
     },
   })
+  const installedFixtureCatalog = buildActiveCapabilityCatalog([
+    getTrustedToolRelease("core.exam-prep", "1.12.0")!,
+    getTrustedToolRelease("core.mock-tests", "1.4.0")!,
+  ])
   const expectedScopedTools = countToolsForCapabilityGrants(scopedGrants, {
     surface: "developer-key",
     role: "OWNER",
+    catalog: installedFixtureCatalog,
   })
   const scopedListedNames = await (async () => {
     let cursor: string | undefined

@@ -45,9 +45,11 @@ describe("Phase 1 capability and release integrity", () => {
       ["1.0.0", 5],
       ["1.12.0", 39],
       ["1.13.0", 41],
+      ["1.14.0", 41],
       ["1.4.0", 24],
       ["1.4.1", 24],
       ["1.5.0", 28],
+      ["1.6.0", 31],
     ])
     const caps = artifacts
       .filter(({ manifest }) =>

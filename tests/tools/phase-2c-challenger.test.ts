@@ -1106,7 +1106,7 @@ describe("Phase 2C Gate 2 Challenger Regression Probes", () => {
 
     const catalog = buildActiveCapabilityCatalog()
     expect(listDeveloperKeyProfiles(catalog).map((p) => p.toolCount)).toEqual([
-      13, 20, 56, 63,
+      14, 21, 57, 64,
     ])
     expect(getLegacyOAuthReadGrants(catalog).length).toBeGreaterThan(0)
     expect(getLegacyOAuthWriteGrants(catalog).length).toBeGreaterThan(0)

@@ -164,7 +164,7 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
     })
     expect(legacyDevTools).toHaveLength(63)
 
-    // Paused core.goals-paths, publication, and destructive actions are never advertised on OAuth consent.
+    // Paused core.goals-paths, legacy/public publication, and destructive actions are never advertised on OAuth consent.
     const oauthConsentCaps = listOAuthConsentCapabilities()
     expect(oauthConsentCaps.every((cap) => !cap.id.startsWith("arcs."))).toBe(true)
     expect(
@@ -179,12 +179,15 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
             "study.progress.record",
             "study.progress.apply",
             "study.schedule.edit",
+            "study.records.edit",
             "assessment.draft.create",
             "assessment.attempt.legacy",
             "assessment.bank.author",
             "assessment.bank.batch",
             "assessment.draft.author",
             "assessment.draft.compose",
+            "assessment.publish.private",
+            "assessment.publish.workspace",
           ].includes(cap.id)
       )
     ).toBe(true)
@@ -196,7 +199,9 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
         const entry = catalogByKey.get(cap.key)
         return (
           entry !== undefined &&
-          entry.boundary !== "publication" &&
+          (entry.boundary !== "publication" ||
+            entry.id === "assessment.publish.private" ||
+            entry.id === "assessment.publish.workspace") &&
           entry.boundary !== "destructive"
         )
       })
@@ -248,10 +253,10 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
 
     const profiles = listDeveloperKeyProfiles()
     expect(profiles.map((p) => [p.key, p.toolCount])).toEqual([
-      ["read_only", 13],
-      ["oauth_workspace", 20],
-      ["non_destructive_authoring", 56],
-      ["full_workbench", 63],
+      ["read_only", 14],
+      ["oauth_workspace", 21],
+      ["non_destructive_authoring", 57],
+      ["full_workbench", 64],
     ])
   })
 
@@ -346,7 +351,8 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
       [{ id: "bad", major: 1 }],
       [{ id: "study.context.read", major: 0 }],
       [{ id: "study.context.read", major: 1.5 }],
-      [{ id: "study.records.edit", major: 1 }], // non-OAuth capability submitted to OAuth
+      [{ id: "assessment.publish.legacy", major: 1 }], // non-OAuth capability submitted to OAuth
+      [{ id: "assessment.draft.edit", major: 1 }], // non-OAuth capability submitted to OAuth
     ]
 
     for (const candidate of malformedInputs) {

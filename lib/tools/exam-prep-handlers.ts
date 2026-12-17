@@ -2552,25 +2552,19 @@ export async function executeExamPrepTestRecordCreate(
         actionInput.totalMarks
       )
 
-      await tx.block.findFirstOrThrow({
-        where: {
-          id: actionInput.examId,
-          workspaceId: input.workspaceId,
-          originToolInstallationId: input.installationId,
-          status: "ACTIVE",
-          blockType: { key: "exam-prep.exam" },
-        },
-        select: { id: true },
+      await assertTestRecordStudyBlockAccess(tx, {
+        workspaceId: input.workspaceId,
+        installationId: input.installationId,
+        blockId: actionInput.examId,
+        blockTypeKey: "exam-prep.exam",
+        principal,
       })
-      await tx.block.findFirstOrThrow({
-        where: {
-          id: actionInput.subjectId,
-          workspaceId: input.workspaceId,
-          originToolInstallationId: input.installationId,
-          status: "ACTIVE",
-          blockType: { key: "exam-prep.subject" },
-        },
-        select: { id: true },
+      await assertTestRecordStudyBlockAccess(tx, {
+        workspaceId: input.workspaceId,
+        installationId: input.installationId,
+        blockId: actionInput.subjectId,
+        blockTypeKey: "exam-prep.subject",
+        principal,
       })
 
       const subjectRelation = await tx.blockRelation.findFirst({
@@ -2590,15 +2584,12 @@ export async function executeExamPrepTestRecordCreate(
       }
 
       if (actionInput.chapterId) {
-        await tx.block.findFirstOrThrow({
-          where: {
-            id: actionInput.chapterId,
-            workspaceId: input.workspaceId,
-            originToolInstallationId: input.installationId,
-            status: "ACTIVE",
-            blockType: { key: "exam-prep.chapter" },
-          },
-          select: { id: true },
+        await assertTestRecordStudyBlockAccess(tx, {
+          workspaceId: input.workspaceId,
+          installationId: input.installationId,
+          blockId: actionInput.chapterId,
+          blockTypeKey: "exam-prep.chapter",
+          principal,
         })
         const chapterRelation = await tx.blockRelation.findFirst({
           where: {
@@ -2722,12 +2713,50 @@ export async function executeExamPrepTestRecordUpdate(
           workspaceId: input.workspaceId,
           userId: actorId,
         },
+        include: {
+          targetChapters: { select: { chapterId: true } },
+        },
       })
       if (!existing) {
         throw new ToolActionExecutionError(
           "Test record not found or not owned by this actor.",
           "FORBIDDEN"
         )
+      }
+
+      await assertTestRecordStudyBlockAccess(tx, {
+        workspaceId: input.workspaceId,
+        installationId: input.installationId,
+        blockId: existing.examId,
+        blockTypeKey: "exam-prep.exam",
+        principal,
+      })
+      if (existing.subjectId) {
+        await assertTestRecordStudyBlockAccess(tx, {
+          workspaceId: input.workspaceId,
+          installationId: input.installationId,
+          blockId: existing.subjectId,
+          blockTypeKey: "exam-prep.subject",
+          principal,
+        })
+      }
+      if (existing.chapterId) {
+        await assertTestRecordStudyBlockAccess(tx, {
+          workspaceId: input.workspaceId,
+          installationId: input.installationId,
+          blockId: existing.chapterId,
+          blockTypeKey: "exam-prep.chapter",
+          principal,
+        })
+      }
+      for (const target of existing.targetChapters ?? []) {
+        await assertTestRecordStudyBlockAccess(tx, {
+          workspaceId: input.workspaceId,
+          installationId: input.installationId,
+          blockId: target.chapterId,
+          blockTypeKey: "exam-prep.chapter",
+          principal,
+        })
       }
 
       const record = await tx.testRecord.update({
@@ -2816,6 +2845,7 @@ export async function executeExamPrepTestRecordDelete(
           "FORBIDDEN"
         )
       }
+
       if (existing.scheduledTestId) {
         throw new ToolActionExecutionError(
           "Reopen the scheduled test to remove its linked result.",
@@ -2861,6 +2891,178 @@ export async function executeExamPrepTestRecordDelete(
   }
 }
 
+async function assertTestRecordStudyBlockAccess(
+  tx: Prisma.TransactionClient,
+  params: {
+    workspaceId: string
+    installationId: string
+    blockId: string
+    blockTypeKey: "exam-prep.exam" | "exam-prep.subject" | "exam-prep.chapter"
+    principal: ToolExecutionPrincipal
+  }
+) {
+  const block = await tx.block.findFirst({
+    where: {
+      id: params.blockId,
+      workspaceId: params.workspaceId,
+      originToolInstallationId: params.installationId,
+      status: BlockStatus.ACTIVE,
+      archivedAt: null,
+      blockType: { key: params.blockTypeKey },
+    },
+    select: { id: true, allowAgentAccess: true },
+  })
+  if (!block) {
+    throw new ToolActionExecutionError(
+      "The referenced study block is not available in this Exam Prep installation.",
+      "NOT_AVAILABLE"
+    )
+  }
+  if (params.principal.invocationSource !== "web" && !block.allowAgentAccess) {
+    throw new ToolActionExecutionError(
+      "Agent access is disabled for this study block.",
+      "FORBIDDEN"
+    )
+  }
+}
+
+async function computeSubjectRecommendationsInTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    input: ExecuteToolActionInput
+    principal: ToolExecutionPrincipal
+    actorId: string
+    examId: string
+    verifyMembershipAndInstallation: boolean
+  }
+) {
+  const { input, principal, actorId, examId, verifyMembershipAndInstallation } =
+    params
+
+  if (verifyMembershipAndInstallation) {
+    const [membership, installation] = await Promise.all([
+      tx.workspaceMember.findUnique({
+        where: {
+          workspaceId_userId: {
+            workspaceId: input.workspaceId,
+            userId: actorId,
+          },
+        },
+        select: {
+          role: true,
+          workspace: { select: { archivedAt: true } },
+        },
+      }),
+      tx.toolInstallation.findFirst({
+        where: {
+          id: input.installationId,
+          workspaceId: input.workspaceId,
+          status: "ACTIVE",
+        },
+        select: { id: true },
+      }),
+    ])
+    if (!membership || membership.workspace.archivedAt !== null) {
+      throw new ToolActionExecutionError(
+        "Workspace read access is required.",
+        "FORBIDDEN"
+      )
+    }
+    if (!installation) {
+      throw new ToolActionExecutionError(
+        "The active Exam Prep installation is unavailable.",
+        "NOT_AVAILABLE"
+      )
+    }
+  }
+
+  const exam = await tx.block.findFirst({
+    where: {
+      id: examId,
+      workspaceId: input.workspaceId,
+      originToolInstallationId: input.installationId,
+      status: BlockStatus.ACTIVE,
+      archivedAt: null,
+      blockType: { key: "exam-prep.exam" },
+    },
+    select: { id: true, allowAgentAccess: true },
+  })
+
+  if (!exam) {
+    throw new ToolActionExecutionError(
+      "The exam is not available in this Exam Prep installation.",
+      "NOT_AVAILABLE"
+    )
+  }
+  if (principal.invocationSource !== "web" && !exam.allowAgentAccess) {
+    throw new ToolActionExecutionError(
+      "Agent access is not enabled for this exam.",
+      "FORBIDDEN"
+    )
+  }
+
+  let visibleAgentBlocks: Set<string> | null = null
+  if (principal.invocationSource !== "web") {
+    const [blockCount, recordCount] = await Promise.all([
+      tx.block.count({
+        where: {
+          workspaceId: input.workspaceId,
+          originToolInstallationId: input.installationId,
+          status: "ACTIVE",
+          archivedAt: null,
+        },
+      }),
+      tx.testRecord.count({
+        where: { workspaceId: input.workspaceId, userId: actorId },
+      }),
+    ])
+    if (blockCount > 2000 || recordCount > 2000)
+      throw new ToolActionExecutionError(
+        "This workspace exceeds the agent recommendation budget. Use bounded exam/subject discovery and subject.get-progress instead.",
+        "NOT_AVAILABLE"
+      )
+    const visible = await tx.block.findMany({
+      where: {
+        workspaceId: input.workspaceId,
+        originToolInstallationId: input.installationId,
+        status: "ACTIVE",
+        archivedAt: null,
+        allowAgentAccess: true,
+      },
+      select: { id: true },
+      take: 2001,
+    })
+    if (visible.length > 2000)
+      throw new ToolActionExecutionError(
+        "Use bounded subject discovery for this workspace.",
+        "NOT_AVAILABLE"
+      )
+    visibleAgentBlocks = new Set(visible.map((block) => block.id))
+  }
+  const generatedAt = new Date()
+  const rawSubjects = await getExamDashboardData(
+    exam.id,
+    input.workspaceId,
+    input.installationId,
+    actorId,
+    tx
+  )
+  const subjects = visibleAgentBlocks
+    ? filterAgentVisibleSubjects(rawSubjects, visibleAgentBlocks)
+    : rawSubjects
+  const recommendationOutput = generateExamSubjectRecommendations({
+    subjects,
+    now: generatedAt,
+  })
+  const data = {
+    examId: exam.id,
+    generatedAt: generatedAt.toISOString(),
+    recommendations: recommendationOutput,
+  } as unknown as Record<string, JsonValue>
+
+  return { exam, generatedAt, data }
+}
+
 export async function executeExamPrepGetSubjectRecommendations(
   input: ExecuteToolActionInput,
   principal: ToolExecutionPrincipal,
@@ -2886,60 +3088,14 @@ export async function executeExamPrepGetSubjectRecommendations(
   const runId = crypto.randomUUID()
   try {
     const { exam, data } = await runActionTransaction(prisma, input, async (tx) => {
-      const exam = await tx.block.findFirst({
-        where: {
-          id: examId,
-          workspaceId: input.workspaceId,
-          originToolInstallationId: input.installationId,
-          status: BlockStatus.ACTIVE,
-          archivedAt: null,
-          blockType: { key: "exam-prep.exam" },
-        },
-        select: { id: true, allowAgentAccess: true },
-      })
-
-      if (!exam) {
-        throw new ToolActionExecutionError(
-          "The exam is not available in this Exam Prep installation.",
-          "NOT_AVAILABLE"
-        )
-      }
-      if (principal.invocationSource !== "web" && !exam.allowAgentAccess) {
-        throw new ToolActionExecutionError(
-          "Agent access is not enabled for this exam.",
-          "FORBIDDEN"
-        )
-      }
-
-      let visibleAgentBlocks: Set<string> | null = null
-      if (principal.invocationSource !== "web") {
-        const [blockCount, recordCount] = await Promise.all([
-          tx.block.count({ where: { workspaceId: input.workspaceId, originToolInstallationId: input.installationId, status: "ACTIVE", archivedAt: null } }),
-          tx.testRecord.count({ where: { workspaceId: input.workspaceId, userId: actorId } }),
-        ])
-        if (blockCount > 2000 || recordCount > 2000) throw new ToolActionExecutionError("This workspace exceeds the agent recommendation budget. Use bounded exam/subject discovery and subject.get-progress instead.", "NOT_AVAILABLE")
-        const visible = await tx.block.findMany({ where: { workspaceId: input.workspaceId, originToolInstallationId: input.installationId, status: "ACTIVE", archivedAt: null, allowAgentAccess: true }, select: { id: true }, take: 2001 })
-        if (visible.length > 2000) throw new ToolActionExecutionError("Use bounded subject discovery for this workspace.", "NOT_AVAILABLE")
-        visibleAgentBlocks = new Set(visible.map((block) => block.id))
-      }
-      const generatedAt = new Date()
-      const rawSubjects = await getExamDashboardData(
-        exam.id,
-        input.workspaceId,
-        input.installationId,
-        actorId,
-        tx
-      )
-      const subjects = visibleAgentBlocks ? filterAgentVisibleSubjects(rawSubjects, visibleAgentBlocks) : rawSubjects
-      const recommendationOutput = generateExamSubjectRecommendations({
-        subjects,
-        now: generatedAt,
-      })
-      const data = {
-        examId: exam.id,
-        generatedAt: generatedAt.toISOString(),
-        recommendations: recommendationOutput,
-      } as unknown as Record<string, JsonValue>
+      const { exam, generatedAt, data } =
+        await computeSubjectRecommendationsInTx(tx, {
+          input,
+          principal,
+          actorId,
+          examId,
+          verifyMembershipAndInstallation: false,
+        })
       const installation = await tx.toolInstallation.findFirstOrThrow({
         where: {
           id: input.installationId,
@@ -2993,6 +3149,56 @@ export async function executeExamPrepGetSubjectRecommendations(
     return {
       status: "succeeded",
       runId,
+      rootBlockId: exam.id,
+      createdBlockIds: [],
+      evidenceIds: [],
+      data,
+    }
+  } catch (error: unknown) {
+    if (error instanceof ToolActionExecutionError) throw error
+    throw new ToolActionExecutionError(
+      getErrorMessage(error, "Failed to generate exam recommendations"),
+      "RUN_FAILED"
+    )
+  }
+}
+
+export async function executeExamPrepGetSubjectRecommendationsV2(
+  input: ExecuteToolActionInput,
+  principal: ToolExecutionPrincipal,
+  _handlerVersion: string
+): Promise<ToolActionResult> {
+  const actorId = principal.actorId
+  const actionInput = input.input as { examId?: unknown }
+
+  if (!actorId) {
+    throw new ToolActionExecutionError(
+      "Workspace read access is required.",
+      "FORBIDDEN"
+    )
+  }
+  const examId = actionInput.examId
+  if (typeof examId !== "string") {
+    throw new ToolActionExecutionError(
+      "A valid exam ID is required.",
+      "INVALID_INPUT"
+    )
+  }
+
+  try {
+    const { exam, data } = await runActionTransaction(prisma, input, (tx) =>
+      computeSubjectRecommendationsInTx(tx, {
+        input,
+        principal,
+        actorId,
+        examId,
+        verifyMembershipAndInstallation: true,
+      })
+    )
+
+    return {
+      status: "succeeded",
+      runId: crypto.randomUUID(),
       rootBlockId: exam.id,
       createdBlockIds: [],
       evidenceIds: [],

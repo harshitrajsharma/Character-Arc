@@ -53,6 +53,7 @@ import {
   executeExamPrepTestRecordUpdate,
   executeExamPrepTestRecordDelete,
   executeExamPrepGetSubjectRecommendations,
+  executeExamPrepGetSubjectRecommendationsV2,
   executeExamPrepSyllabusApply,
   executeExamPrepProgressApply,
 } from "./exam-prep-handlers"
@@ -74,9 +75,12 @@ import {
   executeMockTestsAssessmentCreateV2,
   executeMockTestsAssessmentCreateWithQuestions,
   executeMockTestsAssessmentDelete,
+  executeMockTestsAssessmentGetLaunchUrl,
   executeMockTestsAssessmentGetQuestions,
   executeMockTestsAssessmentGetWeakTopics,
   executeMockTestsAssessmentPublish,
+  executeMockTestsAssessmentPublishPrivate,
+  executeMockTestsAssessmentPublishWorkspace,
   executeMockTestsAssessmentRemoveQuestion,
   executeMockTestsAssessmentRename,
   executeMockTestsAssessmentReorderQuestions,
@@ -547,6 +551,16 @@ handlers.set("core.exam-prep@1.13.0:progress.apply", {
   handlerVersion: "exam-prep.progress.apply.v1",
   execute: executeExamPrepProgressApply,
 })
+for (const [key, binding] of [...handlers.entries()]) {
+  if (key.startsWith("core.exam-prep@1.13.0:")) {
+    const actionKey = key.slice("core.exam-prep@1.13.0:".length)
+    handlers.set(`core.exam-prep@1.14.0:${actionKey}`, binding)
+  }
+}
+handlers.set("core.exam-prep@1.14.0:exam.get-subject-recommendations", {
+  handlerVersion: "exam-prep.exam.get-subject-recommendations.v2",
+  execute: executeExamPrepGetSubjectRecommendationsV2,
+})
 for (const actionKey of [
   "assessment.list",
   "question.list",
@@ -598,6 +612,22 @@ for (const [actionKey, handler] of [
   ["assessment.validate", executeMockTestsAssessmentValidate],
 ] as const) {
   handlers.set(`core.mock-tests@1.5.0:${actionKey}`, {
+    handlerVersion: handler.handlerVersion,
+    execute: handler.execute,
+  })
+}
+for (const [key, binding] of [...handlers.entries()]) {
+  if (key.startsWith("core.mock-tests@1.5.0:")) {
+    const actionKey = key.slice("core.mock-tests@1.5.0:".length)
+    handlers.set(`core.mock-tests@1.6.0:${actionKey}`, binding)
+  }
+}
+for (const [actionKey, handler] of [
+  ["assessment.publish-private", executeMockTestsAssessmentPublishPrivate],
+  ["assessment.publish-workspace", executeMockTestsAssessmentPublishWorkspace],
+  ["assessment.get-launch-url", executeMockTestsAssessmentGetLaunchUrl],
+] as const) {
+  handlers.set(`core.mock-tests@1.6.0:${actionKey}`, {
     handlerVersion: handler.handlerVersion,
     execute: handler.execute,
   })

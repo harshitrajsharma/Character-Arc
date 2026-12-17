@@ -1186,3 +1186,78 @@ export const mockTestsAuthoringManifest = parseToolManifest({
     },
   ],
 })
+
+export const assessmentPublishSafeInputSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["assessmentId", "expectedRevision"],
+  properties: {
+    ...assessmentIdInput,
+    expectedRevision: { type: "integer", minimum: 0 },
+    resultReleaseAt: { type: ["string", "null"], maxLength: 40 },
+    revealSolutions: { type: "boolean" },
+  },
+}
+
+export const assessmentGetLaunchUrlInputSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["assessmentId"],
+  properties: {
+    ...assessmentIdInput,
+  },
+}
+
+export const mockTestsCompleteLoopManifest = parseToolManifest({
+  ...mockTestsAuthoringManifest,
+  release: {
+    version: "1.6.0",
+    schemaVersion: 1,
+  },
+  actions: [
+    ...mockTestsAuthoringManifest.actions,
+    {
+      key: "assessment.publish-private",
+      name: "Publish private mock test",
+      description:
+        "Publishes an immutable private test version in a personal workspace without changing visibility or cloning settings, and returns its direct playable CBT start URL.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: assessmentPublishSafeInputSchema,
+      output: {
+        rootBlockTypeKey: "mock-tests.assessment",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: ["mock-tests.assessment"],
+      },
+    },
+    {
+      key: "assessment.publish-workspace",
+      name: "Publish workspace mock test",
+      description:
+        "Publishes an immutable workspace-scoped test version within an already private or shared workspace audience without expanding sharing or cloning, and returns its direct playable CBT start URL.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: assessmentPublishSafeInputSchema,
+      output: {
+        rootBlockTypeKey: "mock-tests.assessment",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: ["mock-tests.assessment"],
+      },
+    },
+    {
+      key: "assessment.get-launch-url",
+      name: "Get assessment launch URL",
+      description:
+        "Returns the canonical playable CBT start URL for a published test or detail and edit URLs for a draft test without modifying state or returning public share links.",
+      execution: "deterministic",
+      readOnly: true,
+      requiredPermissions: ["blocks.read.owned"],
+      inputSchema: assessmentGetLaunchUrlInputSchema,
+      output: {
+        rootBlockTypeKey: "mock-tests.assessment",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: [],
+      },
+    },
+  ],
+})
