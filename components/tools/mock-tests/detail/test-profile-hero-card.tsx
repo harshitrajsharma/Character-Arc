@@ -26,6 +26,7 @@ import {
   summarizePaperMetadata,
 } from "@/lib/tools/mock-tests/share-page-model"
 import { PAPER_TYPES } from "../assessment-paper-types"
+import { hasRichContent } from "../editor/html-utils"
 import { RichContent } from "../editor/rich-content"
 import { StartAttemptButton } from "../start-attempt-button"
 import { AssessmentPanel } from "./assessment-panel"
@@ -33,7 +34,10 @@ import { AssessmentPanel } from "./assessment-panel"
 /** Public discovery and pre-test overview; workspace permissions and attempts live elsewhere. */
 export function TestProfileHeroCard({
   paper,
-  userWorkspaceSlug,
+  takeWorkspaceSlug,
+  cloneWorkspaceSlug,
+  cloneWorkspaceIsPersonal = false,
+  navigationWorkspaceSlug,
   isAuthorOrInSameWorkspace,
   signedIn,
   cloning,
@@ -41,7 +45,10 @@ export function TestProfileHeroCard({
 }: {
   mode: "public"
   paper: CommunityPaperDetailView
-  userWorkspaceSlug?: string
+  takeWorkspaceSlug?: string
+  cloneWorkspaceSlug?: string
+  cloneWorkspaceIsPersonal?: boolean
+  navigationWorkspaceSlug?: string
   isAuthorOrInSameWorkspace: boolean
   signedIn?: boolean
   cloning?: boolean
@@ -70,20 +77,33 @@ export function TestProfileHeroCard({
     .filter(Boolean)
     .join(" / ")
 
-  const helperCopy =
-    isAuthorOrInSameWorkspace && userWorkspaceSlug
-      ? "This assessment lives in your workspace. Open it to take, review, or manage it."
-      : userWorkspaceSlug
-        ? paper.allowCloning
-          ? "Take this assessment now or clone a copy into your workspace."
-          : "Take this shared assessment from your active workspace."
-        : signedIn
-          ? "Activate Assessments in a workspace to take or clone this assessment."
-          : "Sign in to take this assessment, clone it, or track your results."
+  const openInWorkspaceSlug = isAuthorOrInSameWorkspace
+    ? navigationWorkspaceSlug
+    : undefined
+  const canTakeDirectly = !isAuthorOrInSameWorkspace && Boolean(takeWorkspaceSlug)
+  const canClone =
+    !isAuthorOrInSameWorkspace &&
+    paper.allowCloning &&
+    Boolean(cloneWorkspaceSlug)
+  const cloneLabel = cloneWorkspaceIsPersonal
+    ? "Clone to My Workspace"
+    : "Clone to Workspace"
 
-  const mobileCbtNote = isAuthorOrInSameWorkspace
+  const helperCopy = openInWorkspaceSlug
+    ? "This assessment lives in your workspace. Open it to take, review, or manage it."
+    : signedIn
+      ? canTakeDirectly
+        ? canClone
+          ? "Take this assessment now or clone a copy into your workspace."
+          : "Take this shared assessment from your personal workspace."
+        : canClone
+          ? "Enable Assessments in your personal workspace to take shared tests directly, or clone a copy into your workspace."
+          : "Enable Assessments in your personal workspace to take shared tests directly."
+      : "Sign in to take this assessment, clone it, or track your results."
+
+  const mobileCbtNote = openInWorkspaceSlug
     ? "Timed CBT attempts require a screen 1024px or wider. Review details or copy the link anytime on mobile."
-    : paper.allowCloning && userWorkspaceSlug
+    : canClone && signedIn
       ? "Timed CBT attempts require a screen 1024px or wider. Copy link and clone actions work on mobile."
       : "Timed CBT attempts require a screen 1024px or wider. Review rules or copy the link anytime on mobile."
 
@@ -122,7 +142,7 @@ export function TestProfileHeroCard({
           {paper.title}
         </h1>
 
-        {paper.summary?.trim() ? (
+        {paper.summary && hasRichContent(paper.summary) ? (
           <RichContent
             html={paper.summary}
             className="max-w-3xl text-[13px] leading-relaxed text-muted-foreground sm:text-sm"
@@ -239,10 +259,10 @@ export function TestProfileHeroCard({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {isAuthorOrInSameWorkspace && userWorkspaceSlug ? (
+          {openInWorkspaceSlug ? (
             <Link
               href={workspaceRoutes.mockTests.detail(
-                userWorkspaceSlug,
+                openInWorkspaceSlug,
                 paper.id
               )}
               className={buttonVariants({
@@ -252,37 +272,39 @@ export function TestProfileHeroCard({
               <PlayIcon data-icon="inline-start" aria-hidden="true" />
               Open in Workspace
             </Link>
-          ) : userWorkspaceSlug ? (
+          ) : signedIn ? (
             <>
-              {paper.allowCloning ? (
+              {canClone && cloneWorkspaceSlug ? (
                 <Button
-                  variant="outline"
+                  variant={canTakeDirectly ? "outline" : "default"}
                   className="h-10 px-3.5 text-[13px] sm:h-11 sm:px-4 sm:text-sm"
                   disabled={cloning}
                   onClick={onCloneAndStart}
                 >
                   <CopyIcon data-icon="inline-start" aria-hidden="true" />
-                  {cloning ? "Cloning…" : "Clone to My Workspace"}
+                  {cloning ? "Cloning…" : cloneLabel}
                 </Button>
               ) : null}
-              <StartAttemptButton
-                workspaceSlug={userWorkspaceSlug}
-                assessmentId={paper.id}
-                community
-                label="Take Assessment"
-                className="h-10 px-4 text-[13px] sm:h-11 sm:text-sm"
-              />
+              {canTakeDirectly && takeWorkspaceSlug ? (
+                <StartAttemptButton
+                  workspaceSlug={takeWorkspaceSlug}
+                  assessmentId={paper.id}
+                  community
+                  label="Take Assessment"
+                  className="h-10 px-4 text-[13px] sm:h-11 sm:text-sm"
+                />
+              ) : (
+                <Link
+                  href="/tools"
+                  className={buttonVariants({
+                    variant: "outline",
+                    className: "h-10 px-4 text-[13px] sm:h-11 sm:text-sm",
+                  })}
+                >
+                  Enable Assessments
+                </Link>
+              )}
             </>
-          ) : signedIn ? (
-            <Link
-              href="/tools"
-              className={buttonVariants({
-                variant: "outline",
-                className: "h-10 px-4 text-[13px] sm:h-11 sm:text-sm",
-              })}
-            >
-              Explore Assessments Tools
-            </Link>
           ) : (
             <Link
               href={`/login?next=${encodeURIComponent(workspaceRoutes.mockTests.share(paper.id))}`}

@@ -55,15 +55,23 @@ export default async function CommunityPaperSharePage({
     claims ? getAppShellData() : Promise.resolve([]),
   ])
 
-  const { userWorkspaceSlug, isAuthorOrInSameWorkspace } =
-    resolveShareWorkspace(memberships, paper.workspaceSlug)
+  const {
+    takeWorkspaceSlug,
+    cloneWorkspaceSlug,
+    cloneWorkspaceIsPersonal,
+    navigationWorkspaceSlug,
+    isAuthorOrInSameWorkspace,
+  } = resolveShareWorkspace(memberships, paper.workspaceSlug)
 
   return (
     <main className="mx-auto w-full max-w-5xl px-3.5 pt-4 pb-10 sm:px-6 sm:pt-10 sm:pb-16 xl:px-8">
       <CommunityPaperLanding
         paper={paper}
         leaderboard={leaderboard}
-        userWorkspaceSlug={userWorkspaceSlug}
+        takeWorkspaceSlug={takeWorkspaceSlug}
+        cloneWorkspaceSlug={cloneWorkspaceSlug}
+        cloneWorkspaceIsPersonal={cloneWorkspaceIsPersonal}
+        navigationWorkspaceSlug={navigationWorkspaceSlug}
         isAuthorOrInSameWorkspace={isAuthorOrInSameWorkspace}
         signedIn={Boolean(claims?.sub)}
       />

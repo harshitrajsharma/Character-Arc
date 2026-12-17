@@ -1,3 +1,4 @@
+import { stripHtml } from "@/components/tools/mock-tests/editor/html-utils"
 import type { QuestionKind } from "@/generated/prisma/enums"
 import type {
   AssessmentVisibility,
@@ -73,28 +74,14 @@ export function formatAuthorAttribution(
   return primary
 }
 
-function stripSummaryMarkup(summary: string): string {
-  return summary
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/\s+/g, " ")
-    .trim()
-}
-
-/**
- * Builds clean plain-text metadata description copy for shared assessments.
- */
 export function buildAssessmentMetaDescription(paper: {
   title: string
   summary?: string | null
   questionCount: number
 }): string {
-  const cleanSummary = paper.summary ? stripSummaryMarkup(paper.summary) : ""
+  const cleanSummary = paper.summary
+    ? stripHtml(paper.summary).replace(/\s+/g, " ").trim()
+    : ""
   if (cleanSummary) {
     return cleanSummary.length > 160
       ? `${cleanSummary.slice(0, 157).trimEnd()}…`
@@ -246,17 +233,23 @@ export function resolveShareWorkspace(
   memberships: ShareMembershipCandidate[],
   paperWorkspaceSlug: string
 ): {
-  userWorkspaceSlug?: string
+  takeWorkspaceSlug?: string
+  cloneWorkspaceSlug?: string
+  cloneWorkspaceIsPersonal: boolean
+  navigationWorkspaceSlug?: string
   isAuthorOrInSameWorkspace: boolean
 } {
-  const authorWorkspace = memberships.find(
-    (membership) =>
-      membership.slug === paperWorkspaceSlug && membership.role !== "VIEWER"
-  )
   const hasMockTests = (membership: ShareMembershipCandidate) =>
     membership.installations.some(
       ({ toolDefinition }) => toolDefinition.key === "core.mock-tests"
     )
+
+  const authorWorkspace = memberships.find(
+    (membership) =>
+      membership.slug === paperWorkspaceSlug &&
+      membership.role !== "VIEWER" &&
+      hasMockTests(membership)
+  )
 
   const personalWorkspace = memberships.find(
     (membership) =>
@@ -269,8 +262,13 @@ export function resolveShareWorkspace(
     (membership) => membership.role !== "VIEWER" && hasMockTests(membership)
   )
 
+  const cloneWorkspace = personalWorkspace ?? fallbackWorkspace
+
   return {
-    userWorkspaceSlug: (
+    takeWorkspaceSlug: personalWorkspace?.slug,
+    cloneWorkspaceSlug: cloneWorkspace?.slug,
+    cloneWorkspaceIsPersonal: cloneWorkspace?.kind === "PERSONAL",
+    navigationWorkspaceSlug: (
       authorWorkspace ??
       personalWorkspace ??
       fallbackWorkspace

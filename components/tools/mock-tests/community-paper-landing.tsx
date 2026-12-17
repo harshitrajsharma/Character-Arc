@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils"
 import { AssessmentPanel } from "./detail/assessment-panel"
 import { TestProfileHeroCard } from "./detail/test-profile-hero-card"
 import { AssessmentInstructionContent } from "./editor/assessment-instruction-content"
+import { hasRichContent } from "./editor/html-utils"
 
 function formatLeaderboardDuration(seconds: number | null) {
   if (seconds === null || seconds <= 0) return "—"
@@ -68,13 +69,19 @@ function rankBadgeClasses(rank: number) {
 export function CommunityPaperLanding({
   paper,
   leaderboard,
-  userWorkspaceSlug,
+  takeWorkspaceSlug,
+  cloneWorkspaceSlug,
+  cloneWorkspaceIsPersonal = false,
+  navigationWorkspaceSlug,
   isAuthorOrInSameWorkspace,
   signedIn,
 }: {
   paper: CommunityPaperDetailView
   leaderboard: CommunityLeaderboardPage
-  userWorkspaceSlug?: string
+  takeWorkspaceSlug?: string
+  cloneWorkspaceSlug?: string
+  cloneWorkspaceIsPersonal?: boolean
+  navigationWorkspaceSlug?: string
   isAuthorOrInSameWorkspace: boolean
   signedIn: boolean
 }) {
@@ -110,7 +117,7 @@ export function CommunityPaperLanding({
   }
 
   const handleCloneAndStart = () => {
-    if (!userWorkspaceSlug) {
+    if (!cloneWorkspaceSlug) {
       toast.error("No active workspace found to clone this assessment.")
       return
     }
@@ -119,13 +126,17 @@ export function CommunityPaperLanding({
     startTransition(async () => {
       try {
         const result = await cloneAssessmentAction({
-          workspaceSlug: userWorkspaceSlug,
+          workspaceSlug: cloneWorkspaceSlug,
           sourceAssessmentId: paper.id,
         })
-        toast.success("Assessment cloned to your workspace as draft!")
+        toast.success(
+          cloneWorkspaceIsPersonal
+            ? "Assessment cloned to your workspace as draft!"
+            : "Assessment cloned to workspace as draft!"
+        )
         router.push(
           workspaceRoutes.mockTests.detail(
-            userWorkspaceSlug,
+            cloneWorkspaceSlug,
             result.assessmentId
           )
         )
@@ -142,10 +153,16 @@ export function CommunityPaperLanding({
     paper.sections,
     paper.questionsPreview
   )
-  const backHref = userWorkspaceSlug
-    ? workspaceRoutes.mockTests.home(userWorkspaceSlug)
+  const backHref = navigationWorkspaceSlug
+    ? workspaceRoutes.mockTests.home(navigationWorkspaceSlug)
     : "/tools"
-  const instructionsText = paper.instructions?.trim() ?? ""
+  const backLabel = navigationWorkspaceSlug
+    ? "Back to Assessments"
+    : "Learning features"
+  const instructionsText =
+    paper.instructions && hasRichContent(paper.instructions)
+      ? paper.instructions.trim()
+      : ""
 
   return (
     <div className="space-y-6 pb-10 font-sans text-foreground antialiased sm:space-y-8 sm:pb-12">
@@ -157,7 +174,7 @@ export function CommunityPaperLanding({
             className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:gap-2 sm:text-sm"
           >
             <ArrowLeftIcon className="size-3.5 sm:size-4" aria-hidden="true" />
-            <span>Back to Assessments</span>
+            <span>{backLabel}</span>
           </Link>
         ) : (
           <Link
@@ -209,7 +226,10 @@ export function CommunityPaperLanding({
       <TestProfileHeroCard
         mode="public"
         paper={paper}
-        userWorkspaceSlug={userWorkspaceSlug}
+        takeWorkspaceSlug={takeWorkspaceSlug}
+        cloneWorkspaceSlug={cloneWorkspaceSlug}
+        cloneWorkspaceIsPersonal={cloneWorkspaceIsPersonal}
+        navigationWorkspaceSlug={navigationWorkspaceSlug}
         isAuthorOrInSameWorkspace={isAuthorOrInSameWorkspace}
         signedIn={signedIn}
         cloning={cloning || isCloningPending}
@@ -382,7 +402,7 @@ export function CommunityPaperLanding({
         ) : (
           <AssessmentPanel>
             <div className="divide-y divide-border">
-              <div className="hidden bg-muted/40 px-6 py-3 font-mono text-[11px] font-medium tracking-wider text-muted-foreground uppercase sm:grid sm:grid-cols-[72px_minmax(0,1.5fr)_130px_100px_120px] sm:items-center sm:gap-4">
+              <div className="hidden bg-muted/40 px-6 py-3 font-mono text-[11px] font-medium tracking-wider text-muted-foreground uppercase md:grid md:grid-cols-[72px_minmax(0,1.5fr)_130px_100px_120px] md:items-center md:gap-4">
                 <div>Rank</div>
                 <div>Candidate</div>
                 <div className="text-right">Score</div>
@@ -395,7 +415,7 @@ export function CommunityPaperLanding({
                   key={entry.rowKey}
                   data-current-user={entry.isCurrentUser ? "true" : undefined}
                   className={cn(
-                    "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 px-3.5 py-3 text-[13px] transition-colors sm:grid-cols-[72px_minmax(0,1.5fr)_130px_100px_120px] sm:gap-4 sm:px-6 sm:py-3.5 sm:text-sm",
+                    "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1 px-3.5 py-3 text-[13px] transition-colors md:grid-cols-[72px_minmax(0,1.5fr)_130px_100px_120px] md:gap-4 md:px-6 md:py-3.5 md:text-sm",
                     entry.isCurrentUser
                       ? "bg-brand-violet-soft/60 ring-1 ring-inset ring-brand-violet-line"
                       : "hover:bg-muted/20"
@@ -420,7 +440,7 @@ export function CommunityPaperLanding({
                       {entry.userAvatarUrl ? (
                         <img
                           src={entry.userAvatarUrl}
-                          alt={entry.userName}
+                          alt=""
                           className="size-full object-cover"
                         />
                       ) : (
@@ -457,15 +477,15 @@ export function CommunityPaperLanding({
                     ) : null}
                   </div>
 
-                  {/* Time & Date: grouped in row 2 on mobile (< sm), unboxed to cols 4 & 5 on sm+ */}
-                  <div className="col-span-2 col-start-2 flex items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums sm:contents sm:text-xs">
-                    <span className="sm:text-right">
+                  {/* Time & Date: grouped in row 2 below md, unboxed to cols 4 & 5 on md+ */}
+                  <div className="col-span-2 col-start-2 flex items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums md:contents md:text-xs">
+                    <span className="md:text-right">
                       {formatLeaderboardDuration(entry.timeSpentSeconds)}
                     </span>
-                    <span aria-hidden="true" className="sm:hidden">
+                    <span aria-hidden="true" className="md:hidden">
                       ·
                     </span>
-                    <span className="sm:text-right">
+                    <span className="md:text-right">
                       {formatLeaderboardDate(entry.submittedAt)}
                     </span>
                   </div>

@@ -161,6 +161,14 @@ describe("share-page metadata, visibility, and attribution helpers", () => {
     })
     expect(fallback).toBe("Take CS Mock 1 (1 question) on Character Arc.")
     expect(fallback.toLowerCase()).not.toContain("cohort leaderboard")
+
+    expect(
+      buildAssessmentMetaDescription({
+        title: "CS Mock 1",
+        summary: "<p></p>",
+        questionCount: 2,
+      })
+    ).toBe("Take CS Mock 1 (2 questions) on Character Arc.")
   })
 
   test("summarizes question type counts, negative marking policy, and section totals", () => {
@@ -215,24 +223,27 @@ describe("share-page metadata, visibility, and attribution helpers", () => {
     expect(sectionStats.unassigned.questionCount).toBe(0)
   })
 
-  test("resolves eligible workspaces in priority order: same workspace, personal, then fallback non-viewer", () => {
+  test("resolves split take, clone, and navigation workspaces using Prisma SHARED/EDITOR roles", () => {
     const memberships = [
       {
         slug: "viewer-only",
-        kind: "TEAM",
+        kind: "SHARED",
         role: "VIEWER",
         installations: [{ toolDefinition: { key: "core.mock-tests" } }],
       },
       {
         slug: "shared-study",
-        kind: "TEAM",
-        role: "MEMBER",
+        kind: "SHARED",
+        role: "EDITOR",
         installations: [{ toolDefinition: { key: "core.mock-tests" } }],
       },
     ]
 
     expect(resolveShareWorkspace(memberships, "another-ws")).toEqual({
-      userWorkspaceSlug: "shared-study",
+      takeWorkspaceSlug: undefined,
+      cloneWorkspaceSlug: "shared-study",
+      cloneWorkspaceIsPersonal: false,
+      navigationWorkspaceSlug: "shared-study",
       isAuthorOrInSameWorkspace: false,
     })
 
@@ -250,7 +261,10 @@ describe("share-page metadata, visibility, and attribution helpers", () => {
         "personal-harshit"
       )
     ).toEqual({
-      userWorkspaceSlug: "personal-harshit",
+      takeWorkspaceSlug: "personal-harshit",
+      cloneWorkspaceSlug: "personal-harshit",
+      cloneWorkspaceIsPersonal: true,
+      navigationWorkspaceSlug: "personal-harshit",
       isAuthorOrInSameWorkspace: true,
     })
 
@@ -258,8 +272,28 @@ describe("share-page metadata, visibility, and attribution helpers", () => {
       resolveShareWorkspace(
         [
           {
+            slug: "shared-author-no-tool",
+            kind: "SHARED",
+            role: "EDITOR",
+            installations: [],
+          },
+        ],
+        "shared-author-no-tool"
+      )
+    ).toEqual({
+      takeWorkspaceSlug: undefined,
+      cloneWorkspaceSlug: undefined,
+      cloneWorkspaceIsPersonal: false,
+      navigationWorkspaceSlug: undefined,
+      isAuthorOrInSameWorkspace: false,
+    })
+
+    expect(
+      resolveShareWorkspace(
+        [
+          {
             slug: "viewer-only",
-            kind: "TEAM",
+            kind: "SHARED",
             role: "VIEWER",
             installations: [{ toolDefinition: { key: "core.mock-tests" } }],
           },
@@ -267,7 +301,10 @@ describe("share-page metadata, visibility, and attribution helpers", () => {
         "other"
       )
     ).toEqual({
-      userWorkspaceSlug: undefined,
+      takeWorkspaceSlug: undefined,
+      cloneWorkspaceSlug: undefined,
+      cloneWorkspaceIsPersonal: false,
+      navigationWorkspaceSlug: undefined,
       isAuthorOrInSameWorkspace: false,
     })
   })
@@ -374,7 +411,7 @@ describe("leaderboard release gating, pagination, viewer matching, and privacy",
           timeSpentSeconds: 1200,
           submittedAt: new Date("2026-12-15T15:00:00.000Z"),
           version: null,
-          user: { displayName: null, avatarUrl: null },
+          user: { displayName: "   ", avatarUrl: null },
         },
       ],
       "viewer-user-99",
@@ -502,7 +539,10 @@ describe("CommunityPaperLanding component render contracts", () => {
           pageSize: 10,
           totalPages: 2,
         }}
-        userWorkspaceSlug="personal-harshit"
+        takeWorkspaceSlug="personal-harshit"
+        cloneWorkspaceSlug="personal-harshit"
+        cloneWorkspaceIsPersonal={true}
+        navigationWorkspaceSlug="personal-harshit"
         isAuthorOrInSameWorkspace={true}
         signedIn={true}
       />
@@ -516,6 +556,10 @@ describe("CommunityPaperLanding component render contracts", () => {
     expect(html).toContain("leaderboardPage=2")
     expect(html).toContain("Assessment Leaderboard")
     expect(html).toContain("entries pages")
+    expect(html).toContain(
+      "md:grid md:grid-cols-[72px_minmax(0,1.5fr)_130px_100px_120px]"
+    )
+    expect(html).not.toContain("sm:grid-cols-[72px")
   })
 
   test("signed-in author view prioritizes Open in Workspace without Clone to My Workspace and highlights current user", () => {
@@ -523,7 +567,10 @@ describe("CommunityPaperLanding component render contracts", () => {
       <CommunityPaperLanding
         paper={BASE_PAPER}
         leaderboard={singlePageLeaderboard}
-        userWorkspaceSlug="personal-harshit"
+        takeWorkspaceSlug="personal-harshit"
+        cloneWorkspaceSlug="personal-harshit"
+        cloneWorkspaceIsPersonal={true}
+        navigationWorkspaceSlug="personal-harshit"
         isAuthorOrInSameWorkspace={true}
         signedIn={true}
       />
@@ -541,7 +588,10 @@ describe("CommunityPaperLanding component render contracts", () => {
       <CommunityPaperLanding
         paper={BASE_PAPER}
         leaderboard={emptyLeaderboard}
-        userWorkspaceSlug="learner-ws"
+        takeWorkspaceSlug="learner-ws"
+        cloneWorkspaceSlug="learner-ws"
+        cloneWorkspaceIsPersonal={true}
+        navigationWorkspaceSlug="learner-ws"
         isAuthorOrInSameWorkspace={false}
         signedIn={true}
       />
@@ -553,16 +603,73 @@ describe("CommunityPaperLanding component render contracts", () => {
     expect(html).not.toContain("Take Mock Test")
   })
 
-  test("community-paper-landing avoids hardcoded palette classes", () => {
-    const source = readFileSync(
-      path.resolve(
-        process.cwd(),
-        "components/tools/mock-tests/community-paper-landing.tsx"
-      ),
-      "utf8"
+  test("signed-in learner with shared-only or missing Assessments gates Take Assessment behind /tools guidance", () => {
+    const sharedOnlyHtml = renderToStaticMarkup(
+      <CommunityPaperLanding
+        paper={BASE_PAPER}
+        leaderboard={{
+          items: [
+            {
+              ...sampleEntries[0]!,
+              userAvatarUrl: "https://example.com/avatar.png",
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: LEADERBOARD_PAGE_SIZE,
+          totalPages: 1,
+        }}
+        cloneWorkspaceSlug="shared-ws"
+        cloneWorkspaceIsPersonal={false}
+        navigationWorkspaceSlug="shared-ws"
+        isAuthorOrInSameWorkspace={false}
+        signedIn={true}
+      />
     )
-    expect(source).not.toMatch(
-      /\b(?:text|bg|border)-(?:amber|zinc|emerald|slate|gray)-\d+/
+
+    expect(sharedOnlyHtml).toContain("Back to Assessments")
+    expect(sharedOnlyHtml).toContain("Clone to Workspace")
+    expect(sharedOnlyHtml).not.toContain("Clone to My Workspace")
+    expect(sharedOnlyHtml).not.toContain("Take Assessment")
+    expect(sharedOnlyHtml).toContain("Enable Assessments")
+    expect(sharedOnlyHtml).toContain('href="/tools"')
+    expect(sharedOnlyHtml).toContain(
+      "Enable Assessments in your personal workspace to take shared tests directly"
     )
+    expect(sharedOnlyHtml).toContain('alt=""')
+
+    const noToolsHtml = renderToStaticMarkup(
+      <CommunityPaperLanding
+        paper={{
+          ...BASE_PAPER,
+          summary: "<p></p>",
+          instructions: "<p></p>",
+        }}
+        leaderboard={emptyLeaderboard}
+        isAuthorOrInSameWorkspace={false}
+        signedIn={true}
+      />
+    )
+
+    expect(noToolsHtml).toContain("Learning features")
+    expect(noToolsHtml).not.toContain("Back to Assessments")
+    expect(noToolsHtml).toContain('href="/tools"')
+    expect(noToolsHtml).toContain("Enable Assessments")
+    expect(noToolsHtml).not.toContain("Take Assessment")
+    expect(noToolsHtml).not.toContain("Clone to Workspace")
+    expect(noToolsHtml).not.toContain("Instructions &amp; Rules")
+    expect(noToolsHtml).not.toContain("<p></p>")
+  })
+
+  test("share components avoid hardcoded palette classes", () => {
+    for (const filePath of [
+      "components/tools/mock-tests/community-paper-landing.tsx",
+      "components/tools/mock-tests/detail/test-profile-hero-card.tsx",
+    ]) {
+      const source = readFileSync(path.resolve(process.cwd(), filePath), "utf8")
+      expect(source).not.toMatch(
+        /\b(?:text|bg|border)-(?:amber|zinc|emerald|slate|gray)-\d+/
+      )
+    }
   })
 })

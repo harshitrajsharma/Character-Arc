@@ -131,7 +131,7 @@ export function mapCommunityLeaderboardEntries(
         rowKey: att.id,
         rank,
         isCurrentUser: Boolean(viewerUserId && att.userId === viewerUserId),
-        userName: att.user.displayName ?? `Candidate ${rank}`,
+        userName: att.user.displayName?.trim() || `Candidate ${rank}`,
         userAvatarUrl: att.user.avatarUrl ?? null,
         score,
         maxScore,
