@@ -600,7 +600,6 @@ export function AiConnections({
               const Icon = workflowTheme.icon
               const isCopied = copiedWorkflowId === workflow.id
               const isExpanded = expandedWorkflowId === workflow.id
-              const clipboardBlocked = manualCopyWorkflowId === workflow.id
 
               return (
                 <div
@@ -608,94 +607,112 @@ export function AiConnections({
                   data-starter-workflow={workflow.id}
                   className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-card/80 p-4 shadow-xs transition-colors hover:border-border/90 hover:bg-card"
                 >
-                  <div className="space-y-2">
-                    <div className="flex items-start gap-3">
-                      <div
-                        className={cn(
-                          "flex size-9 shrink-0 items-center justify-center rounded-xl border",
-                          workflowTheme.iconClass
-                        )}
-                      >
-                        <Icon className="size-4" aria-hidden="true" />
-                      </div>
-                      <div className="min-w-0 space-y-1">
-                        <h3 className="font-heading text-sm font-semibold leading-snug text-foreground">
-                          {workflow.title}
-                        </h3>
-                        <p className="text-xs leading-relaxed text-muted-foreground">
-                          {workflow.summary}
-                        </p>
-                      </div>
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={cn(
+                        "flex size-9 shrink-0 items-center justify-center rounded-xl border",
+                        workflowTheme.iconClass
+                      )}
+                    >
+                      <Icon className="size-4" aria-hidden="true" />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <h3 className="font-heading text-sm font-semibold leading-snug text-foreground">
+                        {workflow.title}
+                      </h3>
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        {workflow.summary}
+                      </p>
+                      <p className="pt-0.5 text-[11px] font-medium text-muted-foreground/85">
+                        {workflow.permissionHint}
+                      </p>
                     </div>
                   </div>
 
-                  <div className="space-y-2.5 border-t border-border/60 pt-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-medium text-muted-foreground">
-                        {workflow.permissionHint}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
-                          aria-expanded={isExpanded}
-                          aria-label={`${isExpanded ? "Hide" : "Preview"} prompt: ${workflow.title}`}
-                          onClick={() =>
-                            setExpandedWorkflowId((current) =>
-                              current === workflow.id ? null : workflow.id
-                            )
-                          }
-                        >
-                          {isExpanded ? "Hide" : "Preview"}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="min-h-9 sm:min-h-8"
-                          aria-label={`Copy prompt: ${workflow.title}`}
-                          onClick={() =>
-                            void handleCopyStarterWorkflow(workflow)
-                          }
-                        >
-                          {isCopied ? (
-                            <CheckIcon
-                              data-icon="inline-start"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <CopyIcon
-                              data-icon="inline-start"
-                              aria-hidden="true"
-                            />
-                          )}
-                          {isCopied ? "Copied" : "Copy prompt"}
-                        </Button>
-                      </div>
-                    </div>
-
-                    {clipboardBlocked ? (
-                      <p role="alert" className="text-[11px] text-destructive">
-                        Clipboard permission is unavailable. Select and copy
-                        the prompt manually below.
-                      </p>
-                    ) : null}
-
-                    {isExpanded ? (
-                      <pre
-                        tabIndex={0}
-                        className="max-h-40 overflow-auto rounded-xl border border-border/80 bg-surface-inset p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-foreground select-all inset-shadow-recessed focus-visible:ring-3 focus-visible:ring-ring/30"
-                      >
-                        {workflow.prompt}
-                      </pre>
-                    ) : null}
+                  <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+                      aria-expanded={isExpanded}
+                      aria-label={`${isExpanded ? "Hide" : "Preview"} prompt: ${workflow.title}`}
+                      onClick={() =>
+                        setExpandedWorkflowId((current) =>
+                          current === workflow.id ? null : workflow.id
+                        )
+                      }
+                    >
+                      {isExpanded ? "Hide prompt" : "Preview"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="min-h-9 sm:min-h-8"
+                      aria-label={`Copy prompt: ${workflow.title}`}
+                      onClick={() => void handleCopyStarterWorkflow(workflow)}
+                    >
+                      {isCopied ? (
+                        <CheckIcon
+                          data-icon="inline-start"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <CopyIcon
+                          data-icon="inline-start"
+                          aria-hidden="true"
+                        />
+                      )}
+                      {isCopied ? "Copied" : "Copy prompt"}
+                    </Button>
                   </div>
                 </div>
               )
             })}
           </div>
+
+          {(() => {
+            const expandedWorkflow = expandedWorkflowId
+              ? starterWorkflows.find((item) => item.id === expandedWorkflowId)
+              : undefined
+            if (!expandedWorkflow) return null
+            const clipboardBlocked =
+              manualCopyWorkflowId === expandedWorkflow.id
+
+            return (
+              <div className="space-y-2 rounded-2xl border border-border/80 bg-surface-inset p-3.5 inset-shadow-recessed">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-foreground">
+                    {expandedWorkflow.title} — prompt preview
+                  </p>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                    onClick={() => setExpandedWorkflowId(null)}
+                  >
+                    Hide
+                  </Button>
+                </div>
+
+                {clipboardBlocked ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    Clipboard permission is unavailable. Select and copy the
+                    prompt manually below.
+                  </p>
+                ) : null}
+
+                <pre
+                  tabIndex={0}
+                  className="max-h-56 overflow-auto rounded-xl border border-border bg-card/85 p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap text-foreground select-all focus-visible:ring-3 focus-visible:ring-ring/30"
+                >
+                  {expandedWorkflow.prompt}
+                </pre>
+              </div>
+            )
+          })()}
         </section>
       ) : null}
 
