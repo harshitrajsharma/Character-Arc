@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import WorkspaceLoading from "@/app/(app)/workspace/[workspaceSlug]/loading"
 import { AiCopilotCard } from "@/components/workspace/ai-copilot-card"
+import { ExamHorizonCard } from "@/components/workspace/exam-horizon-card"
 import { StudyQueueCard } from "@/components/workspace/study-queue-card"
 import { TestTrajectoryCard } from "@/components/workspace/test-trajectory-card"
 import { WorkspaceHomeView } from "@/components/workspace/workspace-home"
@@ -322,17 +323,24 @@ describe("Workspace Home Cockpit UI composition & interactions", () => {
       />
     )
 
-    // Switcher bar + MCP pill + All exams
+    // Switcher bar (only shown when >1 exam) + calm AI pill + All exams
     expect(html).toContain("/workspace/prep?exam=exam-csit")
     expect(html).toContain("/workspace/prep?exam=exam-da")
     expect(html).toContain('aria-current="page"')
-    expect(html).toContain("MCP Connected · 2 clients")
+    expect(html).toContain("AI connected · 2")
+    expect(html).not.toContain("MCP Connected")
     expect(html).toContain('href="/workspace/prep/exam-prep"')
 
-    // Exam Horizon card + canonical 4-stage spectrum colors
+    // Exam Horizon card + canonical 4-stage spectrum colors without duplicate countdown pill
+    const horizonHtml = renderToStaticMarkup(
+      <ExamHorizonCard workspaceSlug="prep" exam={sampleActiveExam} />
+    )
+    expect(horizonHtml).toContain("51 days left")
+    expect(horizonHtml).not.toContain("51d left")
     expect(html).toContain("51 days left")
     expect(html).toContain("Feb 6, 2027 · Expected")
     expect(html).toContain("7 subjects · 14 topics")
+    expect(html).toContain("Stage readiness")
     expect(html).toContain("bg-brand-cyan")
     expect(html).toContain("bg-brand-neon")
     expect(html).toContain("bg-brand-amber")
@@ -344,6 +352,57 @@ describe("Workspace Home Cockpit UI composition & interactions", () => {
     expect(html).toContain("View all 7 subjects")
     expect(html).toContain("Subject 6")
     expect(html).not.toContain(">Subject 7<")
+  })
+
+  test("omits redundant exam switcher bar when only one exam exists", () => {
+    const singleExamHtml = renderToStaticMarkup(
+      <WorkspaceHomeView
+        data={{
+          workspace: {
+            id: "ws-1",
+            userId: "u-1",
+            name: "Prep Hub",
+            slug: "prep",
+            kind: "PERSONAL",
+            role: "OWNER",
+            timezone: "Asia/Kolkata",
+          },
+          installations: [],
+          hasExamPrep: true,
+          hasAssessments: true,
+          activeAttempt: null,
+          today: "2026-12-17",
+          selectedExamId: "exam-csit",
+          exams: [
+            {
+              id: "exam-csit",
+              title: "GATE CSIT",
+              examCode: "CS",
+              expectedStartDate: "2027-02-06",
+              officialStartAt: null,
+              scheduleStatus: "expected",
+              daysLeft: 51,
+              dateLabel: "Feb 6, 2027",
+              countdownLabel: "51d left",
+              countdownTone: "upcoming",
+              scheduleStatusLabel: "Expected",
+              updatedAt: "2026-12-17T00:00:00.000Z",
+            },
+          ],
+          activeExam: sampleActiveExam,
+          studyQueue: [],
+          recentAttempts: [],
+          latestResult: null,
+          pendingSubmission: null,
+          scheduledTests: [],
+          weakTopics: [],
+          mcpStatus: { activeConnections: 0 },
+          papers: [],
+        }}
+      />
+    )
+    expect(singleExamHtml).not.toContain('aria-label="Exam switcher"')
+    expect(singleExamHtml).toContain("Connect AI")
   })
 
   test("AiCopilotCard supports tab switching, Reset on edited prompt, and reuses ChatGPT/Claude/Gemini assistant launch helpers", () => {
@@ -421,7 +480,18 @@ describe("Workspace Home Cockpit UI composition & interactions", () => {
       />
     )
     expect(emptyHtml).toContain("No evaluated tests yet")
-    expect(emptyHtml).toContain("Custom Mock in AI Co-Pilot")
+    expect(emptyHtml).toContain("Custom Mock in AI Assistant")
+
+    const singleAttemptHtml = renderToStaticMarkup(
+      <TestTrajectoryCard
+        workspaceSlug="prep"
+        attempts={[sampleAttempts[0]]}
+        pendingSubmission={null}
+        hasAssessments={true}
+      />
+    )
+    expect(singleAttemptHtml).toContain("One evaluated attempt recorded")
+    expect(singleAttemptHtml).not.toContain("Score trajectory across last")
 
     const queueHtml = renderToStaticMarkup(
       <StudyQueueCard

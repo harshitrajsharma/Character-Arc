@@ -55,25 +55,34 @@ export function WorkspaceCockpitBody({
     useState<CockpitCopilotWorkflowId>("weak-topic-drill")
 
   const copilotSectionId = "ai-copilot-studio"
+  const showExamOperations = hasExamPrep && Boolean(activeExamId)
 
   function handleSelectCustomMock() {
     setActiveWorkflowId("custom-mock")
     if (typeof document !== "undefined") {
+      const reducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
       document
         .getElementById(copilotSectionId)
-        ?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+        ?.scrollIntoView({
+          behavior: reducedMotion ? "auto" : "smooth",
+          block: "nearest",
+        })
     }
   }
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-      {/* Left column (lg:col-span-7): Today's Study Queue + AI Co-Pilot Studio */}
+      {/* Left column (lg:col-span-7): Today's Study Queue (when exam active) + AI Study Assistant */}
       <div className="flex min-w-0 flex-col gap-6 lg:col-span-7">
-        <StudyQueueCard
-          workspaceSlug={workspaceSlug}
-          activeExamId={activeExamId}
-          items={studyQueue}
-        />
+        {showExamOperations ? (
+          <StudyQueueCard
+            workspaceSlug={workspaceSlug}
+            activeExamId={activeExamId}
+            items={studyQueue}
+          />
+        ) : null}
 
         <AiCopilotCard
           id={copilotSectionId}
@@ -88,7 +97,7 @@ export function WorkspaceCockpitBody({
         />
       </div>
 
-      {/* Right column (lg:col-span-5): Test Trajectory + Upcoming Tests */}
+      {/* Right column (lg:col-span-5): Test Trajectory + Upcoming Tests (when exam active) */}
       <div className="flex min-w-0 flex-col gap-6 lg:col-span-5">
         <TestTrajectoryCard
           workspaceSlug={workspaceSlug}
@@ -98,7 +107,7 @@ export function WorkspaceCockpitBody({
           onSelectCustomMock={handleSelectCustomMock}
         />
 
-        {hasExamPrep ? (
+        {showExamOperations ? (
           <UpcomingTestsCard
             workspaceSlug={workspaceSlug}
             activeExamId={activeExamId}

@@ -335,7 +335,7 @@ describe("workspace home outcomes", () => {
     expect(html).toContain("The timer continues")
     expect(html).not.toContain("attempts/new")
     expect(html.indexOf("Current test")).toBeLessThan(
-      html.indexOf("Exam Horizon")
+      html.indexOf("Stage readiness")
     )
   })
 
