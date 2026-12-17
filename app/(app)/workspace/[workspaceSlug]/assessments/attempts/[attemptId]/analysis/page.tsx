@@ -1,6 +1,6 @@
 import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context"
 import type { Metadata } from "next"
-import { notFound } from "next/navigation"
+import { notFound, unstable_rethrow } from "next/navigation"
 import Link from "next/link"
 import { ClockIcon, FileTextIcon } from "lucide-react"
 
@@ -32,6 +32,9 @@ import { withSubjectReturn } from "@/lib/tools/exam-prep/assessment-study-contex
 import { getCandidateSubmissionReceipt } from "@/lib/tools/mock-tests/submission-receipt"
 import { SubmissionReceiptView } from "@/components/tools/mock-tests/submission-receipt-view"
 import { UnconfirmedAnswerNotice } from "@/components/tools/mock-tests/unconfirmed-answer-notice"
+import { AttemptMasteryMatrix } from "@/components/tools/mock-tests/attempt-mastery-matrix"
+import { loadAttemptMasteryMatrix } from "@/lib/tools/mock-tests/attempt-mastery-loader"
+import { buildMasteryPageHref } from "@/lib/tools/mock-tests/attempt-mastery-matrix"
 
 export const metadata: Metadata = { title: "Attempt Analysis — Assessments" }
 
@@ -56,9 +59,10 @@ export default async function AttemptAnalysisPage({
   searchParams,
 }: {
   params: Promise<{ workspaceSlug: string; attemptId: string }>
-  searchParams: Promise<{ returnTo?: string }>
+  searchParams: Promise<{ returnTo?: string; masteryPage?: string }>
 }) {
   const { workspaceSlug, attemptId } = await params
+  const resolvedSearchParams = await searchParams
   const workspace = await getWorkspaceIdentity(workspaceSlug)
   await requireActiveToolInstallation(workspaceSlug, "core.mock-tests")
 
@@ -69,7 +73,7 @@ export default async function AttemptAnalysisPage({
   )
   const study = await resolveSubjectTestsReturn(
     workspaceSlug,
-    (await searchParams).returnTo
+    resolvedSearchParams.returnTo
   )
 
   if (!analysis) {
@@ -119,6 +123,45 @@ export default async function AttemptAnalysisPage({
   const paperHref = analysis.isShared
     ? workspaceRoutes.mockTests.share(analysis.assessmentId)
     : workspaceRoutes.mockTests.detail(workspaceSlug, analysis.assessmentId)
+  const parsedMasteryPage =
+    typeof resolvedSearchParams.masteryPage === "string" &&
+    /^\d+$/.test(resolvedSearchParams.masteryPage)
+      ? Number(resolvedSearchParams.masteryPage)
+      : null
+  const analysisPath = workspaceRoutes.mockTests.analysis(
+    workspaceSlug,
+    attemptId
+  )
+  const masteryMatrix = await loadAttemptMasteryMatrix({
+    workspaceId: workspace.id,
+    userId: workspace.userId,
+    assessmentId: analysis.assessmentId,
+    currentAttemptId: attemptId,
+    takePage: parsedMasteryPage,
+    routeHint: analysisPath,
+  }).catch((error) => {
+    unstable_rethrow(error)
+    return null
+  })
+  const preservedMasteryParams = {
+    returnTo: resolvedSearchParams.returnTo,
+  }
+  const masteryEarlierHref =
+    masteryMatrix && masteryMatrix.hasEarlierTakes
+      ? buildMasteryPageHref(
+          analysisPath,
+          preservedMasteryParams,
+          masteryMatrix.page + 1
+        )
+      : null
+  const masteryNewerHref =
+    masteryMatrix && masteryMatrix.hasNewerTakes
+      ? buildMasteryPageHref(
+          analysisPath,
+          preservedMasteryParams,
+          masteryMatrix.page - 1
+        )
+      : null
   const isEvaluated = analysis.status === "EVALUATED"
 
   // Compute total questions for section table footer
@@ -378,7 +421,19 @@ export default async function AttemptAnalysisPage({
         weakTopics={analysis.weakTopics}
       />
 
-      {/* 6. DETAILED QUESTION-BY-QUESTION SOLUTION REVIEW */}
+      {/* 6. MULTI-ATTEMPT PER-QUESTION MASTERY MATRIX */}
+      {masteryMatrix ? (
+        <AttemptMasteryMatrix
+          model={masteryMatrix}
+          workspaceSlug={workspaceSlug}
+          subjectReturnHref={study?.returnHref}
+          enableQuestionJump
+          earlierPageHref={masteryEarlierHref}
+          newerPageHref={masteryNewerHref}
+        />
+      ) : null}
+
+      {/* 7. DETAILED QUESTION-BY-QUESTION SOLUTION REVIEW */}
       <AnalysisReviewList questions={analysis.questions} />
     </main>
   )
