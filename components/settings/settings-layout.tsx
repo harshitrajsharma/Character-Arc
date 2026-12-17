@@ -177,7 +177,7 @@ export function SettingsNavigation<K extends string>({
   workspaceName: string
   onChange: (key: K) => void
 }) {
-  const primaryLabel = user?.name ?? "Account"
+  const primaryLabel = user?.name?.trim() || "Account"
   const secondaryLabel =
     user?.email && user.email !== primaryLabel
       ? user.email

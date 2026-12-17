@@ -5,6 +5,7 @@ import { z } from "zod"
 
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { parseIsoLocalDate } from "@/lib/dates/local-date"
+import { parseSafeHttpUrl } from "@/lib/tools/exam-prep/official-url"
 import {
   ExamPrepActionContextError,
   getExamPrepActionContext,
@@ -144,7 +145,7 @@ const examSettingsSchema = z
     ]),
     expectedStartDate: optionalDateStringSchema,
     expectedEndDate: optionalDateStringSchema,
-    patternVersion: z.number().int().min(1),
+    patternVersion: z.number().int().min(1).max(2147483647),
     durationMinutes: z.number().int().min(1).max(2147483647).optional().nullable(),
     totalMarks: z.number().min(1).max(999999.99).optional().nullable(),
     officialUrl: z
@@ -152,6 +153,10 @@ const examSettingsSchema = z
       .trim()
       .max(512)
       .url()
+      .refine(
+        (value) => parseSafeHttpUrl(value) !== null,
+        "Use an http:// or https:// URL."
+      )
       .optional()
       .nullable()
       .or(z.literal("")),

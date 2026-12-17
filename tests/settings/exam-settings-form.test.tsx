@@ -48,6 +48,9 @@ mock.module("@/lib/tools/exam-prep/native-exam-settings", () => ({
 const { ExamSettingsForm, examSettingsSections } = await import(
   "@/components/tools/exam-prep/exam-settings-form"
 )
+const { ExamDetailsDialogBody } = await import(
+  "@/components/tools/exam-prep/exam-details-dialog"
+)
 const { ExamDatePicker } = await import(
   "@/components/tools/exam-prep/exam-date-picker"
 )
@@ -57,6 +60,7 @@ const { SettingsLearning } = await import(
 const { updateExamSettingsAction } = await import(
   "@/lib/tools/exam-prep/actions/create-actions"
 )
+const { parseSafeHttpUrl } = await import("@/lib/tools/exam-prep/official-url")
 
 function makeExam(overrides: Partial<ExamDetail> = {}): ExamDetail {
   return {
@@ -283,5 +287,79 @@ describe("Exam settings accordion, controlled dates, and server validation", () 
     expect(invertedRangeResult.fieldErrors?.expectedEndDate).toEqual([
       "Window end date cannot be earlier than the expected exam date.",
     ])
+
+    const javascriptUrlResult = await updateExamSettingsAction(
+      { status: "idle", message: "" },
+      buildFormData({ officialUrl: "javascript:alert(1)" })
+    )
+    expect(javascriptUrlResult.status).toBe("error")
+    expect(javascriptUrlResult.fieldErrors?.officialUrl).toEqual([
+      "Use an http:// or https:// URL.",
+    ])
+  })
+
+  test("disables Switch and Select controls for read-only viewers and blocks non-http(s) officialUrl links in ExamDetailsDialogContent", () => {
+    const readOnlyAccessHtml = renderToStaticMarkup(
+      <ExamSettingsForm
+        workspaceSlug="study-prep"
+        exam={makeExam()}
+        initialSection="access"
+        editable={false}
+        scope="exam:e1"
+        onDraft={() => {}}
+        onSaved={() => {}}
+        onSaveFailure={() => {}}
+      />
+    )
+    expect(readOnlyAccessHtml).toMatch(
+      /role="switch"[^>]*aria-disabled="true"/
+    )
+    expect(readOnlyAccessHtml).toMatch(
+      /<button[^>]*data-disabled=""[^>]*disabled=""[^>]*id="exam-visibility"/
+    )
+
+    const readOnlyPrepHtml = renderToStaticMarkup(
+      <ExamSettingsForm
+        workspaceSlug="study-prep"
+        exam={makeExam()}
+        initialSection="preparation"
+        editable={false}
+        scope="exam:e1"
+        onDraft={() => {}}
+        onSaved={() => {}}
+        onSaveFailure={() => {}}
+      />
+    )
+    expect(readOnlyPrepHtml).toMatch(
+      /<button[^>]*data-disabled=""[^>]*disabled=""[^>]*id="schedule-status"/
+    )
+
+    expect(parseSafeHttpUrl("javascript:alert(1)")).toBeNull()
+    expect(parseSafeHttpUrl("data:text/html,<script>")).toBeNull()
+    expect(parseSafeHttpUrl("  https://example.com/exam  ")).toBe(
+      "https://example.com/exam"
+    )
+
+    const unsafeDetailsHtml = renderToStaticMarkup(
+      <ExamDetailsDialogBody
+        exam={{
+          ...makeExam(),
+          officialUrl: "javascript:alert(1)",
+        }}
+      />
+    )
+    expect(unsafeDetailsHtml).not.toContain("Open official website")
+    expect(unsafeDetailsHtml).not.toContain("javascript:alert(1)")
+
+    const safeDetailsHtml = renderToStaticMarkup(
+      <ExamDetailsDialogBody
+        exam={{
+          ...makeExam(),
+          officialUrl: "https://example.com/exam",
+        }}
+      />
+    )
+    expect(safeDetailsHtml).toContain("Open official website")
+    expect(safeDetailsHtml).toContain('href="https://example.com/exam"')
   })
 })

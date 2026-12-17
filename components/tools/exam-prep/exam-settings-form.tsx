@@ -254,7 +254,6 @@ export function ExamSettingsForm({
   onDraft,
   onSaved,
   onSaveFailure,
-  onInvalid,
 }: {
   workspaceSlug: string
   exam: ExamDetail
@@ -264,7 +263,6 @@ export function ExamSettingsForm({
   onDraft: (draft: SettingsDraft) => void
   onSaved: () => void
   onSaveFailure: () => void
-  onInvalid?: (section: ExamSettingsSection) => void
 }) {
   const router = useRouter()
   const [committed, setCommitted] = useState(() => toDraft(exam))
@@ -376,22 +374,13 @@ export function ExamSettingsForm({
     if (state.status === "error") {
       onSaveFailure()
       toast.error(state.message)
-      const invalidField = (
-        Object.keys(state.fieldErrors ?? {}) as Array<keyof ExamSettingsDraft>
-      ).find((field) => state.fieldErrors?.[field]?.length)
-      const targetSection = invalidField
-        ? sectionByField[invalidField]
-        : undefined
-      if (targetSection) {
-        onInvalid?.(targetSection)
-      }
     } else if (state.status === "success") {
       pendingFocusId.current = null
       toast.success(state.message)
       router.refresh()
       onSaved()
     }
-  }, [onInvalid, onSaved, onSaveFailure, router, state])
+  }, [onSaved, onSaveFailure, router, state])
 
   useEffect(() => {
     const focusId = pendingFocusId.current
@@ -410,6 +399,8 @@ export function ExamSettingsForm({
       if (attempts < 12) {
         attempts += 1
         window.requestAnimationFrame(tryFocus)
+      } else {
+        pendingFocusId.current = null
       }
     }
     const frame = window.requestAnimationFrame(tryFocus)
@@ -643,6 +634,7 @@ export function ExamSettingsForm({
                               <Select
                                 name="scheduleStatus"
                                 value={draft.scheduleStatus}
+                                disabled={isPending || !editable}
                                 onValueChange={(val) =>
                                   val && updateField("scheduleStatus", val)
                                 }
@@ -1015,6 +1007,7 @@ export function ExamSettingsForm({
                             <Switch
                               id="agent-access"
                               checked={draft.allowAgentAccess}
+                              disabled={isPending || !editable}
                               onCheckedChange={handleAgentAccessChange}
                             />
                             <input
@@ -1043,6 +1036,7 @@ export function ExamSettingsForm({
                             <Select
                               name="visibility"
                               value={draft.visibility}
+                              disabled={isPending || !editable}
                               onValueChange={(val) =>
                                 val && updateField("visibility", val)
                               }
