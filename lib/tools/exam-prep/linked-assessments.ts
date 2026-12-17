@@ -50,6 +50,7 @@ export async function getSubjectAssessmentData(
       workspaceId: workspace.id,
       status: { not: "ARCHIVED" },
       block: {
+        workspaceId: workspace.id,
         status: "ACTIVE",
         archivedAt: null,
         originToolInstallationId: installation.id,
@@ -57,19 +58,16 @@ export async function getSubjectAssessmentData(
       OR: [
         { examBlockId: { in: targetIds } },
         {
-          AND: [
-            { OR: [{ examBlockId: examId }, { examBlockId: null }] },
-            {
-              questions: {
-                some: {
-                  question: {
-                    status: { not: "ARCHIVED" },
-                    targets: { some: targetWhere },
-                  },
-                },
+          questions: {
+            some: {
+              workspaceId: workspace.id,
+              question: {
+                workspaceId: workspace.id,
+                status: { not: "ARCHIVED" },
+                targets: { some: targetWhere },
               },
             },
-          ],
+          },
         },
       ],
     },
@@ -82,9 +80,19 @@ export async function getSubjectAssessmentData(
       durationMinutes: true,
       totalMarks: true,
       block: { select: { title: true, revision: true } },
-      _count: { select: { attempts: { where: { userId: workspace.userId } } } },
+      _count: {
+        select: {
+          attempts: { where: { workspaceId: workspace.id, userId: workspace.userId } },
+        },
+      },
       questions: {
-        where: { question: { status: { not: "ARCHIVED" } } },
+        where: {
+          workspaceId: workspace.id,
+          question: {
+            workspaceId: workspace.id,
+            status: { not: "ARCHIVED" },
+          },
+        },
         select: {
           marks: true,
           question: {
@@ -127,7 +135,7 @@ export async function getSubjectAssessmentData(
       durationMinutes: assessment.durationMinutes,
       linkage: explicit
         ? ("context" as const)
-        : assessment.examBlockId
+        : assessment.examBlockId === examId
           ? ("exam" as const)
           : ("syllabus" as const),
       studyContextId: assessment.examBlockId,
