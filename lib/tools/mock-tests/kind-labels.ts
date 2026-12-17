@@ -10,10 +10,13 @@ export function questionKindLabel(kind: string): string {
 }
 
 export function formatNumber(value: number | null | undefined): string {
-  if (value === null || value === undefined) return "—"
-  return Number.isInteger(value)
-    ? String(value)
-    : String(Math.round(value * 100) / 100)
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—"
+  }
+  const rounded = Number.isInteger(value)
+    ? value
+    : Math.round(value * 100) / 100
+  return Object.is(rounded, -0) ? "0" : String(rounded)
 }
 
 export function formatDuration(seconds: number | null | undefined): string {

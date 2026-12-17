@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import type { ExamDetailHeaderData } from "./exam-detail-types"
+import { parseSafeHttpUrl } from "@/lib/tools/exam-prep/official-url"
 import { cn } from "@/lib/utils"
 
 type ExamDetailsDialogContentProps = {
@@ -137,11 +138,7 @@ function DetailItem({
   )
 }
 
-export function ExamDetailsDialogContent({
-  exam,
-  settingsHref,
-  onOpenSettings,
-}: ExamDetailsDialogContentProps) {
+export function ExamDetailsDialogBody({ exam }: { exam: ExamDetailHeaderData }) {
   const isConfirmed =
     exam.scheduleStatus?.toLowerCase() === "confirmed" ||
     Boolean(exam.officialStartAt)
@@ -153,6 +150,7 @@ export function ExamDetailsDialogContent({
   const totalMarks = formatMark(exam.totalMarks)
   const targetMarks = formatMark(exam.targetMarks)
   const scoringRules = formatScoringRules(exam.scoringRules)
+  const safeOfficialUrl = parseSafeHttpUrl(exam.officialUrl)
   const details: Array<{
     icon: LucideIcon
     label: string
@@ -200,6 +198,53 @@ export function ExamDetailsDialogContent({
   ].filter((detail): detail is NonNullable<typeof detail> => Boolean(detail))
 
   return (
+    <DialogBody className="space-y-6 px-5 py-5 sm:px-6">
+      {exam.summary ? (
+        <section>
+          <h3 className="text-sm font-semibold text-foreground">Description</h3>
+          <p className="mt-2 text-sm leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
+            {exam.summary}
+          </p>
+        </section>
+      ) : null}
+
+      <section>
+        <h3 className="text-sm font-semibold text-foreground">Exam details</h3>
+        <dl className="mt-3 grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2">
+          {details.map((detail) => (
+            <DetailItem key={detail.label} {...detail} />
+          ))}
+        </dl>
+      </section>
+
+      {safeOfficialUrl ? (
+        <section>
+          <h3 className="text-sm font-semibold text-foreground">
+            Official source
+          </h3>
+          <Button
+            className="mt-3 max-w-full rounded-full sm:w-auto"
+            variant="outline"
+            size="sm"
+            render={
+              <a href={safeOfficialUrl} target="_blank" rel="noreferrer" />
+            }
+          >
+            <ExternalLinkIcon aria-hidden="true" />
+            <span className="truncate">Open official website</span>
+          </Button>
+        </section>
+      ) : null}
+    </DialogBody>
+  )
+}
+
+export function ExamDetailsDialogContent({
+  exam,
+  settingsHref,
+  onOpenSettings,
+}: ExamDetailsDialogContentProps) {
+  return (
     <DialogContent className="flex w-full max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-4xl bg-popover/60 p-0 ring-1 ring-foreground/5 backdrop-blur-2xl [--overlay-panel-max-height:min(90dvh,46rem)] sm:max-w-2xl dark:ring-foreground/10">
       <DialogHeader className="m-0 shrink-0 border-b border-border px-5 py-4 pr-14 sm:px-6">
         <div className="flex items-center gap-2 text-xs font-medium text-brand-violet-ink">
@@ -214,48 +259,7 @@ export function ExamDetailsDialogContent({
         </DialogDescription>
       </DialogHeader>
 
-      <DialogBody className="space-y-6 px-5 py-5 sm:px-6">
-        {exam.summary ? (
-          <section>
-            <h3 className="text-sm font-semibold text-foreground">
-              Description
-            </h3>
-            <p className="mt-2 text-sm leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
-              {exam.summary}
-            </p>
-          </section>
-        ) : null}
-
-        <section>
-          <h3 className="text-sm font-semibold text-foreground">
-            Exam details
-          </h3>
-          <dl className="mt-3 grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-2">
-            {details.map((detail) => (
-              <DetailItem key={detail.label} {...detail} />
-            ))}
-          </dl>
-        </section>
-
-        {exam.officialUrl ? (
-          <section>
-            <h3 className="text-sm font-semibold text-foreground">
-              Official source
-            </h3>
-            <Button
-              className="mt-3 max-w-full rounded-full sm:w-auto"
-              variant="outline"
-              size="sm"
-              render={
-                <a href={exam.officialUrl} target="_blank" rel="noreferrer" />
-              }
-            >
-              <ExternalLinkIcon aria-hidden="true" />
-              <span className="truncate">Open official website</span>
-            </Button>
-          </section>
-        ) : null}
-      </DialogBody>
+      <ExamDetailsDialogBody exam={exam} />
 
       <DialogFooter className="m-0 shrink-0 border-t border-border bg-popover/60 px-5 py-3 sm:px-6">
         {onOpenSettings ? (

@@ -5,6 +5,12 @@ import { z } from "zod"
 
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { prisma } from "@/lib/prisma"
+import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
+import {
+  selectBestComparableAttempt,
+  type EvaluableAttemptRecord,
+  type QuestionScoringSpec,
+} from "@/lib/tools/mock-tests/assessment-card-metrics"
 import { sharedPaperWhere } from "@/lib/tools/mock-tests/community-access"
 import {
   LEADERBOARD_PAGE_SIZE,
@@ -47,6 +53,8 @@ export type MockTestListItem = {
   createdAt: string
   updatedAt: string
   attemptsCount: number
+  myAttemptsCount: number
+  myBestScore: number | null
   myBestPercentage: number | null
   calculatorAllowed?: boolean
   taxonomy?: AssessmentTaxonomy
@@ -309,6 +317,8 @@ export async function getMockTestsOverview(
   options: { includeCommunity?: boolean; includeWorkspacePapers?: boolean } = {}
 ): Promise<MockTestsOverview> {
   const { includeCommunity = true, includeWorkspacePapers = true } = options
+  const shouldIncludeCommunity =
+    Boolean(includeCommunity) && isCommunityDiscoveryEnabled()
   const claims = await requireVerifiedClaims(
     `/workspace/${encodeURIComponent(workspaceSlug)}`
   )
@@ -341,6 +351,28 @@ export async function getMockTestsOverview(
                 publishedAt: true,
                 blueprint: true,
                 _count: { select: { questions: true, attempts: true } },
+                questions: {
+                  select: {
+                    questionId: true,
+                    marks: true,
+                    negativeMarks: true,
+                  },
+                },
+                versions: {
+                  take: 1,
+                  orderBy: { revision: "desc" },
+                  select: {
+                    id: true,
+                    gradingRules: true,
+                    questions: {
+                      select: {
+                        questionId: true,
+                        marks: true,
+                        negativeMarks: true,
+                      },
+                    },
+                  },
+                },
               },
             },
           },
@@ -365,33 +397,106 @@ export async function getMockTestsOverview(
       orderBy: { startedAt: "desc" },
       take: 5,
     }),
-    includeCommunity ? getCommunityMockTests() : Promise.resolve([]),
+    shouldIncludeCommunity ? getCommunityMockTests() : Promise.resolve([]),
   ])
 
   const assessmentIds = blocks.map((block) => block.id)
-  const attemptsData = assessmentIds.length
-    ? await prisma.attempt.findMany({
-        where: {
-          workspaceId,
-          userId: claims.sub,
-          assessmentId: { in: assessmentIds },
-          status: "EVALUATED",
-        },
-        select: { assessmentId: true, score: true, maxScore: true },
-      })
-    : []
+  const [attemptCountsData, evaluatedAttemptsData] = assessmentIds.length
+    ? await Promise.all([
+        prisma.attempt.groupBy({
+          by: ["assessmentId"],
+          where: {
+            workspaceId,
+            userId: claims.sub,
+            assessmentId: { in: assessmentIds },
+          },
+          _count: { _all: true },
+        }),
+        prisma.attempt.findMany({
+          where: {
+            workspaceId,
+            userId: claims.sub,
+            assessmentId: { in: assessmentIds },
+            status: "EVALUATED",
+          },
+          select: {
+            assessmentId: true,
+            score: true,
+            maxScore: true,
+            versionId: true,
+            version: {
+              select: {
+                id: true,
+                resultReleaseAt: true,
+                gradingRules: true,
+              },
+            },
+          },
+        }),
+      ])
+    : [[], []]
 
-  const bestByAssessment = new Map<string, number>()
-  for (const attempt of attemptsData) {
-    const score = toNumber(attempt.score)
-    const maxScore = toNumber(attempt.maxScore)
-    if (score === null || maxScore === null || maxScore <= 0) continue
-    const percentage = (score / maxScore) * 100
-    const current = bestByAssessment.get(attempt.assessmentId)
-    if (current === undefined || percentage > current) {
-      bestByAssessment.set(attempt.assessmentId, percentage)
+  const attemptCountsByAssessment = new Map<string, number>()
+  for (const row of attemptCountsData) {
+    attemptCountsByAssessment.set(row.assessmentId, row._count._all)
+  }
+
+  const latestVersionIdByAssessment = new Map<string, string>()
+  for (const block of blocks) {
+    const latestId = block.assessmentDetails?.versions?.[0]?.id
+    if (latestId) latestVersionIdByAssessment.set(block.id, latestId)
+  }
+
+  const historicalVersionIds = [
+    ...new Set(
+      evaluatedAttemptsData.flatMap((attempt) => {
+        if (!attempt.versionId) return []
+        const latestId = latestVersionIdByAssessment.get(attempt.assessmentId)
+        return attempt.versionId !== latestId ? [attempt.versionId] : []
+      })
+    ),
+  ]
+
+  const historicalVersionQuestions = new Map<string, QuestionScoringSpec[]>()
+  if (historicalVersionIds.length > 0) {
+    const versionRows = await prisma.assessmentVersion.findMany({
+      where: { id: { in: historicalVersionIds } },
+      select: {
+        id: true,
+        questions: {
+          select: { questionId: true, marks: true, negativeMarks: true },
+        },
+      },
+    })
+    for (const version of versionRows) {
+      historicalVersionQuestions.set(
+        version.id,
+        version.questions.map((question) => ({
+          questionId: question.questionId,
+          marks: toNumber(question.marks) ?? 0,
+          negativeMarks: toNumber(question.negativeMarks) ?? 0,
+        }))
+      )
     }
   }
+
+  const evaluatedByAssessment = new Map<string, EvaluableAttemptRecord[]>()
+  for (const attempt of evaluatedAttemptsData) {
+    const list = evaluatedByAssessment.get(attempt.assessmentId) ?? []
+    list.push({
+      score: toNumber(attempt.score),
+      maxScore: toNumber(attempt.maxScore),
+      versionId: attempt.versionId,
+      resultReleaseAt: attempt.version?.resultReleaseAt ?? null,
+      versionGradingRules: attempt.version?.gradingRules,
+      versionQuestions: attempt.versionId
+        ? (historicalVersionQuestions.get(attempt.versionId) ?? null)
+        : null,
+    })
+    evaluatedByAssessment.set(attempt.assessmentId, list)
+  }
+
+  const now = new Date()
 
   const assessments: MockTestListItem[] = blocks.map((block) => {
     const blueprintObj =
@@ -411,6 +516,31 @@ export async function getMockTestsOverview(
       typeof blueprintObj?.allowCloning === "boolean"
         ? blueprintObj.allowCloning
         : true
+    const totalMarks = toNumber(block.assessmentDetails?.totalMarks ?? null)
+    const latestVersionRaw = block.assessmentDetails?.versions?.[0] ?? null
+    const best = selectBestComparableAttempt({
+      configuredTotalMarks: totalMarks,
+      currentQuestions: (block.assessmentDetails?.questions ?? []).map(
+        (question) => ({
+          questionId: question.questionId,
+          marks: toNumber(question.marks) ?? 0,
+          negativeMarks: toNumber(question.negativeMarks) ?? 0,
+        })
+      ),
+      latestVersion: latestVersionRaw
+        ? {
+            id: latestVersionRaw.id,
+            gradingRules: latestVersionRaw.gradingRules,
+            questions: latestVersionRaw.questions.map((question) => ({
+              questionId: question.questionId,
+              marks: toNumber(question.marks) ?? 0,
+              negativeMarks: toNumber(question.negativeMarks) ?? 0,
+            })),
+          }
+        : null,
+      attempts: evaluatedByAssessment.get(block.id) ?? [],
+      now,
+    })
 
     return {
       id: block.id,
@@ -419,12 +549,14 @@ export async function getMockTestsOverview(
       status: statusOf(block.assessmentDetails?.status ?? "DRAFT"),
       questionCount: block.assessmentDetails?._count.questions ?? 0,
       durationMinutes: block.assessmentDetails?.durationMinutes ?? null,
-      totalMarks: toNumber(block.assessmentDetails?.totalMarks ?? null),
+      totalMarks,
       publishedAt: block.assessmentDetails?.publishedAt?.toISOString() ?? null,
       createdAt: block.createdAt.toISOString(),
       updatedAt: block.updatedAt.toISOString(),
       attemptsCount: block.assessmentDetails?._count.attempts ?? 0,
-      myBestPercentage: bestByAssessment.get(block.id) ?? null,
+      myAttemptsCount: attemptCountsByAssessment.get(block.id) ?? 0,
+      myBestScore: best.myBestScore,
+      myBestPercentage: best.myBestPercentage,
       calculatorAllowed,
       taxonomy,
       visibility,

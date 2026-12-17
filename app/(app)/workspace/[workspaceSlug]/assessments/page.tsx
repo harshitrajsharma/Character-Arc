@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { CircleAlertIcon } from "lucide-react"
 
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { MockTestsDashboard } from "@/components/tools/mock-tests/mock-tests-dashboard"
@@ -24,11 +25,14 @@ export default async function MockTestsPage({
 }) {
   const { workspaceSlug } = await params
   const { tab, attemptPage } = await searchParams
+  const communityEnabled = isCommunityDiscoveryEnabled()
   const requestedTab = Array.isArray(tab) ? tab[0] : tab
   const activeTab =
-    requestedTab === "community" || requestedTab === "attempts"
-      ? requestedTab
-      : "workspace"
+    requestedTab === "attempts"
+      ? "attempts"
+      : communityEnabled && requestedTab === "community"
+        ? "community"
+        : "workspace"
   const [workspace, installation] = await Promise.all([
     getWorkspaceIdentity(workspaceSlug),
     requireActiveToolInstallation(workspaceSlug, "core.mock-tests"),
@@ -37,7 +41,7 @@ export default async function MockTestsPage({
   const [overview, attemptHistory] = await Promise.all([
     getMockTestsOverview(workspace.id, workspaceSlug, installation.id, {
       includeWorkspacePapers: activeTab === "workspace",
-      includeCommunity: activeTab === "community",
+      includeCommunity: communityEnabled && activeTab === "community",
     }),
     activeTab === "attempts"
       ? getAttemptHistoryAction({
@@ -77,6 +81,7 @@ export default async function MockTestsPage({
       <MockTestsDashboard
         workspaceSlug={workspaceSlug}
         activeTab={activeTab}
+        communityEnabled={communityEnabled}
         assessments={overview.assessments}
         communityAssessments={overview.communityAssessments}
         recentAttempts={overview.recentAttempts}

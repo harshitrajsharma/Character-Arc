@@ -1,9 +1,10 @@
 "use client"
 
 import { useCallback, useEffect } from "react"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { BookOpenIcon, ChevronRightIcon, GraduationCapIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { parseIsoLocalDate } from "@/lib/dates/local-date"
 import {
   listSettingsExams,
   listSettingsSubjects,
@@ -12,14 +13,13 @@ import {
 } from "@/lib/tools/exam-prep/actions/settings-queries"
 import {
   ExamSettingsForm,
-  examSettingsSections,
+  scheduleStatusLabels,
 } from "@/components/tools/exam-prep/exam-settings-form"
 import {
   SubjectSettingsForm,
   subjectSettingsSections,
 } from "@/components/tools/exam-prep/subjects/settings/subject-settings-form"
 import {
-  type ExamSettingsSection,
   type SettingsDestination,
   type SettingsDraft,
   settingsScope,
@@ -29,6 +29,34 @@ type LearningDestination = Exclude<
   SettingsDestination,
   { kind: "root" | "section" }
 >
+
+const subtitleDateFormatter = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+})
+
+function formatExamSubtitle(exam: {
+  expectedStartDate: string | null
+  scheduleStatus: string
+  examCode: string | null
+}) {
+  const parts: string[] = []
+  const parsedDate = parseIsoLocalDate(exam.expectedStartDate)
+  if (parsedDate) {
+    parts.push(subtitleDateFormatter.format(parsedDate))
+  }
+  const statusLabel =
+    scheduleStatusLabels[exam.scheduleStatus.toUpperCase()] ??
+    exam.scheduleStatus
+  if (statusLabel) {
+    parts.push(statusLabel)
+  }
+  if (exam.examCode) {
+    parts.push(exam.examCode)
+  }
+  return parts.length > 0 ? parts.join(" · ") : "No exam date set"
+}
 
 export function SettingsLearning({
   destination,
@@ -51,6 +79,7 @@ export function SettingsLearning({
   onSaveFailure: () => void
   viewerKey: string
 }) {
+  const queryClient = useQueryClient()
   const examId = "examId" in destination ? destination.examId : undefined
   const subjectId =
     destination.kind === "subject" ? destination.subjectId : undefined
@@ -85,10 +114,7 @@ export function SettingsLearning({
 
   const title =
     destination.kind === "exam"
-      ? (examSettingsSections.find((item) => item.key === destination.section)
-          ?.label ??
-        resolvedExamTitle ??
-        "Examination")
+      ? (resolvedExamTitle ?? "Examination")
       : destination.kind === "subject"
         ? (subjectSettingsSections.find(
             (item) => item.key === destination.section
@@ -106,12 +132,31 @@ export function SettingsLearning({
       subjectTitle: resolvedSubjectTitle,
     })
   }, [onContextMeta, resolvedExamTitle, resolvedSubjectTitle])
-  const showInvalidExamSection = useCallback(
-    (section: ExamSettingsSection) => {
-      if (examId) navigate({ kind: "exam", examId, section })
-    },
-    [examId, navigate]
-  )
+  const handleLearningSaved = useCallback(() => {
+    onSaved()
+    void queryClient.invalidateQueries({
+      queryKey: ["settings-exams", viewerKey, workspaceSlug],
+    })
+    if (examId) {
+      void queryClient.invalidateQueries({
+        queryKey: ["settings-exam", viewerKey, workspaceSlug, examId],
+      })
+    }
+    if (subjectId && examId) {
+      void queryClient.invalidateQueries({
+        queryKey: ["settings-subjects", viewerKey, workspaceSlug, examId],
+      })
+      void queryClient.invalidateQueries({
+        queryKey: [
+          "settings-subject",
+          viewerKey,
+          workspaceSlug,
+          examId,
+          subjectId,
+        ],
+      })
+    }
+  }, [examId, onSaved, queryClient, subjectId, viewerKey, workspaceSlug])
   const query = { exams, exam, subjects, subject }[destination.kind]
 
   if (!query.data) {
@@ -173,46 +218,31 @@ export function SettingsLearning({
   if (destination.kind === "exam" && exam.data) {
     return (
       <div className="space-y-5">
-        {!destination.section && (
-          <>
-            <SettingsIdentity
-              icon={GraduationCapIcon}
-              title={exam.data.exam.title}
-              subtitle={exam.data.exam.expectedStartDate}
-            />
-            <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-muted/20">
-              {examSettingsSections.map((item) => (
-                <SettingsRow
-                  key={item.key}
-                  label={item.label}
-                  icon={item.icon}
-                  onClick={() =>
-                    navigate({ ...destination, section: item.key })
-                  }
-                />
-              ))}
-              <SettingsRow
-                label="Subjects"
-                icon={BookOpenIcon}
-                onClick={() =>
-                  navigate({ kind: "subjects", examId: destination.examId })
-                }
-              />
-            </div>
-          </>
-        )}
+        <SettingsIdentity
+          icon={GraduationCapIcon}
+          title={exam.data.exam.title}
+          subtitle={formatExamSubtitle(exam.data.exam)}
+        />
         <ExamSettingsForm
           key={scope}
           workspaceSlug={workspaceSlug}
           exam={exam.data.exam}
-          section={destination.section}
+          initialSection={destination.section}
           editable={exam.data.editable}
           scope={scope}
           onDraft={onDraft}
-          onSaved={onSaved}
+          onSaved={handleLearningSaved}
           onSaveFailure={onSaveFailure}
-          onInvalid={showInvalidExamSection}
         />
+        <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-muted/20">
+          <SettingsRow
+            label="Subjects"
+            icon={BookOpenIcon}
+            onClick={() =>
+              navigate({ kind: "subjects", examId: destination.examId })
+            }
+          />
+        </div>
       </div>
     )
   }
@@ -250,7 +280,7 @@ export function SettingsLearning({
           editable={editable}
           scope={scope}
           onDraft={onDraft}
-          onSaved={onSaved}
+          onSaved={handleLearningSaved}
           onSaveFailure={onSaveFailure}
         />
       </div>
