@@ -13,6 +13,12 @@ mock.module("next/navigation", () => ({
   }),
   usePathname: () => "/workspace/gate-prep/mock-tests",
   useSearchParams: () => new URLSearchParams(),
+  redirect: () => {
+    throw new Error("REDIRECT")
+  },
+  notFound: () => {
+    throw new Error("NOT_FOUND")
+  },
 }))
 
 const { BlueprintFormFields } = await import(

@@ -47,9 +47,13 @@ import {
 export function AssessmentManagementActions({
   workspaceSlug,
   item,
+  variant = "card",
+  onDeleted,
 }: {
   workspaceSlug: string
   item: { id: string; title: string; revision: number }
+  variant?: "card" | "header"
+  onDeleted?: () => void
 }) {
   const inputId = useId()
   const nameInputRef = useRef<HTMLInputElement>(null)
@@ -99,100 +103,123 @@ export function AssessmentManagementActions({
         toast.success(
           requested === "rename" ? "Assessment renamed" : "Assessment deleted"
         )
+        if (requested === "delete") {
+          onDeleted?.()
+        }
       } catch {
         setError("The change could not be saved. Please try again.")
       }
     })
   }
 
+  const menuContent = (
+    <DropdownMenuContent align="end">
+      <DropdownMenuGroup>
+        <DropdownMenuItem className="min-h-11" onClick={() => open("rename")}>
+          <PencilIcon aria-hidden="true" /> Rename
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="min-h-11"
+          variant="destructive"
+          onClick={() => open("delete")}
+        >
+          <Trash2Icon aria-hidden="true" /> Delete
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+    </DropdownMenuContent>
+  )
+
   return (
     <>
-      <div
-        className="absolute top-2 right-2 z-20 md:hidden"
-        data-assessment-mobile-actions
-      >
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label={`Actions for ${item.title}`}
-            className={cn(
-              buttonVariants({ variant: "ghost", size: "icon" }),
-              "size-11"
-            )}
-          >
-            <EllipsisVerticalIcon aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                className="min-h-11"
-                onClick={() => open("rename")}
-              >
-                <PencilIcon aria-hidden="true" /> Rename
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="min-h-11"
-                variant="destructive"
-                onClick={() => open("delete")}
-              >
-                <Trash2Icon aria-hidden="true" /> Delete
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      <TooltipProvider delay={250}>
-        <div
-          data-assessment-actions
-          role="group"
-          aria-label="Assessment actions"
-          className="absolute top-2 right-2 z-20 hidden items-center rounded-full border border-border bg-card/40 p-0.5 opacity-100 shadow-xs backdrop-blur-xl transition-opacity motion-reduce:transition-none md:pointer-events-none md:flex md:opacity-0 md:group-focus-within/assessment:pointer-events-auto md:group-focus-within/assessment:opacity-100 md:group-hover/assessment:pointer-events-auto md:group-hover/assessment:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
-        >
-          <Tooltip
-            open={activeTip === "rename"}
-            onOpenChange={(next) =>
-              setActiveTip((current) =>
-                next ? "rename" : current === "rename" ? null : current
-              )
-            }
-          >
-            <TooltipTrigger
-              type="button"
+      {variant === "header" ? (
+        <div data-assessment-header-actions className="shrink-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              aria-label={`Actions for ${item.title}`}
               className={cn(
-                buttonVariants({ variant: "ghost", size: "icon" }),
-                "size-11 md:size-9"
+                buttonVariants({ variant: "outline", size: "icon" }),
+                "size-11 sm:size-9"
               )}
-              aria-label={`Rename ${item.title}`}
-              onMouseEnter={() => setActiveTip("rename")}
-              onClick={() => open("rename")}
             >
-              <PencilIcon aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipContent>Rename assessment</TooltipContent>
-          </Tooltip>
-          <Tooltip
-            open={activeTip === "delete"}
-            onOpenChange={(next) =>
-              setActiveTip((current) =>
-                next ? "delete" : current === "delete" ? null : current
-              )
-            }
-          >
-            <TooltipTrigger
-              type="button"
-              className={cn(
-                buttonVariants({ variant: "ghost", size: "icon" }),
-                "size-11 text-destructive hover:text-destructive md:size-9"
-              )}
-              aria-label={`Delete ${item.title}`}
-              onMouseEnter={() => setActiveTip("delete")}
-              onClick={() => open("delete")}
-            >
-              <Trash2Icon aria-hidden="true" />
-            </TooltipTrigger>
-            <TooltipContent>Delete assessment</TooltipContent>
-          </Tooltip>
+              <EllipsisVerticalIcon aria-hidden="true" />
+            </DropdownMenuTrigger>
+            {menuContent}
+          </DropdownMenu>
         </div>
-      </TooltipProvider>
+      ) : (
+        <>
+          <div
+            className="absolute top-2 right-2 z-20 md:hidden"
+            data-assessment-mobile-actions
+          >
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label={`Actions for ${item.title}`}
+                className={cn(
+                  buttonVariants({ variant: "ghost", size: "icon" }),
+                  "size-11"
+                )}
+              >
+                <EllipsisVerticalIcon aria-hidden="true" />
+              </DropdownMenuTrigger>
+              {menuContent}
+            </DropdownMenu>
+          </div>
+          <TooltipProvider delay={250}>
+            <div
+              data-assessment-actions
+              role="group"
+              aria-label="Assessment actions"
+              className="absolute top-2 right-2 z-20 hidden items-center rounded-full border border-border bg-card/40 p-0.5 opacity-100 shadow-xs backdrop-blur-xl transition-opacity motion-reduce:transition-none md:pointer-events-none md:flex md:opacity-0 md:group-focus-within/assessment:pointer-events-auto md:group-focus-within/assessment:opacity-100 md:group-hover/assessment:pointer-events-auto md:group-hover/assessment:opacity-100 [@media(any-hover:none)]:pointer-events-auto [@media(any-hover:none)]:opacity-100"
+            >
+              <Tooltip
+                open={activeTip === "rename"}
+                onOpenChange={(next) =>
+                  setActiveTip((current) =>
+                    next ? "rename" : current === "rename" ? null : current
+                  )
+                }
+              >
+                <TooltipTrigger
+                  type="button"
+                  className={cn(
+                    buttonVariants({ variant: "ghost", size: "icon" }),
+                    "size-11 md:size-9"
+                  )}
+                  aria-label={`Rename ${item.title}`}
+                  onMouseEnter={() => setActiveTip("rename")}
+                  onClick={() => open("rename")}
+                >
+                  <PencilIcon aria-hidden="true" />
+                </TooltipTrigger>
+                <TooltipContent>Rename assessment</TooltipContent>
+              </Tooltip>
+              <Tooltip
+                open={activeTip === "delete"}
+                onOpenChange={(next) =>
+                  setActiveTip((current) =>
+                    next ? "delete" : current === "delete" ? null : current
+                  )
+                }
+              >
+                <TooltipTrigger
+                  type="button"
+                  className={cn(
+                    buttonVariants({ variant: "ghost", size: "icon" }),
+                    "size-11 text-destructive hover:text-destructive md:size-9"
+                  )}
+                  aria-label={`Delete ${item.title}`}
+                  onMouseEnter={() => setActiveTip("delete")}
+                  onClick={() => open("delete")}
+                >
+                  <Trash2Icon aria-hidden="true" />
+                </TooltipTrigger>
+                <TooltipContent>Delete assessment</TooltipContent>
+              </Tooltip>
+            </div>
+          </TooltipProvider>
+        </>
+      )}
       <Dialog
         open={operation === "rename"}
         onOpenChange={(next) => {
@@ -217,6 +244,7 @@ export function AssessmentManagementActions({
                 id={inputId}
                 name="assessment-name"
                 autoComplete="off"
+                autoFocus
                 value={title}
                 maxLength={200}
                 onChange={(event) => {
@@ -272,7 +300,9 @@ export function AssessmentManagementActions({
           ) : null}
           <AlertDialogFooter>
             <Button
+              type="button"
               variant="outline"
+              autoFocus
               className="h-11"
               disabled={pending}
               onClick={close}

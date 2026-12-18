@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
+import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -98,6 +99,9 @@ export function MockTestDetailView({
         onToggleAgentAccess={handleToggleAgentAccess}
         agentAccessPending={updatingAccess}
         subjectReturnHref={subjectReturnHref}
+        onDeleted={() =>
+          router.push(workspaceRoutes.mockTests.home(workspaceSlug))
+        }
       />
       <AssessmentInstructions
         assessment={assessment}

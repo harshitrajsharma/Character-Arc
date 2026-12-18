@@ -30,6 +30,7 @@ import { AttemptAction, AttemptScoreValue } from "../attempt-presentation"
 import { RichContent } from "../editor/rich-content"
 import { StartAttemptButton } from "../start-attempt-button"
 import { AssessmentPanel } from "./assessment-panel"
+import { AssessmentManagementActions } from "../dashboard/assessment-management-actions"
 import { withSubjectReturn } from "@/lib/tools/exam-prep/assessment-study-context"
 
 export function AssessmentOverviewCard({
@@ -41,6 +42,7 @@ export function AssessmentOverviewCard({
   onToggleAgentAccess,
   agentAccessPending = false,
   subjectReturnHref,
+  onDeleted,
 }: {
   assessment: AssessmentOverview
   activity: AssessmentActivity
@@ -50,6 +52,7 @@ export function AssessmentOverviewCard({
   onToggleAgentAccess?: (nextAllowed: boolean) => void
   agentAccessPending?: boolean
   subjectReturnHref?: string | null
+  onDeleted?: () => void
 }) {
   const capabilities = assessmentCapabilities({
     ...assessment,
@@ -106,12 +109,26 @@ export function AssessmentOverviewCard({
       data-assessment-overview
     >
       <div className="flex min-w-0 flex-col gap-3 p-4 sm:p-6">
-        <h1
-          id="assessment-title"
-          className="font-heading text-2xl leading-tight font-bold break-words sm:text-3xl"
-        >
-          {assessment.title}
-        </h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1
+            id="assessment-title"
+            className="min-w-0 flex-1 font-heading text-2xl leading-tight font-bold break-words sm:text-3xl"
+          >
+            {assessment.title}
+          </h1>
+          {canWrite && assessment.status !== "archived" ? (
+            <AssessmentManagementActions
+              workspaceSlug={workspaceSlug}
+              item={{
+                id: assessment.id,
+                title: assessment.title,
+                revision: assessment.revision,
+              }}
+              variant="header"
+              onDeleted={onDeleted}
+            />
+          ) : null}
+        </div>
         {assessment.summary?.trim() ? (
           <RichContent
             html={assessment.summary}

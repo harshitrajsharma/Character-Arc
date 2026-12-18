@@ -58,8 +58,8 @@ export function ExamDetailHeader({
   return (
     <>
       <header className="grid min-w-0 gap-3 border-b border-border pb-4 sm:gap-4 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-center">
-        <div className="min-w-0">
-          <div className="flex items-start gap-2.5">
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2 sm:flex-nowrap">
+          <div className="flex min-w-[8rem] flex-1 items-start gap-2.5 sm:min-w-0">
             <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-brand-violet-soft text-brand-violet-ink sm:size-10">
               <GraduationCapIcon className="size-4.5" aria-hidden="true" />
             </span>
@@ -67,14 +67,14 @@ export function ExamDetailHeader({
               <p className="text-xs font-medium text-muted-foreground">
                 Exam Prep
               </p>
-              <h1 className="font-heading text-xl leading-tight font-bold tracking-tight wrap-anywhere text-foreground sm:text-2xl lg:text-3xl">
+              <h1 className="font-heading text-xl leading-tight font-bold tracking-tight wrap-break-word text-balance text-foreground sm:text-2xl lg:text-3xl">
                 {exam.title}
               </h1>
             </div>
           </div>
 
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground sm:text-sm">
-            <div className="inline-flex min-h-11 items-center gap-1.5">
+          <div className="ml-auto flex shrink-0 flex-col items-end gap-0.5 text-xs text-muted-foreground sm:text-sm">
+            <div className="inline-flex min-h-11 items-center gap-1.5 sm:min-h-9">
               {target.date ? (
                 <>
                   <CalendarDaysIcon
@@ -83,14 +83,14 @@ export function ExamDetailHeader({
                   />
                   <time
                     dateTime={target.dateTime ?? undefined}
-                    className="font-medium text-foreground"
+                    className="font-medium whitespace-nowrap text-foreground"
                   >
                     <span className="sr-only">Target date </span>
                     {formatTargetDate(target.date)}
                   </time>
                   {!target.hasActualDate &&
                   exam.scheduleStatus !== "cancelled" ? (
-                    <span className="rounded-md bg-brand-amber-soft px-1.5 py-0.5 text-[11px] font-medium text-brand-amber-ink">
+                    <span className="rounded-md bg-brand-amber-soft px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap text-brand-amber-ink">
                       Estimated
                     </span>
                   ) : null}
@@ -107,9 +107,9 @@ export function ExamDetailHeader({
               ref={detailsTrigger}
               type="button"
               onClick={() => setIsDetailsOpen(true)}
-              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg px-2 font-semibold text-brand-violet-ink transition-colors outline-none hover:bg-brand-violet-soft focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9"
+              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg px-1.5 font-semibold whitespace-nowrap text-brand-violet-ink transition-colors outline-none hover:bg-brand-violet-soft focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9"
             >
-              <InfoIcon className="size-3.5" aria-hidden="true" />
+              <InfoIcon className="size-3.5 shrink-0" aria-hidden="true" />
               View details
             </button>
           </div>

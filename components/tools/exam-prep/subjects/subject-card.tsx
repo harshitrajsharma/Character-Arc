@@ -95,7 +95,7 @@ export function SubjectCard({
                   className={cn(
                     "flex items-center gap-2 transition-opacity motion-reduce:transition-none",
                     canWrite &&
-                      "mr-11 md:mr-0 [@media(hover:hover)]:md:group-focus-within/subject:opacity-0 [@media(hover:hover)]:md:group-hover/subject:opacity-0 [@media(hover:none)]:mr-28"
+                      "mr-9 md:mr-0 md:[@media(any-hover:hover)]:group-focus-within/subject:opacity-0 md:[@media(any-hover:hover)]:group-hover/subject:opacity-0 md:[@media(any-hover:none)]:mr-28"
                   )}
                 >
                   <Badge

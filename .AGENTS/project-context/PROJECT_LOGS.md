@@ -17,6 +17,19 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-19 — UI Polish Pass: Subject Card Hover/Badge Alignment, Assessment Detail Header Menu & Compact Exam Header (`main`)
+
+- **Subject Card Hybrid Hover & Mobile Badge Alignment**:
+  - Updated `components/tools/exam-prep/subjects/subject-card.tsx` to use `mr-9 md:mr-0 md:[@media(any-hover:hover)]:group-focus-within/subject:opacity-0 md:[@media(any-hover:hover)]:group-hover/subject:opacity-0 md:[@media(any-hover:none)]:mr-28` so phone badges sit cleanly beside the `top-2 right-2` `...` menu without a `112px` gap and touchscreen laptops keep mouse hover-reveal behavior.
+  - Updated desktop hover-reveal pills in `components/tools/exam-prep/subjects/subject-management-actions.tsx` and `components/tools/mock-tests/dashboard/assessment-management-actions.tsx` from `[@media(hover:none)]` to `[@media(any-hover:none)]`.
+- **Assessment Detail Header Action Menu**:
+  - Extended `AssessmentManagementActions` with `variant?: "card" | "header"` and `onDeleted?: () => void`, rendering an outline `...` `DropdownMenu` (`size-11 sm:size-9`) with Rename and Delete (reusing the Rename `Dialog` / Delete `AlertDialog`, adding `autoFocus` to Rename `<Input>` and `Cancel` button), mounted in `components/tools/mock-tests/detail/assessment-overview-card.tsx` when `canWrite && assessment.status !== "archived"`, with `onDeleted` navigating back to `workspaceRoutes.mockTests.home(workspaceSlug)` via `components/tools/mock-tests/mock-test-detail-view.tsx`.
+- **Compact Exam Detail Header**:
+  - Updated `components/tools/exam-prep/exam-detail-header.tsx` to place the exam title on the left and stack the target date / edit control over the right-aligned `View details` button (`px-1.5`) while preserving `lg:grid-cols-[minmax(0,1fr)_17rem]` countdown layout and narrow-viewport wrapping (`min-w-[8rem] flex-1`, `wrap-break-word`).
+- **Verification**:
+  - Updated `tests/tools/subject-management-ui.test.tsx`, `tests/tools/phase-2a-capability-authorization.test.ts`, and added `tests/tools/assessment-and-header-ui.test.tsx`.
+  - Targeted UI ESLint and tests (`22 pass, 0 fail`), full `npm run verify` (`844 pass, 0 fail`, `5749 expect() calls` across `126` files), `npm run build` (`18/18` static pages), and `git diff --check` all passed cleanly.
+
 ### 2026-12-18 — Subject Edit, Detach & Delete Across Web UI + `core.exam-prep@1.16.0` (`main`)
 
 - **Problem & Goal**: Shared subjects lacked first-class Web UI controls and MCP actions to edit subject identity/weightage, detach from a single exam, or delete/archive cleanly across the workspace while keeping all prior release artifacts immutable and keeping compact MCP discovery at 23 tools (`9` Exam Prep + `14` Mock Tests).

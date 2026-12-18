@@ -244,6 +244,14 @@ describe("Subject management server actions & UI parity", () => {
     expect(writableHtml).toContain("group/subject relative h-full")
     expect(writableHtml).toContain("data-subject-actions")
     expect(writableHtml).toContain("data-subject-mobile-actions")
+    expect(writableHtml).toContain(
+      "mr-9 md:mr-0 md:[@media(any-hover:hover)]:group-focus-within/subject:opacity-0 md:[@media(any-hover:hover)]:group-hover/subject:opacity-0 md:[@media(any-hover:none)]:mr-28"
+    )
+    expect(writableHtml).toContain("top-2 right-2 z-20 md:hidden")
+    expect(writableHtml).toContain(
+      "[@media(any-hover:none)]:pointer-events-auto [@media(any-hover:none)]:opacity-100"
+    )
+    expect(writableHtml).not.toContain("[@media(hover:none)]")
     expect(writableHtml).toContain('aria-label="Edit Operating Systems"')
     expect(writableHtml).toContain(
       'aria-label="Remove Operating Systems from exam"'
