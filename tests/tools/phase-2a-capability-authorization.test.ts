@@ -253,10 +253,10 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
 
     const profiles = listDeveloperKeyProfiles()
     expect(profiles.map((p) => [p.key, p.toolCount])).toEqual([
-      ["read_only", 14],
-      ["oauth_workspace", 18],
-      ["non_destructive_authoring", 36],
-      ["full_workbench", 43],
+      ["read_only", 15],
+      ["oauth_workspace", 21],
+      ["non_destructive_authoring", 44],
+      ["full_workbench", 51],
     ])
   })
 

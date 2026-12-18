@@ -54,49 +54,79 @@ export const MCP_IDEMPOTENCY_FIELD = "_idempotencyKey"
 export type McpToolSurface = "compact" | "full"
 
 /**
- * Strictly superseded single-item / legacy actions omitted from default `"compact"`
- * `tools/list` discovery and default UI tool counts to reduce tool-catalog bloat
- * without sacrificing any app capability or destructive operation.
+ * Maps each strictly superseded single-item / legacy action (`${toolKey}:${actionKey}`)
+ * to the batch / safe replacement action(s) that supersede it.
  *
- * Keys follow `${toolKey}:${actionKey}`. All 21 actions remain 100% callable via
- * `handleMcpToolCall` for backward compatibility and remain discoverable via
- * `surface: "full"` (`?surface=full` on `/api/mcp`).
+ * All 21 actions remain 100% callable via `handleMcpToolCall` for backward
+ * compatibility and remain discoverable via `surface: "full"` (`?surface=full`
+ * on `/api/mcp`). In default `"compact"` discovery, a redundant action is hidden
+ * only when at least one of its replacements is actually accessible to the caller.
  */
-export const REDUNDANT_MCP_ACTIONS: ReadonlySet<string> = new Set([
+export const MCP_ACTION_REPLACEMENTS: Readonly<
+  Record<string, readonly string[]>
+> = {
   // Exam Prep (13): superseded by `syllabus.apply`
-  "core.exam-prep:chapter.create",
-  "core.exam-prep:chapter.update",
-  "core.exam-prep:chapter.reorder",
-  "core.exam-prep:topic.create",
-  "core.exam-prep:topic.update",
-  "core.exam-prep:topic.reorder",
-  "core.exam-prep:exam.attach-subject",
-  "core.exam-prep:exam.reorder-subjects",
+  "core.exam-prep:chapter.create": ["core.exam-prep:syllabus.apply"],
+  "core.exam-prep:chapter.update": ["core.exam-prep:syllabus.apply"],
+  "core.exam-prep:chapter.reorder": ["core.exam-prep:syllabus.apply"],
+  "core.exam-prep:topic.create": ["core.exam-prep:syllabus.apply"],
+  "core.exam-prep:topic.update": ["core.exam-prep:syllabus.apply"],
+  "core.exam-prep:topic.reorder": ["core.exam-prep:syllabus.apply"],
+  "core.exam-prep:exam.attach-subject": ["core.exam-prep:syllabus.apply"],
+  "core.exam-prep:exam.reorder-subjects": ["core.exam-prep:syllabus.apply"],
   // Exam Prep (13): superseded by `progress.apply`
-  "core.exam-prep:topic.set-learning",
-  "core.exam-prep:topic.set-progress",
-  "core.exam-prep:topic.record-revision",
-  "core.exam-prep:topic.record-practice",
-  "core.exam-prep:topic.record-test",
+  "core.exam-prep:topic.set-learning": ["core.exam-prep:progress.apply"],
+  "core.exam-prep:topic.set-progress": ["core.exam-prep:progress.apply"],
+  "core.exam-prep:topic.record-revision": ["core.exam-prep:progress.apply"],
+  "core.exam-prep:topic.record-practice": ["core.exam-prep:progress.apply"],
+  "core.exam-prep:topic.record-test": ["core.exam-prep:progress.apply"],
   // Mock Tests (8): superseded by `assessment.create-with-questions` / `assessment.apply-paper-changes`
-  "core.mock-tests:assessment.create",
-  "core.mock-tests:assessment.create-question",
-  "core.mock-tests:assessment.add-questions",
-  "core.mock-tests:assessment.remove-question",
-  "core.mock-tests:assessment.reorder-questions",
+  "core.mock-tests:assessment.create": [
+    "core.mock-tests:assessment.create-with-questions",
+  ],
+  "core.mock-tests:assessment.create-question": [
+    "core.mock-tests:assessment.apply-paper-changes",
+  ],
+  "core.mock-tests:assessment.add-questions": [
+    "core.mock-tests:assessment.apply-paper-changes",
+  ],
+  "core.mock-tests:assessment.remove-question": [
+    "core.mock-tests:assessment.apply-paper-changes",
+  ],
+  "core.mock-tests:assessment.reorder-questions": [
+    "core.mock-tests:assessment.apply-paper-changes",
+  ],
   // Mock Tests (8): superseded by `question.create-batch`
-  "core.mock-tests:question.create",
+  "core.mock-tests:question.create": ["core.mock-tests:question.create-batch"],
   // Mock Tests (8): superseded by `assessment.publish-private` / `assessment.publish-workspace`
-  "core.mock-tests:assessment.publish",
+  "core.mock-tests:assessment.publish": [
+    "core.mock-tests:assessment.publish-private",
+    "core.mock-tests:assessment.publish-workspace",
+  ],
   // Mock Tests (8): superseded by `attempt.record-answers`
-  "core.mock-tests:attempt.record-answer",
-])
+  "core.mock-tests:attempt.record-answer": [
+    "core.mock-tests:attempt.record-answers",
+  ],
+}
+
+export const REDUNDANT_MCP_ACTIONS: ReadonlySet<string> = new Set(
+  Object.keys(MCP_ACTION_REPLACEMENTS)
+)
 
 /**
- * Returns true when an action belongs to the default compact MCP discovery surface.
+ * Returns true when an action belongs to the compact MCP discovery surface.
+ * When `accessibleActions` is provided, a superseded action stays visible unless
+ * at least one of its replacement actions is accessible in that same surface.
  */
-export function isCompactMcpAction(toolKey: string, actionKey: string): boolean {
-  return !REDUNDANT_MCP_ACTIONS.has(`${toolKey}:${actionKey}`)
+export function isCompactMcpAction(
+  toolKey: string,
+  actionKey: string,
+  accessibleActions?: ReadonlySet<string>
+): boolean {
+  const replacements = MCP_ACTION_REPLACEMENTS[`${toolKey}:${actionKey}`]
+  if (!replacements) return true
+  if (!accessibleActions) return false
+  return !replacements.some((replacement) => accessibleActions.has(replacement))
 }
 
 export class McpProtocolError extends Error {

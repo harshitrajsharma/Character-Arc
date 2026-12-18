@@ -19,11 +19,17 @@ const {
 import {
   SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
   countToolsForCapabilityGrants,
+  getLegacyDeveloperKeyGrants,
+  getLegacyOAuthReadGrants,
+  getLegacyOAuthWriteGrants,
   listDeveloperKeyCapabilities,
   listDeveloperKeyProfiles,
   listOAuthConsentCapabilities,
 } from "@/lib/tools/capability-catalog"
-import { listFirstPartyToolManifests } from "@/lib/tools/registry"
+import {
+  getTrustedToolRelease,
+  listFirstPartyToolManifests,
+} from "@/lib/tools/registry"
 
 const manifests = listFirstPartyToolManifests()
 const workspaceId = "30c56bf7-bd9e-46dc-975e-c37a83ddb7ae"
@@ -336,7 +342,14 @@ describe("Compact Default MCP Tool Surface", () => {
     }
     expect(isCompactMcpAction("core.exam-prep", "syllabus.apply")).toBe(true)
 
-    for (const profile of listDeveloperKeyProfiles()) {
+    const profiles = listDeveloperKeyProfiles()
+    expect(profiles.map((p) => [p.key, p.toolCount])).toEqual([
+      ["read_only", 15],
+      ["oauth_workspace", 21],
+      ["non_destructive_authoring", 44],
+      ["full_workbench", 51],
+    ])
+    for (const profile of profiles) {
       const discovered = await listMcpToolsForWorkspace(
         {
           userId,
@@ -351,6 +364,63 @@ describe("Compact Default MCP Tool Surface", () => {
       )
       expect(profile.toolCount).toBe(discovered.length)
     }
+
+    // Legacy compatibility credentials also maintain 1:1 parity between UI counts and compact tools/list.
+    const legacyDevDiscovered = await listMcpToolsForWorkspace(
+      {
+        userId,
+        workspaceId,
+        role: "OWNER",
+        credential: { id: "legacy-dev", source: "developer-key" },
+        credentialGrantModel: "LEGACY_COMPAT",
+        capabilityGrants: getLegacyDeveloperKeyGrants(),
+      },
+      deps
+    )
+    expect(
+      countToolsForCapabilityGrants(getLegacyDeveloperKeyGrants(), {
+        surface: "developer-key",
+        role: "OWNER",
+      })
+    ).toBe(legacyDevDiscovered.length)
+
+    const legacyOAuthReadDiscovered = await listMcpToolsForWorkspace(
+      {
+        userId,
+        workspaceId,
+        role: "OWNER",
+        credential: { id: "legacy-oauth-r", source: "oauth" },
+        oauthCanWrite: false,
+        credentialGrantModel: "LEGACY_COMPAT",
+        capabilityGrants: getLegacyOAuthReadGrants(),
+      },
+      deps
+    )
+    expect(
+      countToolsForCapabilityGrants(getLegacyOAuthReadGrants(), {
+        surface: "oauth",
+        role: "OWNER",
+      })
+    ).toBe(legacyOAuthReadDiscovered.length)
+
+    const legacyOAuthWriteDiscovered = await listMcpToolsForWorkspace(
+      {
+        userId,
+        workspaceId,
+        role: "OWNER",
+        credential: { id: "legacy-oauth-w", source: "oauth" },
+        oauthCanWrite: true,
+        credentialGrantModel: "LEGACY_COMPAT",
+        capabilityGrants: getLegacyOAuthWriteGrants(),
+      },
+      deps
+    )
+    expect(
+      countToolsForCapabilityGrants(getLegacyOAuthWriteGrants(), {
+        surface: "oauth",
+        role: "OWNER",
+      })
+    ).toBe(legacyOAuthWriteDiscovered.length)
 
     const oauthGroups = listOAuthConsentCapabilities()
     const readGrants = oauthGroups
@@ -399,5 +469,177 @@ describe("Compact Default MCP Tool Surface", () => {
         role: "OWNER",
       })
     ).toBe(oauthWriteDiscovered.length)
+  })
+
+  test("full_workbench and oauth_workspace presets include reviewed batch tools while legacy keys fall back safely in compact mode", async () => {
+    const deps = makeDeps()
+    const profiles = new Map(
+      listDeveloperKeyProfiles().map((profile) => [profile.key, profile])
+    )
+
+    // 1. full_workbench includes all reviewed batch replacements and deletes while hiding all 21 redundant duplicates.
+    const fullWorkbench = profiles.get("full_workbench")!
+    const fullWorkbenchTools = (
+      await listMcpToolsForWorkspace(
+        {
+          userId,
+          workspaceId,
+          role: "OWNER",
+          credential: { id: "dev-full", source: "developer-key" },
+          credentialGrantModel: "CAPABILITY_GRANTS",
+          credentialRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+          capabilityGrants: fullWorkbench.grants,
+        },
+        deps
+      )
+    ).map((t) => t.name)
+    expect(fullWorkbenchTools).toHaveLength(51)
+    for (const expectedBatchOrDelete of [
+      "core_exam_prep__syllabus_apply",
+      "core_exam_prep__progress_apply",
+      "core_mock_tests__assessment_create_with_questions",
+      "core_mock_tests__assessment_apply_paper_changes",
+      "core_mock_tests__question_create_batch",
+      "core_mock_tests__assessment_publish_private",
+      "core_mock_tests__assessment_publish_workspace",
+      "core_mock_tests__attempt_record_answers",
+      "core_exam_prep__exam_delete",
+      "core_mock_tests__question_delete",
+    ]) {
+      expect(fullWorkbenchTools).toContain(expectedBatchOrDelete)
+    }
+    for (const actionId of REDUNDANT_MCP_ACTIONS) {
+      const [toolKey, actionKey] = actionId.split(":")
+      expect(fullWorkbenchTools).not.toContain(
+        formatMcpToolName(toolKey!, actionKey!)
+      )
+    }
+
+    // 2. oauth_workspace includes study.syllabus.apply + study.progress.apply, hides topic_set_progress & attempt_record_answer, and keeps assessment_create.
+    const oauthWorkspace = profiles.get("oauth_workspace")!
+    const oauthWorkspaceTools = (
+      await listMcpToolsForWorkspace(
+        {
+          userId,
+          workspaceId,
+          role: "OWNER",
+          credential: { id: "dev-oauth-ws", source: "developer-key" },
+          credentialGrantModel: "CAPABILITY_GRANTS",
+          credentialRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+          capabilityGrants: oauthWorkspace.grants,
+        },
+        deps
+      )
+    ).map((t) => t.name)
+    expect(oauthWorkspaceTools).toHaveLength(21)
+    expect(oauthWorkspaceTools).toContain("core_exam_prep__syllabus_apply")
+    expect(oauthWorkspaceTools).toContain("core_exam_prep__progress_apply")
+    expect(oauthWorkspaceTools).toContain("core_mock_tests__assessment_create")
+    expect(oauthWorkspaceTools).not.toContain("core_exam_prep__topic_set_progress")
+    expect(oauthWorkspaceTools).not.toContain("core_mock_tests__attempt_record_answer")
+
+    // 3. Legacy Developer Key without batch capabilities keeps its granted legacy write tools visible in compact mode.
+    const legacyDevTools = (
+      await listMcpToolsForWorkspace(
+        {
+          userId,
+          workspaceId,
+          role: "OWNER",
+          credential: { id: "legacy-dev-key", source: "developer-key" },
+          credentialGrantModel: "LEGACY_COMPAT",
+          capabilityGrants: getLegacyDeveloperKeyGrants(),
+        },
+        deps
+      )
+    ).map((t) => t.name)
+    expect(legacyDevTools).toHaveLength(63)
+    for (const keptLegacyTool of [
+      "core_exam_prep__chapter_create",
+      "core_exam_prep__topic_set_learning",
+      "core_exam_prep__topic_set_progress",
+      "core_mock_tests__question_create",
+      "core_mock_tests__assessment_create",
+      "core_mock_tests__assessment_publish",
+    ]) {
+      expect(legacyDevTools).toContain(keptLegacyTool)
+    }
+    expect(legacyDevTools).not.toContain("core_mock_tests__attempt_record_answer")
+    expect(legacyDevTools).not.toContain("core_exam_prep__syllabus_apply")
+
+    // 4. Scoped key with study.syllabus.edit alone keeps chapter_create; adding study.syllabus.apply hides chapter_create.
+    const editOnly = (
+      await listMcpToolsForWorkspace(
+        {
+          userId,
+          workspaceId,
+          role: "OWNER",
+          credential: { id: "dev-edit-only", source: "developer-key" },
+          credentialGrantModel: "CAPABILITY_GRANTS",
+          credentialRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+          capabilityGrants: [{ id: "study.syllabus.edit", major: 1 }],
+        },
+        deps
+      )
+    ).map((t) => t.name)
+    expect(editOnly).toContain("core_exam_prep__chapter_create")
+    expect(editOnly).toHaveLength(12)
+
+    const editPlusApply = (
+      await listMcpToolsForWorkspace(
+        {
+          userId,
+          workspaceId,
+          role: "OWNER",
+          credential: { id: "dev-edit-apply", source: "developer-key" },
+          credentialGrantModel: "CAPABILITY_GRANTS",
+          credentialRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+          capabilityGrants: [
+            { id: "study.syllabus.edit", major: 1 },
+            { id: "study.syllabus.apply", major: 1 },
+          ],
+        },
+        deps
+      )
+    ).map((t) => t.name)
+    expect(editPlusApply).not.toContain("core_exam_prep__chapter_create")
+    expect(editPlusApply).toContain("core_exam_prep__syllabus_apply")
+    expect(editPlusApply).toContain("core_exam_prep__exam_detach_subject")
+    expect(editPlusApply).toHaveLength(5)
+
+    // 5. Prior 1.12.0 + 1.4.0 installations without batch actions retain legacy tools in compact mode.
+    const oldReleases = [
+      getTrustedToolRelease("core.exam-prep", "1.12.0")!.manifest,
+      getTrustedToolRelease("core.mock-tests", "1.4.0")!.manifest,
+    ]
+    const oldDeps = makeDeps({
+      installations: async () =>
+        oldReleases.map((manifest, index) => ({
+          id: `old-inst-${index}`,
+          toolKey: manifest.tool.key,
+          definitionEnabled: true,
+          status: "ACTIVE",
+          releaseStatus: "PUBLISHED",
+          version: manifest.release.version,
+          manifest,
+          grants: manifest.defaultGrants,
+        })),
+    })
+    const oldCompact = (
+      await listMcpToolsForWorkspace(
+        {
+          userId,
+          workspaceId,
+          role: "OWNER",
+          credential: { id: "old-legacy-dev", source: "developer-key" },
+          credentialGrantModel: "LEGACY_COMPAT",
+          capabilityGrants: getLegacyDeveloperKeyGrants(),
+        },
+        oldDeps
+      )
+    ).map((t) => t.name)
+    expect(oldCompact).toHaveLength(62)
+    expect(oldCompact).toContain("core_exam_prep__chapter_create")
+    expect(oldCompact).toContain("core_mock_tests__assessment_create")
+    expect(oldCompact).not.toContain("core_mock_tests__attempt_record_answer")
   })
 })

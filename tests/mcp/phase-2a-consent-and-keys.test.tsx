@@ -683,7 +683,7 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
     })
     expect(created.profileKey).toBe("read_only")
     expect(created.grantModel).toBe("CAPABILITY_GRANTS")
-    expect(created.effectiveToolCount).toBe(14)
+    expect(created.effectiveToolCount).toBe(15)
     expect(created.purpose).toBe("Nightly summary script")
     expect(created.expiresAt).not.toBeNull()
     const createdStored = keyStore.get(created.id)!
@@ -698,7 +698,7 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
       expiresInDays: 90,
     })
     expect(rotated.rotatedFromId).toBe(legacyId)
-    expect(rotated.effectiveToolCount).toBe(43)
+    expect(rotated.effectiveToolCount).toBe(63)
     expect(keyStore.get(legacyId)?.revokedAt).toBeInstanceOf(Date)
     expect(rotated.rawSecret).not.toContain("legacy-hash")
 
@@ -810,9 +810,28 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
     )
     expect(panelHtml).toContain("Read Audit")
     expect(panelHtml).toContain("Nightly summary script")
-    expect(panelHtml).toContain("14 tools")
+    expect(panelHtml).toContain("15 tools")
     expect(panelHtml).toContain("Legacy CI Key")
     expect(panelHtml).toContain("Rotated")
     expect(panelHtml).toContain("Effective authority")
+
+    // Newly created full_workbench key includes all reviewed developer-key batch capabilities.
+    const fullWorkbench = await createMcpToken({
+      workspaceId,
+      name: "Full Workbench",
+      profileKey: "full_workbench",
+      expiresInDays: 30,
+    })
+    expect(fullWorkbench.effectiveToolCount).toBe(51)
+    expect(fullWorkbench.capabilityGrants).toEqual(
+      expect.arrayContaining([
+        { id: "study.syllabus.apply", major: 1 },
+        { id: "study.progress.apply", major: 1 },
+        { id: "assessment.bank.batch", major: 1 },
+        { id: "assessment.draft.compose", major: 1 },
+        { id: "assessment.publish.private", major: 1 },
+        { id: "assessment.publish.workspace", major: 1 },
+      ])
+    )
   })
 })

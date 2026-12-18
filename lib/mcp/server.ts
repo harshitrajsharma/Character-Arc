@@ -20,6 +20,7 @@ import type {
 } from "./contracts"
 import {
   MCP_ERROR_CODES,
+  MCP_ACTION_REPLACEMENTS,
   REDUNDANT_MCP_ACTIONS,
   formatMcpToolName,
   isCompactMcpAction,
@@ -30,7 +31,7 @@ import {
 } from "./contracts"
 import { manifestToMcpTools } from "./schema-adapter"
 
-export { REDUNDANT_MCP_ACTIONS, isCompactMcpAction }
+export { MCP_ACTION_REPLACEMENTS, REDUNDANT_MCP_ACTIONS, isCompactMcpAction }
 export type { McpToolSurface }
 
 export type McpServerOptions = {
@@ -111,32 +112,41 @@ export async function listMcpToolsForWorkspace(
 ) {
   const surface = options?.surface ?? "compact"
   const installed = await deps.installations(principal.workspaceId)
-  return installed
-    .flatMap((installation) => {
-      const resolved = resolveInstalledRelease(
-        installation.toolKey,
-        installation
-      )
-      if (resolved.reason !== null) return []
-      const { release } = resolved
-      return manifestToMcpTools(release.manifest, release).filter((tool) => {
-        const target = wireNames.get(tool.name)!
-        if (
-          surface !== "full" &&
-          !isCompactMcpAction(target.toolKey, target.actionKey)
-        ) {
-          return false
-        }
-        return (
-          evaluateToolAccess(
-            resolved,
-            target.actionKey,
-            mcpAccessPrincipal(principal),
-            hasTrustedToolActionHandler
-          ).reason === null
-        )
-      })
+  const accessPrincipal = mcpAccessPrincipal(principal)
+  const permittedTools = installed.flatMap((installation) => {
+    const resolved = resolveInstalledRelease(
+      installation.toolKey,
+      installation
+    )
+    if (resolved.reason !== null) return []
+    const { release } = resolved
+    return manifestToMcpTools(release.manifest, release).flatMap((tool) => {
+      const target = wireNames.get(tool.name)!
+      const allowed =
+        evaluateToolAccess(
+          resolved,
+          target.actionKey,
+          accessPrincipal,
+          hasTrustedToolActionHandler
+        ).reason === null
+      return allowed ? [{ tool, target }] : []
     })
+  })
+
+  if (surface === "full") {
+    return permittedTools
+      .map(({ tool }) => tool)
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  const accessibleActions = new Set(
+    permittedTools.map(({ target }) => `${target.toolKey}:${target.actionKey}`)
+  )
+  return permittedTools
+    .filter(({ target }) =>
+      isCompactMcpAction(target.toolKey, target.actionKey, accessibleActions)
+    )
+    .map(({ tool }) => tool)
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 

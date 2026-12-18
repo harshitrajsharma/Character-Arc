@@ -8,7 +8,7 @@ changing them.
 
 ## Supported connection
 
-- Endpoint: `/api/mcp`, stateless Streamable HTTP with JSON responses. Default `tools/list` uses `surface: "compact"` (hiding 21 strictly superseded single-item/legacy actions in `REDUNDANT_MCP_ACTIONS` while preserving all batch replacements, destructive `*.delete` tools, and unique actions); pass `?surface=full` for unfiltered raw discovery. `handleMcpToolCall` keeps all 21 hidden actions callable directly for backward compatibility.
+- Endpoint: `/api/mcp`, stateless Streamable HTTP with JSON responses. Default `tools/list` uses `surface: "compact"` (omitting any of the 21 superseded single-item/legacy actions in `MCP_ACTION_REPLACEMENTS` whenever at least one replacement action is accessible to the caller, while preserving all batch replacements, destructive `*.delete` tools, and unique actions); pass `?surface=full` for unfiltered raw discovery. `handleMcpToolCall` keeps all 21 hidden actions callable directly for backward compatibility.
 - Protocol negotiation: 2025-11-25, 2025-06-18 and 2025-03-26. Missing subsequent
   protocol header uses 2025-03-26 compatibility behavior.
 - Send `Authorization: Bearer <agent-key>` (or `x-api-key`), `Content-Type:
@@ -17,9 +17,9 @@ changing them.
   They may select an active membership through `x-workspace-id`; an invalid
   explicit selection never falls back to another workspace.
 - Personal agent keys are bound to one workspace and their creator's current
-  membership. Phase 2A supports scoped capability profiles (`read_only` [`14` compact tools],
-  `oauth_workspace` [`18` compact tools], `non_destructive_authoring` [`36` compact tools],
-  `full_workbench` [`43` compact tools], or explicit `custom` selection) alongside frozen
+  membership. Phase 2A supports scoped capability profiles (`read_only` [`15` compact tools],
+  `oauth_workspace` [`21` compact tools], `non_destructive_authoring` [`44` compact tools],
+  `full_workbench` [`51` compact tools], or explicit `custom` selection) alongside frozen
   `LEGACY_COMPAT` compatibility keys, optional `purpose`, optional `expiresAt`,
   atomic rotation (`rotatedFromId`), and deployment floor enforcement
   (`SUPPORTED_CAPABILITY_RUNTIME_FLOOR = 2`). Removed members, archived

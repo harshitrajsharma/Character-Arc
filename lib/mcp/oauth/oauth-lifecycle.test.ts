@@ -935,23 +935,23 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
       })
 
       const writeList = await listEveryTool(writeTokens.access_token)
-      expect(writeList.sizes).toEqual([18])
+      expect(writeList.sizes).toEqual([20])
       expect(writeList.names).toContain("core_exam_prep__exam_create")
+      expect(writeList.names).toContain("core_exam_prep__topic_set_progress")
+      expect(writeList.names).toContain("core_mock_tests__assessment_create")
       expect(writeList.names).toContain("core_mock_tests__attempt_record_answers")
-      expect(writeList.names).not.toContain("core_mock_tests__assessment_create")
       expect(writeList.names).not.toContain("core_mock_tests__attempt_record_answer")
-      expect(writeList.names).not.toContain("core_exam_prep__topic_set_progress")
       expect(writeList.names).not.toContain("core_mock_tests__question_create")
       const fullWriteList = await listEveryTool(
         writeTokens.access_token,
         "?surface=full"
       )
       expect(fullWriteList.sizes).toEqual([21])
-      expect(fullWriteList.names).toContain("core_mock_tests__assessment_create")
+      expect(fullWriteList.names).toContain("core_mock_tests__attempt_record_answer")
       try {
         mockTestsVersionOverride = "1.3.0"
         const stale = await listEveryTool(writeTokens.access_token)
-        expect(stale.sizes).toEqual([8])
+        expect(stale.sizes).toEqual([9])
         expect(stale.names).toEqual(writeList.names.filter((name) => name.startsWith("core_exam_prep__")))
       } finally {
         mockTestsVersionOverride = undefined
@@ -1009,13 +1009,14 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
 
       // 7. Existing developer API key continues working independently of OAuth.
       const developerTools = await listEveryTool(apiKeyRaw)
-      expect(developerTools.sizes).toEqual([40, 3])
-      expect(developerTools.names).not.toContain("core_mock_tests__question_create")
+      expect(developerTools.sizes).toEqual([40, 23])
+      expect(developerTools.names).toContain("core_mock_tests__question_create")
       expect(developerTools.names).toContain("core_mock_tests__question_update")
       expect(developerTools.names).toContain("core_mock_tests__question_delete")
+      expect(developerTools.names).not.toContain("core_mock_tests__attempt_record_answer")
       const fullDeveloperTools = await listEveryTool(apiKeyRaw, "?surface=full")
       expect(fullDeveloperTools.sizes).toEqual([40, 24])
-      expect(fullDeveloperTools.names).toContain("core_mock_tests__question_create")
+      expect(fullDeveloperTools.names).toContain("core_mock_tests__attempt_record_answer")
       const devKeyResp = await mcpRpc(apiKeyRaw, {
         jsonrpc: "2.0",
         id: "dev-key-call",

@@ -31,6 +31,12 @@ export const MAX_CAPABILITY_MAJOR = 1000
 
 const CAPABILITY_ID_PATTERN = /^[a-z0-9]+(?:[.-][a-z0-9-]+)*\.[a-z0-9-]+$/
 
+export type CapabilityActionRef = Readonly<{
+  toolKey: string
+  actionKey: string
+  wireName: string
+}>
+
 export type CapabilityCatalogEntry = {
   id: string
   major: number
@@ -41,6 +47,7 @@ export type CapabilityCatalogEntry = {
   toolKeys: readonly string[]
   actionKeys: readonly string[]
   wireNames: readonly string[]
+  actions: readonly CapabilityActionRef[]
   toolCount: number
   legacyOAuth: CapabilityDeclaration["legacyOAuth"]
   legacyDeveloperKey: boolean
@@ -333,10 +340,21 @@ export function buildActiveCapabilityCatalog(
     toolKeys: Set<string>
     actionKeys: Set<string>
     wireNames: Set<string>
+    actions: Map<string, CapabilityActionRef>
     legacyOAuth: CapabilityDeclaration["legacyOAuth"]
     legacyDeveloperKey: boolean
     oauthEligible: boolean
     developerKeyEligible: boolean
+  }
+
+  const catalogActions = new Set<string>()
+  for (const release of releases) {
+    const toolKey = release.manifest.tool.key
+    for (const action of release.manifest.actions) {
+      const capability = release.capabilities[action.key]
+      if (!capability || !isValidCapabilityMajor(capability.major)) continue
+      catalogActions.add(`${toolKey}:${action.key}`)
+    }
   }
 
   const byKey = new Map<string, Accumulator>()
@@ -348,10 +366,19 @@ export function buildActiveCapabilityCatalog(
       if (!capability || !isValidCapabilityMajor(capability.major)) continue
       const key = formatCapabilityKey(capability)
       const wireName = formatMcpToolName(toolKey, action.key)
-      // Exclude redundant legacy actions from default UI wireNames/toolCount so
-      // Settings and OAuth Consent match compact tools/list without dropping
-      // legacy capability keys needed for backward-compatible tools/call.
-      const compactWireNames = isCompactMcpAction(toolKey, action.key)
+      const actionRef: CapabilityActionRef = {
+        toolKey,
+        actionKey: action.key,
+        wireName,
+      }
+      // Exclude redundant legacy actions when their replacement exists in this
+      // catalog so individual capability badges match compact discovery, while
+      // keeping full `actions` metadata for replacement-aware grant counting.
+      const compactWireNames = isCompactMcpAction(
+        toolKey,
+        action.key,
+        catalogActions
+      )
         ? [wireName]
         : []
       const capOAuthEligible = isCapabilityOAuthEligible(capability)
@@ -367,6 +394,7 @@ export function buildActiveCapabilityCatalog(
           toolKeys: new Set([toolKey]),
           actionKeys: new Set([action.key]),
           wireNames: new Set(compactWireNames),
+          actions: new Map([[`${toolKey}:${action.key}`, actionRef]]),
           legacyOAuth: capability.legacyOAuth,
           legacyDeveloperKey: capability.legacyDeveloperKey,
           oauthEligible: capOAuthEligible,
@@ -375,6 +403,7 @@ export function buildActiveCapabilityCatalog(
       } else {
         existing.toolKeys.add(toolKey)
         existing.actionKeys.add(action.key)
+        existing.actions.set(`${toolKey}:${action.key}`, actionRef)
         for (const compactWireName of compactWireNames) {
           existing.wireNames.add(compactWireName)
         }
@@ -411,6 +440,9 @@ export function buildActiveCapabilityCatalog(
         CAPABILITY_UI_DESCRIPTIONS[item.id] ??
         humanizeCapabilityFallback(item.id)
       const wireNames = [...item.wireNames].sort()
+      const actions = [...item.actions.values()].sort((a, b) =>
+        a.wireName.localeCompare(b.wireName)
+      )
       return {
         id: item.id,
         major: item.major,
@@ -421,6 +453,7 @@ export function buildActiveCapabilityCatalog(
         toolKeys: [...item.toolKeys].sort(),
         actionKeys: [...item.actionKeys].sort(),
         wireNames,
+        actions,
         toolCount: wireNames.length,
         legacyOAuth: item.legacyOAuth,
         legacyDeveloperKey: item.legacyDeveloperKey,
@@ -614,7 +647,7 @@ export function countToolsForCapabilityGrants(
 ): number {
   const catalog = options.catalog ?? buildActiveCapabilityCatalog()
   const byKey = new Map(catalog.map((entry) => [entry.key, entry]))
-  const wireNames = new Set<string>()
+  const eligibleEntries: CapabilityCatalogEntry[] = []
 
   for (const grant of grants) {
     const entry = byKey.get(formatCapabilityKey(grant))
@@ -624,8 +657,30 @@ export function countToolsForCapabilityGrants(
       continue
     }
     if (options.role === "VIEWER" && entry.minimumRole !== "member") continue
-    for (const wireName of entry.wireNames) {
-      wireNames.add(wireName)
+    eligibleEntries.push(entry)
+  }
+
+  const accessibleActions = new Set<string>()
+  for (const entry of eligibleEntries) {
+    for (const action of entry.actions ?? []) {
+      accessibleActions.add(`${action.toolKey}:${action.actionKey}`)
+    }
+  }
+
+  const wireNames = new Set<string>()
+  for (const entry of eligibleEntries) {
+    if (entry.actions && entry.actions.length > 0) {
+      for (const action of entry.actions) {
+        if (
+          isCompactMcpAction(action.toolKey, action.actionKey, accessibleActions)
+        ) {
+          wireNames.add(action.wireName)
+        }
+      }
+    } else {
+      for (const wireName of entry.wireNames) {
+        wireNames.add(wireName)
+      }
     }
   }
 
@@ -635,19 +690,34 @@ export function countToolsForCapabilityGrants(
 export function listDeveloperKeyProfiles(
   catalog: readonly CapabilityCatalogEntry[] = buildActiveCapabilityCatalog()
 ): DeveloperKeyProfileDescriptor[] {
-  const legacyKeyEligible = catalog.filter((entry) => entry.legacyDeveloperKey)
+  const devKeyEligible = catalog.filter((entry) => entry.developerKeyEligible)
   const readOnlyGrants = normalizeCapabilityGrantRefs(
-    legacyKeyEligible
+    devKeyEligible
       .filter((entry) => entry.effect === "read")
       .map(({ id, major }) => ({ id, major }))
   )
-  const oauthEquivalentGrants = getLegacyOAuthWriteGrants(catalog)
+  const oauthConsentEligibleKeys = new Set(
+    listOAuthConsentCapabilities(catalog).map((entry) => entry.key)
+  )
+  const oauthEquivalentGrants = normalizeCapabilityGrantRefs([
+    ...getLegacyOAuthWriteGrants(catalog),
+    ...devKeyEligible
+      .filter(
+        (entry) =>
+          oauthConsentEligibleKeys.has(entry.key) &&
+          (entry.id === "study.syllabus.apply" ||
+            entry.id === "study.progress.apply")
+      )
+      .map(({ id, major }) => ({ id, major })),
+  ])
   const nonDestructiveAuthoringGrants = normalizeCapabilityGrantRefs(
-    legacyKeyEligible
+    devKeyEligible
       .filter((entry) => entry.boundary !== "destructive")
       .map(({ id, major }) => ({ id, major }))
   )
-  const fullWorkbenchGrants = getLegacyDeveloperKeyGrants(catalog)
+  const fullWorkbenchGrants = normalizeCapabilityGrantRefs(
+    devKeyEligible.map(({ id, major }) => ({ id, major }))
+  )
 
   return [
     {
