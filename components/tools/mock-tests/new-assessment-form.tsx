@@ -62,6 +62,7 @@ export function NewAssessmentForm({
     durationMinutes: "",
     totalMarks: "",
     calculatorAllowed: false,
+    shuffleQuestions: true,
     instructions: "",
     passingBenchmark: "33",
     distinctionBenchmark: "70",
@@ -143,6 +144,7 @@ export function NewAssessmentForm({
         blueprint: {
           sections: [],
           calculatorAllowed: values.calculatorAllowed,
+          shuffleQuestions: values.shuffleQuestions,
           taxonomy: {
             paperType: values.paperType,
             subjectScope:

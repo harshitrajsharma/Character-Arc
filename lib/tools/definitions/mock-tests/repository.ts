@@ -26,6 +26,7 @@ import {
   publicationAllowsCloning,
   readPublishedQuestion,
 } from "@/lib/tools/mock-tests/publication"
+import { scrambleQuestionsBySection } from "@/lib/tools/mock-tests/attempt-shuffle"
 import { buildAnalysis, type AnalysisDoc } from "./calculations/analysis"
 import type { QuestionKind } from "./calculations/scoring"
 
@@ -191,6 +192,7 @@ export type AssessmentDetail = {
   questionCount: number
   sections: SectionDefinition[]
   calculatorAllowed?: boolean
+  shuffleQuestions?: boolean
   taxonomy?: AssessmentTaxonomy
   visibility?: AssessmentVisibility
   allowCloning?: boolean
@@ -221,6 +223,7 @@ export type PlayerAttempt = {
   organizerName?: string | null
   sections: SectionDefinition[]
   calculatorAllowed?: boolean
+  shuffleQuestions?: boolean
   questions: Array<
     AssessmentQuestionView & {
       selectedKeys: string[]
@@ -712,6 +715,7 @@ export const getAssessmentDetail = cache(
         ? (assessment.blueprint as Record<string, unknown>)
         : {}
     const calculatorAllowed = Boolean(blueprintObj.calculatorAllowed)
+    const shuffleQuestions = blueprintObj.shuffleQuestions !== false
 
     const coverageEdges: Array<{
       fromBlockId: string
@@ -824,6 +828,7 @@ export const getAssessmentDetail = cache(
       questionCount: assessment.questions.length,
       sections,
       calculatorAllowed,
+      shuffleQuestions,
       taxonomy: (blueprintObj.taxonomy as AssessmentTaxonomy) ?? undefined,
       visibility:
         (blueprintObj.visibility as AssessmentVisibility) ?? "private",
@@ -1025,6 +1030,28 @@ export const getAttemptForExamRoom = cache(
         ? (paper.blueprint as Record<string, unknown>)
         : {}
     const calculatorAllowed = Boolean(blueprintObj.calculatorAllowed)
+    const shuffleQuestions = blueprintObj.shuffleQuestions !== false
+    type ExamRoomQuestionRow = {
+      section: string | null
+      position: number
+      marks: { toString(): string } | number | null
+      negativeMarks: { toString(): string } | number | null
+      question: {
+        id: string
+        kind: string
+        stem: string
+        difficulty: number | null
+        options: Array<{ key: string; content: string; position: number }>
+      }
+    }
+    const orderedQuestions: readonly ExamRoomQuestionRow[] =
+      shuffleQuestions && questionsData.length > 1
+        ? scrambleQuestionsBySection<ExamRoomQuestionRow>(
+            questionsData,
+            attempt.id,
+            sections.map((section) => section.key)
+          )
+        : questionsData
 
     return {
       workspaceSlug: attempt.workspace.slug,
@@ -1051,7 +1078,8 @@ export const getAttemptForExamRoom = cache(
           attempt.assessment.workspace?.name ?? attempt.workspace.name,
         sections,
         calculatorAllowed,
-        questions: questionsData.map((row) => {
+        shuffleQuestions,
+        questions: orderedQuestions.map((row) => {
           const saved = responsesByQuestion.get(row.question.id)
           return {
             id: row.question.id,

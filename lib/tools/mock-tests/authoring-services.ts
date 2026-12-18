@@ -865,6 +865,15 @@ export function pickAuthoringBlueprintFields(
   if ("calculatorAllowed" in source) {
     out.calculatorAllowed = Boolean(source.calculatorAllowed)
   }
+  if ("shuffleQuestions" in source && source.shuffleQuestions !== undefined) {
+    if (typeof source.shuffleQuestions !== "boolean") {
+      throw new ToolActionExecutionError(
+        "shuffleQuestions must be a boolean.",
+        "INVALID_INPUT"
+      )
+    }
+    out.shuffleQuestions = source.shuffleQuestions
+  }
   if ("taxonomy" in source) {
     out.taxonomy = source.taxonomy
   }

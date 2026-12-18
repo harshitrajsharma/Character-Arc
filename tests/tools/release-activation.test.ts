@@ -308,6 +308,11 @@ describe("changeInstalledRelease cross-handler-version cutover and fail-closed s
       ["core.mock-tests", "1.4.1", "1.7.0"],
       ["core.mock-tests", "1.5.0", "1.7.0"],
       ["core.mock-tests", "1.6.0", "1.7.0"],
+      ["core.mock-tests", "1.4.0", "1.8.0"],
+      ["core.mock-tests", "1.4.1", "1.8.0"],
+      ["core.mock-tests", "1.5.0", "1.8.0"],
+      ["core.mock-tests", "1.6.0", "1.8.0"],
+      ["core.mock-tests", "1.7.0", "1.8.0"],
       ["core.mock-tests", "1.4.0", "1.4.1"],
     ] as const) {
       const harness = createReleaseActivationHarness({

@@ -120,6 +120,7 @@ type SavedSnapshot = {
   passingBenchmark: number
   distinctionBenchmark: number
   calculatorAllowed: boolean
+  shuffleQuestions: boolean
   allowAgentAccess: boolean
   paperType: PaperType
   examTag: string
@@ -145,6 +146,7 @@ function createSnapshot(
     passingBenchmark: number
     distinctionBenchmark: number
     calculatorAllowed: boolean
+    shuffleQuestions: boolean
     allowAgentAccess: boolean
     paperType: PaperType
     examTag: string
@@ -161,6 +163,7 @@ function createSnapshot(
     passingBenchmark: fields.passingBenchmark,
     distinctionBenchmark: fields.distinctionBenchmark,
     calculatorAllowed: fields.calculatorAllowed,
+    shuffleQuestions: fields.shuffleQuestions,
     allowAgentAccess: fields.allowAgentAccess,
     paperType: fields.paperType,
     examTag: fields.examTag,
@@ -475,6 +478,9 @@ export function AssessmentBuilder({
   const [calculatorAllowed, setCalculatorAllowed] = useState(
     Boolean(assessment.calculatorAllowed)
   )
+  const [shuffleQuestions, setShuffleQuestions] = useState(
+    assessment.shuffleQuestions !== false
+  )
   const [allowAgentAccess, setAllowAgentAccess] = useState(
     assessment.allowAgentAccess ?? true
   )
@@ -524,6 +530,7 @@ export function AssessmentBuilder({
         passingBenchmark: assessment.passingBenchmark ?? 33,
         distinctionBenchmark: assessment.distinctionBenchmark ?? 70,
         calculatorAllowed: Boolean(assessment.calculatorAllowed),
+        shuffleQuestions: assessment.shuffleQuestions !== false,
         allowAgentAccess: assessment.allowAgentAccess ?? true,
         paperType: assessment.taxonomy?.paperType ?? "full_length",
         examTag: assessment.taxonomy?.examTag ?? "",
@@ -582,6 +589,7 @@ export function AssessmentBuilder({
           passingBenchmark,
           distinctionBenchmark,
           calculatorAllowed,
+          shuffleQuestions,
           allowAgentAccess,
           paperType,
           examTag,
@@ -599,6 +607,7 @@ export function AssessmentBuilder({
       passingBenchmark,
       distinctionBenchmark,
       calculatorAllowed,
+      shuffleQuestions,
       allowAgentAccess,
       paperType,
       examTag,
@@ -986,6 +995,7 @@ export function AssessmentBuilder({
             durationMinutes: duration,
             totalMarks,
             calculatorAllowed,
+            shuffleQuestions,
             passingBenchmark: String(passingBenchmark),
             distinctionBenchmark: String(distinctionBenchmark),
           })
@@ -1000,6 +1010,7 @@ export function AssessmentBuilder({
             blueprint: {
               sections,
               calculatorAllowed,
+              shuffleQuestions,
               taxonomy: {
                 paperType,
                 subjectScope:
@@ -1976,6 +1987,8 @@ export function AssessmentBuilder({
                 }
                 calculatorAllowed={calculatorAllowed}
                 setCalculatorAllowed={setCalculatorAllowed}
+                shuffleQuestions={shuffleQuestions}
+                setShuffleQuestions={setShuffleQuestions}
                 allowAgentAccess={allowAgentAccess}
                 setAllowAgentAccess={setAllowAgentAccess}
               />

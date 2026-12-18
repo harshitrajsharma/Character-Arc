@@ -8,6 +8,7 @@ export type AssessmentMetadataValues = {
   durationMinutes: string
   totalMarks: string
   calculatorAllowed: boolean
+  shuffleQuestions: boolean
   instructions: string
   passingBenchmark: string
   distinctionBenchmark: string

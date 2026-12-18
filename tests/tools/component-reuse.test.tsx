@@ -25,6 +25,7 @@ const draft: AssessmentMetadataValues = {
   durationMinutes: "",
   totalMarks: "",
   calculatorAllowed: false,
+  shuffleQuestions: true,
   passingBenchmark: "33",
   distinctionBenchmark: "70",
 }

@@ -51,7 +51,7 @@ const initial = getTrustedToolRelease("core.mock-tests", "1.4.0")!.manifest
 const staged = getTrustedToolRelease("core.mock-tests", "1.4.1")!.manifest
 const examPrepInitial = getTrustedToolRelease("core.exam-prep", "1.12.0")!.manifest
 const examPrepLatest = getTrustedToolRelease("core.exam-prep", "1.16.0")!.manifest
-const mockTestsLatest = getTrustedToolRelease("core.mock-tests", "1.7.0")!.manifest
+const mockTestsLatest = getTrustedToolRelease("core.mock-tests", "1.8.0")!.manifest
 const transaction = <T>(
   callback: (tx: Prisma.TransactionClient) => Promise<T>
 ) =>
@@ -140,7 +140,7 @@ try {
       data: {
         id: defaultWorkspaceId,
         slug: `defaults-${defaultWorkspaceId}`,
-        name: "Default 1.16.0 / 1.7.0 fixture",
+        name: "Default 1.16.0 / 1.8.0 fixture",
         kind: "PERSONAL",
         createdById: userId,
         members: { create: { userId, role: "OWNER" } },
@@ -161,7 +161,7 @@ try {
       ])
     )
     assert.equal(defaultVersions["core.exam-prep"], "1.16.0")
-    assert.equal(defaultVersions["core.mock-tests"], "1.7.0")
+    assert.equal(defaultVersions["core.mock-tests"], "1.8.0")
 
     await tx.workspace.create({
       data: {
@@ -217,7 +217,7 @@ try {
     })
   })
   assert.equal(examPrepLatest.release.version, "1.16.0")
-  assert.equal(mockTestsLatest.release.version, "1.7.0")
+  assert.equal(mockTestsLatest.release.version, "1.8.0")
   const installed = await prisma.toolInstallation.findFirstOrThrow({
     where: { workspaceId, toolDefinition: { key: staged.tool.key } },
     include: { toolRelease: true, grants: true },
@@ -1159,7 +1159,7 @@ try {
       where: { workspaceId: workspace2bId, toolDefinition: { key: "core.mock-tests" } },
       include: { toolRelease: true },
     })
-    assert.equal(defaultMockInstall.toolRelease.version, "1.7.0")
+    assert.equal(defaultMockInstall.toolRelease.version, "1.8.0")
 
     const release150 = await tx.toolRelease.findFirstOrThrow({
       where: {
@@ -2477,11 +2477,11 @@ try {
       workspaceId,
       installationId: installed.id,
       expectedVersion: "1.4.0",
-      version: "1.7.0",
+      version: "1.8.0",
     })
   )
   assert.equal(m4bMockUpgrade.previousVersion, "1.4.0")
-  assert.equal(m4bMockUpgrade.version, "1.7.0")
+  assert.equal(m4bMockUpgrade.version, "1.8.0")
 
   const m4bMockRollback = await transaction((tx) =>
     changeInstalledRelease(tx, {
@@ -2502,7 +2502,7 @@ try {
   assert.equal(m4bExamRollback.version, "1.12.0")
 
   console.log(
-    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, Phase 2A capability/parity, Phase 2B mock-tests@1.5.0, Phase 2C exam-prep@1.13.0 authoring, and Milestone 4B 1.16.0/1.7.0 consolidated defaults + cross-handler-version cutover checks."
+    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, Phase 2A capability/parity, Phase 2B mock-tests@1.5.0, Phase 2C exam-prep@1.13.0 authoring, and Milestone 4B 1.16.0/1.8.0 consolidated defaults + cross-handler-version cutover checks."
   )
 } finally {
   await prisma.$disconnect()

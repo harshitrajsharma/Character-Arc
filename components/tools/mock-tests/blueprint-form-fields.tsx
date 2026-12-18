@@ -32,6 +32,8 @@ export interface BlueprintFormFieldsProps {
   setDistinctionBenchmark: (val: number | "") => void
   calculatorAllowed: boolean
   setCalculatorAllowed: (val: boolean | ((prev: boolean) => boolean)) => void
+  shuffleQuestions?: boolean
+  setShuffleQuestions?: (val: boolean | ((prev: boolean) => boolean)) => void
   allowAgentAccess?: boolean
   setAllowAgentAccess?: (val: boolean) => void
   errors?: Record<string, string>
@@ -51,6 +53,7 @@ export function BlueprintFormFields(props: BlueprintFormFieldsProps) {
     passingBenchmark,
     distinctionBenchmark,
     calculatorAllowed,
+    shuffleQuestions = true,
     errors = {},
     autoFocusTitle,
     className,
@@ -67,6 +70,7 @@ export function BlueprintFormFields(props: BlueprintFormFieldsProps) {
       passingBenchmark: String(passingBenchmark),
       distinctionBenchmark: String(distinctionBenchmark),
       calculatorAllowed,
+      shuffleQuestions,
     },
     id: (key) =>
       `blueprint-field-${key === "calculatorAllowed" ? "calculator" : key}`,
@@ -107,6 +111,9 @@ export function BlueprintFormFields(props: BlueprintFormFieldsProps) {
           break
         case "calculatorAllowed":
           props.setCalculatorAllowed(value as boolean)
+          break
+        case "shuffleQuestions":
+          props.setShuffleQuestions?.(value as boolean)
           break
       }
     },

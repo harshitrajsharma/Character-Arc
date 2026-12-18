@@ -58,7 +58,10 @@ export async function getAssessmentEntry({
   })
   const version = paper.versions[0]
   const source = version ?? paper
-  const blueprint = source.blueprint as { calculatorAllowed?: boolean } | null
+  const blueprint = source.blueprint as {
+    calculatorAllowed?: boolean
+    shuffleQuestions?: boolean
+  } | null
   return {
     title: version?.title ?? paper.block.title,
     candidateName: candidate?.displayName?.trim() || null,
@@ -66,6 +69,7 @@ export async function getAssessmentEntry({
     totalQuestions: source.questions.length,
     instructionsText: source.instructions,
     calculatorAllowed: blueprint?.calculatorAllowed === true,
+    shuffleQuestions: blueprint?.shuffleQuestions !== false,
     hasNegativeMarking: source.questions.some(
       (question) => Number(question.negativeMarks) < 0
     ),

@@ -45,6 +45,7 @@ const assessmentBlueprintSchema = z
   .object({
     sections: z.array(assessmentSectionSchema).optional(),
     calculatorAllowed: z.boolean().optional(),
+    shuffleQuestions: z.boolean().optional(),
     taxonomy: assessmentTaxonomySchema.optional(),
     visibility: z.enum(["private", "unlisted", "public"]).optional(),
     allowCloning: z.boolean().optional(),

@@ -96,6 +96,9 @@ export type AssessmentBlueprint = {
   // CBT Virtual Calculator toggle (TCS iON style)
   calculatorAllowed?: boolean
 
+  // Deterministic per-section question scrambling (defaults to true)
+  shuffleQuestions?: boolean
+
   // 3-tier visibility control
   visibility?: "private" | "unlisted" | "public"
 

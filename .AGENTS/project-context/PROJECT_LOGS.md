@@ -17,6 +17,20 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-19 — Deterministic Per-Section Question Scrambling & `core.mock-tests@1.8.0` (`main`)
+
+- **Deterministic Scrambling Helper & Exam Room Wiring**:
+  - Added pure helper `lib/tools/mock-tests/attempt-shuffle.ts` (`scrambleQuestionsBySection`) using FNV-1a 32-bit hash of `${attemptId}:${sectionKey}` feeding `mulberry32` + Fisher-Yates shuffle. Preserves section boundaries and explicit `sectionOrder` (falling back to first-appearance order), leaves inputs immutable, updates display `position` sequentially (`1..N`), and leaves `questionId` untouched so answer saving, resume, and server-side grading continue keying strictly by `questionId`.
+  - Updated `getAttemptForExamRoom` (`lib/tools/definitions/mock-tests/repository.ts`) to read `blueprint?.shuffleQuestions !== false` (defaulting to enabled unless explicitly disabled), scramble questions via `scrambleQuestionsBySection` when enabled and `questionsData.length > 1`, and expose `shuffleQuestions` on `PlayerAttempt` and `AssessmentDetail`.
+  - Updated `publishAssessment` (`lib/tools/mock-tests/publication.ts`) to snapshot `shuffleQuestions: blueprint?.shuffleQuestions !== false` into `AssessmentVersion.blueprint`.
+  - Updated `getAssessmentEntry` (`lib/tools/mock-tests/assessment-entry.ts`), `AssessmentInstructions` (`components/tools/mock-tests/assessment-instructions.tsx`), and `AttemptPlayer` (`components/tools/mock-tests/attempt-player.tsx`) to expose and note per-section scrambling during exam instructions.
+- **Authoring UI & `core.mock-tests@1.8.0` MCP Parity**:
+  - Added strict boolean validation/preservation for `shuffleQuestions` in `pickAuthoringBlueprintFields` (`lib/tools/mock-tests/authoring-services.ts`) and `assessmentBlueprintSchema` (`lib/tools/mock-tests/actions/assessment-actions.ts`).
+  - Added **"Scramble questions within each section"** `Switch` toggle in `AssessmentTimingFields` (`components/tools/mock-tests/assessment-metadata-fields.tsx`), defaulting to `true` in `NewAssessmentForm` and reading `assessment.shuffleQuestions !== false` in `AssessmentBuilder` / `BlueprintFormFields` (`assessment-metadata-model.ts`, `builder-validation.ts`).
+  - Added immutable release `core.mock-tests@1.8.0` (`manifest.ts`, `capabilities.ts`, `execute-tool-action.ts`, `registry.ts`, `trusted-release-fingerprints.json`) adding optional `shuffleQuestions?: boolean` to `blueprint` on `assessment.create`, `assessment.update`, and `assessment.create-with-questions` without modifying any prior frozen release (`1.4.0`–`1.7.0`) or adding extra tools.
+- **Verification**:
+  - Added `tests/tools/mock-tests/attempt-shuffle.test.ts` and updated release/metadata test assertions (`capability-release-safety.test.ts`, `phase-3-mcp-complete-loop.test.ts`, `release-activation.test.ts`, `remote-registry-sync-helpers.test.ts`, `component-reuse.test.tsx`, `scripts/verify-tool-release-fixture.ts`).
+
 ### 2026-12-19 — Canonical IST Timezone (`Asia/Kolkata`), Home Stage Copy, Trajectory Labels & Rail Fade (`main`)
 
 - **Canonical Timezone (`Asia/Kolkata`)**:

@@ -87,6 +87,12 @@ export function AssessmentInstructions({
             Use <strong>Submit Assessment</strong> at the bottom of the question
             panel to review and confirm your final submission.
           </li>
+          {paper.shuffleQuestions !== false && (
+            <li>
+              Questions within each section are scrambled for this attempt.
+              Section order stays the same.
+            </li>
+          )}
         </ul>
       </section>
       <details className="text-sm">

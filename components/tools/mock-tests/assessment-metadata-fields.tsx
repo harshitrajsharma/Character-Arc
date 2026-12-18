@@ -58,7 +58,7 @@ function TextField({
 }: AssessmentFieldProps & {
   name: Exclude<
     AssessmentMetadataKey,
-    "paperType" | "instructions" | "calculatorAllowed"
+    "paperType" | "instructions" | "calculatorAllowed" | "shuffleQuestions"
   >
   label: string
   hint: string
@@ -232,6 +232,28 @@ export function AssessmentTimingFields(props: AssessmentFieldProps) {
             props.onChange("calculatorAllowed", value)
           }
           aria-describedby={description(props, "calculatorAllowed")}
+          className="after:-inset-y-3"
+        />
+      </Field>
+      <Field
+        orientation="horizontal"
+        className="min-h-11 items-center justify-between gap-4"
+      >
+        <div className="flex min-w-0 flex-col gap-1">
+          <FieldLabel htmlFor={props.id("shuffleQuestions")}>
+            Scramble questions within each section
+          </FieldLabel>
+          <FieldDescription id={props.id("shuffleQuestions") + "-hint"}>
+            Randomize question order inside each section for every attempt.
+            Section order stays fixed.
+          </FieldDescription>
+        </div>
+        <Switch
+          id={props.id("shuffleQuestions")}
+          name="shuffleQuestions"
+          checked={props.values.shuffleQuestions}
+          onCheckedChange={(value) => props.onChange("shuffleQuestions", value)}
+          aria-describedby={description(props, "shuffleQuestions")}
           className="after:-inset-y-3"
         />
       </Field>

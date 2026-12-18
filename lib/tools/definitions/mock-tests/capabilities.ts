@@ -555,3 +555,7 @@ export const mockTestsConsolidatedCapabilities = {
     ],
   ]),
 }
+
+export const mockTestsQuestionShuffleCapabilities = {
+  ...mockTestsConsolidatedCapabilities,
+}

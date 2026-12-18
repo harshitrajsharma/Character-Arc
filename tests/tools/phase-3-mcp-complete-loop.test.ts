@@ -1391,8 +1391,8 @@ describe("Milestone 3 Phase 3 MCP Complete Loop", () => {
     }
   })
 
-  test("cuts over new-workspace defaults to 1.7.0 & 1.16.0 while preserving immutable priors and reviewed switcher transitions", () => {
-    expect(getFirstPartyToolManifest("core.mock-tests")?.release.version).toBe("1.7.0")
+  test("cuts over new-workspace defaults to 1.8.0 & 1.16.0 while preserving immutable priors and reviewed switcher transitions", () => {
+    expect(getFirstPartyToolManifest("core.mock-tests")?.release.version).toBe("1.8.0")
     expect(getFirstPartyToolManifest("core.exam-prep")?.release.version).toBe("1.16.0")
 
     expect(mockTestsCompleteLoopManifest.release.version).toBe("1.6.0")
@@ -1414,9 +1414,11 @@ describe("Milestone 3 Phase 3 MCP Complete Loop", () => {
     const exam115 = getTrustedToolRelease("core.exam-prep", "1.15.0")!
     const exam116 = getTrustedToolRelease("core.exam-prep", "1.16.0")!
     const mock170 = getTrustedToolRelease("core.mock-tests", "1.7.0")!
+    const mock180 = getTrustedToolRelease("core.mock-tests", "1.8.0")!
     expect(exam115.manifest.actions).toHaveLength(47)
     expect(exam116.manifest.actions).toHaveLength(49)
     expect(mock170.manifest.actions).toHaveLength(36)
+    expect(mock180.manifest.actions).toHaveLength(36)
     for (const action of exam115.manifest.actions) {
       expect(
         hasTrustedToolActionHandler("core.exam-prep", action.key, "1.15.0")
@@ -1430,6 +1432,11 @@ describe("Milestone 3 Phase 3 MCP Complete Loop", () => {
     for (const action of mock170.manifest.actions) {
       expect(
         hasTrustedToolActionHandler("core.mock-tests", action.key, "1.7.0")
+      ).toBe(true)
+    }
+    for (const action of mock180.manifest.actions) {
+      expect(
+        hasTrustedToolActionHandler("core.mock-tests", action.key, "1.8.0")
       ).toBe(true)
     }
 
@@ -1455,6 +1462,12 @@ describe("Milestone 3 Phase 3 MCP Complete Loop", () => {
       ["core.mock-tests", "1.5.0", "1.7.0", true],
       ["core.mock-tests", "1.6.0", "1.7.0", true],
       ["core.mock-tests", "1.7.0", "1.6.0", true],
+      ["core.mock-tests", "1.4.0", "1.8.0", true],
+      ["core.mock-tests", "1.4.1", "1.8.0", true],
+      ["core.mock-tests", "1.5.0", "1.8.0", true],
+      ["core.mock-tests", "1.6.0", "1.8.0", true],
+      ["core.mock-tests", "1.7.0", "1.8.0", true],
+      ["core.mock-tests", "1.8.0", "1.7.0", true],
       ["core.mock-tests", "1.4.0", "1.5.0", false],
       ["core.exam-prep", "1.12.0", "1.14.0", true],
       ["core.exam-prep", "1.14.0", "1.12.0", true],

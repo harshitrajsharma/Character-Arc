@@ -117,6 +117,7 @@ export async function publishAssessmentVersion(
       blueprint: {
         sections: blueprint?.sections ?? [],
         calculatorAllowed: blueprint?.calculatorAllowed ?? false,
+        shuffleQuestions: blueprint?.shuffleQuestions !== false,
       },
       benchmarks: {
         passingBenchmark: properties?.passingBenchmark ?? 33,

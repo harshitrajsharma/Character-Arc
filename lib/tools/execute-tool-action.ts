@@ -696,6 +696,12 @@ for (const actionKey of [
     },
   })
 }
+for (const [key, binding] of [...handlers.entries()]) {
+  if (key.startsWith("core.mock-tests@1.7.0:")) {
+    const actionKey = key.slice("core.mock-tests@1.7.0:".length)
+    handlers.set(`core.mock-tests@1.8.0:${actionKey}`, binding)
+  }
+}
 
 type ConsolidatedDispatchRoute = {
   discriminator: "view" | "entity" | "target" | "operation"

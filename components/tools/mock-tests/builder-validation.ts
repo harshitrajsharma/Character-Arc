@@ -27,6 +27,7 @@ export function validateBuilder(values: {
     passingBenchmark: String(values.passingBenchmark),
     distinctionBenchmark: String(values.distinctionBenchmark),
     calculatorAllowed: false,
+    shuffleQuestions: true,
   })
   for (const [key, message] of Object.entries(metadataErrors))
     issues.push({ id: `blueprint-field-${key}`, message, settings: true })

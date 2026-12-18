@@ -9,5 +9,6 @@
   "core.mock-tests@1.4.1": "1ac02e261f562c74bbb198a4799ad4c0b64ad102c2aeae12431cbbc3ac1dce58",
   "core.mock-tests@1.5.0": "94e96e8b2a1e8fdd6fafd35bb74efe1823269d645193ca1da95ce1c2fc030401",
   "core.mock-tests@1.6.0": "e73d425dbd7cd30b06bd83d1e6807c92820b56f0bc220ed99d4a5ed08780c5ae",
-  "core.mock-tests@1.7.0": "02cc5f22938962827c8d2541932a306baf028335e3ecf9c7cbc17b830e290d6e"
+  "core.mock-tests@1.7.0": "02cc5f22938962827c8d2541932a306baf028335e3ecf9c7cbc17b830e290d6e",
+  "core.mock-tests@1.8.0": "b65444c72ae55ebbec3acbf52704ed0f4d11477d22a7ecb857292c861533792c"
 }

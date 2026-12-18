@@ -1393,6 +1393,7 @@ export function AttemptPlayer({
                   totalQuestions: attempt.questions.length,
                   instructionsText: attempt.instructions,
                   calculatorAllowed: attempt.calculatorAllowed === true,
+                  shuffleQuestions: attempt.shuffleQuestions !== false,
                   hasNegativeMarking: attempt.questions.some(
                     (question) => question.negativeMarks < 0
                   ),

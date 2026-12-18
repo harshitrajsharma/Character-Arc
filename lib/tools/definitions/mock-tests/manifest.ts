@@ -1436,3 +1436,65 @@ export const mockTestsConsolidatedManifest = parseToolManifest({
     },
   ],
 })
+
+// ─── Question Scrambling Blueprint Schema (1.8.0) ───────────────────────────
+
+export const blueprintAuthoringSchemaV180 = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    ...blueprintAuthoringSchema.properties,
+    shuffleQuestions: {
+      type: "boolean",
+    },
+  },
+}
+
+const assessmentAuthoringConfigPropertiesV180 = {
+  ...assessmentAuthoringConfigProperties,
+  blueprint: blueprintAuthoringSchemaV180,
+}
+
+export const mockTestsQuestionShuffleManifest = parseToolManifest({
+  ...mockTestsConsolidatedManifest,
+  release: {
+    version: "1.8.0",
+    schemaVersion: 1,
+  },
+  actions: mockTestsConsolidatedManifest.actions.map((action) => {
+    if (action.key === "assessment.create") {
+      return {
+        ...action,
+        inputSchema: {
+          ...assessmentAuthoringCreateInputSchema,
+          properties: assessmentAuthoringConfigPropertiesV180,
+        },
+      }
+    }
+    if (action.key === "assessment.update") {
+      return {
+        ...action,
+        inputSchema: {
+          ...assessmentAuthoringUpdateInputSchema,
+          properties: {
+            ...assessmentAuthoringUpdateInputSchema.properties,
+            blueprint: blueprintAuthoringSchemaV180,
+          },
+        },
+      }
+    }
+    if (action.key === "assessment.create-with-questions") {
+      return {
+        ...action,
+        inputSchema: {
+          ...assessmentCreateWithQuestionsInputSchema,
+          properties: {
+            ...assessmentCreateWithQuestionsInputSchema.properties,
+            blueprint: blueprintAuthoringSchemaV180,
+          },
+        },
+      }
+    }
+    return action
+  }),
+})
