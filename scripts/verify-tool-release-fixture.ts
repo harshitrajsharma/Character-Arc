@@ -50,7 +50,7 @@ const { saveNativeExamSettings } =
 const initial = getTrustedToolRelease("core.mock-tests", "1.4.0")!.manifest
 const staged = getTrustedToolRelease("core.mock-tests", "1.4.1")!.manifest
 const examPrepInitial = getTrustedToolRelease("core.exam-prep", "1.12.0")!.manifest
-const examPrepLatest = getTrustedToolRelease("core.exam-prep", "1.15.0")!.manifest
+const examPrepLatest = getTrustedToolRelease("core.exam-prep", "1.16.0")!.manifest
 const mockTestsLatest = getTrustedToolRelease("core.mock-tests", "1.7.0")!.manifest
 const transaction = <T>(
   callback: (tx: Prisma.TransactionClient) => Promise<T>
@@ -2360,7 +2360,7 @@ try {
     }
   }
 
-  // Verify live 1.15.0 / 1.7.0 consolidated MCP discovery (23 tools in 1 page) and live PostgreSQL dispatch.
+  // Verify live 1.16.0 / 1.7.0 consolidated MCP discovery (23 tools in 1 page) and live PostgreSQL dispatch.
   const { listDeveloperKeyCapabilities } =
     await import("@/lib/tools/capability-catalog")
   const defaultFullDevSecret = `mcp_sec_${randomBytes(32).toString("hex")}`
@@ -2368,7 +2368,7 @@ try {
     data: {
       workspaceId: defaultWorkspaceId,
       createdById: userId,
-      name: "Consolidated 1.15.0 / 1.7.0 Key",
+      name: "Consolidated 1.16.0 / 1.7.0 Key",
       purpose: "CI Phase 4 consolidation check",
       profileKey: "full_workbench",
       grantModel: "CAPABILITY_GRANTS",
