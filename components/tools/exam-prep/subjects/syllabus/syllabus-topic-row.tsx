@@ -150,13 +150,13 @@ export const SyllabusTopicRow = memo(function SyllabusTopicRow({
       ref={setCombinedRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group/topic grid scroll-mt-28 grid-cols-[auto_minmax(0,1fr)_auto] items-center overflow-hidden rounded-xl border bg-card transition-all duration-300 hover:border-brand-violet-line hover:shadow-sm sm:flex sm:min-h-12 sm:gap-2 sm:px-2",
+        "group/topic flex scroll-mt-28 flex-col gap-2 overflow-hidden rounded-xl border bg-card px-3 py-2.5 transition-all duration-300 hover:border-brand-violet-line hover:shadow-sm motion-reduce:transition-none sm:min-h-12 sm:flex-row sm:items-center sm:gap-2 sm:px-2 sm:py-0",
         completed && "border-success-line bg-success-soft/30",
         isDragging && "opacity-60 shadow-md",
         highlighted && "shadow-md ring-2 ring-brand-violet-line ring-offset-2"
       )}
     >
-      <div className="col-start-1 row-start-1 p-2 sm:p-0">
+      <div className="hidden sm:order-1 sm:block">
         <SyllabusDragHandle
           listeners={listeners}
           attributes={attributes}
@@ -164,50 +164,86 @@ export const SyllabusTopicRow = memo(function SyllabusTopicRow({
         />
       </div>
 
-      <div className="col-start-2 row-start-1 flex min-w-0 items-center gap-2 p-2 pl-0 sm:p-0">
-        {stage === "learning" ? (
-          <Checkbox
-            checked={topic.learningStatus}
-            onCheckedChange={handleCheckedChange}
-            aria-describedby={pending ? `topic-saving-${topic.id}` : undefined}
-            aria-label={`Mark ${topic.name} as learned`}
-            className="data-checked:!border-success data-checked:!bg-success data-checked:!text-success-foreground dark:data-checked:!bg-success"
+      <div className="flex items-start justify-between gap-2 sm:contents">
+        <div className="flex min-w-0 flex-1 items-start gap-2 sm:order-2 sm:shrink sm:grow-0 sm:basis-auto sm:items-center">
+          {stage === "learning" ? (
+            <Checkbox
+              checked={topic.learningStatus}
+              onCheckedChange={handleCheckedChange}
+              aria-describedby={
+                pending ? `topic-saving-${topic.id}` : undefined
+              }
+              aria-label={`Mark ${topic.name} as learned`}
+              className="mt-0.5 shrink-0 data-checked:!border-success data-checked:!bg-success data-checked:!text-success-foreground sm:mt-0 dark:data-checked:!bg-success"
+            />
+          ) : null}
+          <span className="flex min-w-0 items-start gap-1.5 sm:items-center">
+            <span
+              className={cn(
+                "line-clamp-2 text-sm leading-snug font-medium sm:truncate",
+                completed && "text-success-ink"
+              )}
+            >
+              {topic.name}
+            </span>
+            {topic.important ? (
+              <>
+                <StarIcon
+                  className="mt-0.5 size-3.5 shrink-0 fill-current text-brand-amber-ink sm:hidden"
+                  aria-hidden="true"
+                />
+                <span className="sr-only sm:hidden">High yield</span>
+              </>
+            ) : null}
+          </span>
+          {topic.important ? (
+            <Badge
+              variant="outline"
+              className={cn(
+                "hidden px-1.5 sm:inline-flex sm:px-2.5",
+                highYieldBadgeClass
+              )}
+              title="High yield"
+              aria-label="High yield"
+            >
+              <StarIcon className="fill-current" aria-hidden="true" />
+              <span className="sr-only">High yield</span>
+              <span className="hidden sm:inline">High yield</span>
+            </Badge>
+          ) : null}
+        </div>
+
+        <div className="shrink-0 sm:order-4">
+          <SyllabusItemActions
+            kind="topic"
+            hoverGroup="topic"
+            name={topic.name}
+            important={topic.important}
+            onUpdate={handleRowUpdate}
+            onDelete={handleRowDelete}
           />
-        ) : null}
-        <span
-          className={cn(
-            "truncate text-sm font-medium",
-            completed && "text-success-ink"
-          )}
-        >
-          {topic.name}
-        </span>
-        {topic.important ? (
-          <Badge
-            variant="outline"
-            className={cn("inline-flex px-1.5 sm:px-2.5", highYieldBadgeClass)}
-            title="High yield"
-            aria-label="High yield"
-          >
-            <StarIcon className="fill-current" />
-            <span className="sr-only">High yield</span>
-            <span className="hidden sm:inline">High yield</span>
-          </Badge>
-        ) : null}
+        </div>
       </div>
 
       {stage === "learning" ? (
         <span
           id={`topic-saving-${topic.id}`}
           role={pending ? "status" : undefined}
-          className="sr-only text-xs text-muted-foreground sm:not-sr-only sm:flex-1 sm:text-right"
+          className="sr-only text-xs text-muted-foreground sm:not-sr-only sm:order-3 sm:flex-1 sm:text-right"
         >
           {pending ? "Saving…" : topic.learningStatus ? "Learned" : "Pending"}
         </span>
       ) : (
-        <div className="col-span-3 col-start-1 row-start-2 flex w-full items-center border-t border-border/50 bg-muted/20 p-2.5 px-3 sm:contents">
+        <div className="flex items-center justify-between gap-2 pt-0.5 sm:contents">
+          <span className="text-xs text-muted-foreground sm:hidden">
+            {!topic.learningStatus
+              ? "Learn first"
+              : completed
+                ? "Target met"
+                : `${count}/${required} done`}
+          </span>
           <TopicProgressStepper
-            className="w-full justify-between sm:w-auto sm:flex-1 sm:justify-end"
+            className="w-auto justify-end gap-1.5 sm:order-3 sm:flex-1"
             stage={stage}
             count={count}
             required={required}
@@ -217,17 +253,6 @@ export const SyllabusTopicRow = memo(function SyllabusTopicRow({
           />
         </div>
       )}
-
-      <div className="col-start-3 row-start-1 p-2 sm:shrink-0 sm:p-0">
-        <SyllabusItemActions
-          kind="topic"
-          hoverGroup="topic"
-          name={topic.name}
-          important={topic.important}
-          onUpdate={handleRowUpdate}
-          onDelete={handleRowDelete}
-        />
-      </div>
     </div>
   )
 })

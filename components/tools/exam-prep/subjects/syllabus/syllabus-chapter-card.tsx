@@ -278,55 +278,86 @@ export const SyllabusChapterCard = memo(function SyllabusChapterCard({
         highlighted && "shadow-lg ring-2 ring-brand-violet-line ring-offset-2"
       )}
     >
-      <CardHeader className="grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 sm:gap-2">
-        <SyllabusDragHandle
-          listeners={listeners}
-          attributes={attributes}
-          label={`Reorder ${chapter.name}`}
-        />
+      <CardHeader className="grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 gap-y-2 px-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:gap-2 sm:px-(--card-spacing)">
+        <div className="hidden sm:col-start-1 sm:row-start-1 sm:flex">
+          <SyllabusDragHandle
+            listeners={listeners}
+            attributes={attributes}
+            label={`Reorder ${chapter.name}`}
+          />
+        </div>
         <button
           type="button"
-          className="min-w-0 py-1 text-left"
+          className="col-start-1 row-start-1 min-w-0 py-1 text-left sm:col-start-2"
           onClick={handleToggleExpand}
           aria-expanded={expanded}
         >
-          <CardTitle className="flex items-center gap-2">
+          <CardTitle className="flex items-start gap-2 sm:items-center">
             <ChevronDownIcon
               className={cn(
-                "transition-transform duration-200",
+                "mt-0.5 size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none sm:mt-0",
                 !expanded && "-rotate-90"
               )}
               aria-hidden="true"
             />
-            <span className="truncate">{chapter.name}</span>
+            <span className="line-clamp-2 text-left text-[15px] leading-snug sm:truncate sm:text-base">
+              {chapter.name}
+            </span>
           </CardTitle>
         </button>
-        <div className="flex items-center gap-1">
-          <Badge
-            variant={progress === 100 ? "outline" : "secondary"}
-            className={cn(
-              progress === 100 &&
-                "border-success-line bg-success-soft text-success-ink"
-            )}
-          >
-            {progress === 100 ? <CircleCheckIcon /> : null}
-            {progress}%
-          </Badge>
-          {chapter.important ? (
-            <Badge
-              variant="outline"
-              className={cn(
-                "inline-flex px-1.5 sm:px-2.5",
-                highYieldBadgeClass
-              )}
-              title="High yield"
-              aria-label="High yield"
-            >
-              <StarIcon className="fill-current" />
-              <span className="sr-only">High yield</span>
-              <span className="hidden sm:inline">High yield</span>
-            </Badge>
-          ) : null}
+        <div className="contents sm:col-start-3 sm:row-start-1 sm:flex sm:items-center sm:gap-1">
+          <div className="col-span-2 row-start-2 flex min-w-0 items-center justify-between gap-2 pl-6 sm:contents">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:flex-nowrap sm:gap-1">
+              <Badge
+                variant={progress === 100 ? "outline" : "secondary"}
+                className={cn(
+                  progress === 100 &&
+                    "border-success-line bg-success-soft text-success-ink"
+                )}
+              >
+                {progress === 100 ? <CircleCheckIcon /> : null}
+                {progress}%
+              </Badge>
+              {chapter.important ? (
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "inline-flex px-1.5 sm:px-2.5",
+                    highYieldBadgeClass
+                  )}
+                  title="High yield"
+                  aria-label="High yield"
+                >
+                  <StarIcon className="fill-current" aria-hidden="true" />
+                  <span className="sr-only">High yield</span>
+                  <span className="hidden sm:inline">High yield</span>
+                </Badge>
+              ) : null}
+              <span className="text-xs whitespace-nowrap text-muted-foreground sm:hidden">
+                {chapter.topics.length}{" "}
+                {chapter.topics.length === 1 ? "topic" : "topics"}
+              </span>
+            </div>
+
+            {stage !== "test" ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 shrink-0 rounded-full px-2.5 text-xs sm:hidden"
+                onClick={() => {
+                  setExpandedOverride(true)
+                  window.localStorage.setItem(collapseKey, "false")
+                  setIsAddingTopic(true)
+                }}
+                aria-label={`Add topic to ${chapter.name}`}
+              >
+                <PlusIcon className="size-3.5" aria-hidden="true" />
+                Topic
+              </Button>
+            ) : null}
+          </div>
+
           <Tooltip>
             <TooltipTrigger
               render={
@@ -352,6 +383,7 @@ export const SyllabusChapterCard = memo(function SyllabusChapterCard({
                     type="button"
                     size="icon"
                     variant="ghost"
+                    className="hidden sm:inline-flex"
                     onClick={() => {
                       setExpandedOverride(true)
                       window.localStorage.setItem(collapseKey, "false")
@@ -366,19 +398,21 @@ export const SyllabusChapterCard = memo(function SyllabusChapterCard({
               <TooltipContent>Add Topic</TooltipContent>
             </Tooltip>
           ) : null}
-          <SyllabusItemActions
-            kind="chapter"
-            hoverGroup="chapter"
-            name={chapter.name}
-            important={chapter.important}
-            onUpdate={handleChapterActionsUpdate}
-            onDelete={handleChapterActionsDelete}
-            onScheduleTest={handleOpenSchedulePlanner}
-          />
+          <div className="col-start-2 row-start-1 self-start sm:self-auto">
+            <SyllabusItemActions
+              kind="chapter"
+              hoverGroup="chapter"
+              name={chapter.name}
+              important={chapter.important}
+              onUpdate={handleChapterActionsUpdate}
+              onDelete={handleChapterActionsDelete}
+              onScheduleTest={handleOpenSchedulePlanner}
+            />
+          </div>
         </div>
       </CardHeader>
       {expanded ? (
-        <CardContent className="flex animate-in flex-col gap-3 duration-200 fade-in-0 slide-in-from-top-2">
+        <CardContent className="flex animate-in flex-col gap-2 px-2.5 pb-3 duration-200 fade-in-0 slide-in-from-top-2 sm:gap-3 sm:px-4">
           {stage === "test" ? (
             <ChapterTestView
               workspaceSlug={workspaceSlug}
