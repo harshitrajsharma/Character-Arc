@@ -133,8 +133,8 @@ describe("MCP Tool Formatting & Translation", () => {
 })
 
 describe("Compact Default MCP Tool Surface", () => {
-  test("REDUNDANT_MCP_ACTIONS enumerates the exact 21 superseded actions in active manifests", () => {
-    expect(REDUNDANT_MCP_ACTIONS.size).toBe(21)
+  test("REDUNDANT_MCP_ACTIONS enumerates the exact 60 superseded actions in active manifests", () => {
+    expect(REDUNDANT_MCP_ACTIONS.size).toBe(60)
 
     const activeActionIds = new Set(
       manifests.flatMap((manifest) =>
@@ -149,10 +149,10 @@ describe("Compact Default MCP Tool Surface", () => {
       const [toolKey, actionKey] = entry.split(":")
       return formatMcpToolName(toolKey!, actionKey!)
     })
-    expect(new Set(redundantWireNames).size).toBe(21)
+    expect(new Set(redundantWireNames).size).toBe(60)
   })
 
-  test("default tools/list excludes all 21 redundant actions and keeps batch replacements, destructive deletes, and unique tools", async () => {
+  test("default tools/list exposes the 23 consolidated workbench tools on a single page and excludes all 60 redundant actions", async () => {
     const deps = makeDeps()
     const compactDirect = await listMcpToolsForWorkspace(
       fullScopedDevPrincipal,
@@ -161,11 +161,20 @@ describe("Compact Default MCP Tool Surface", () => {
     const compactRpc = await listAllViaRpc(fullScopedDevPrincipal, deps)
 
     expect(compactRpc.names).toEqual(compactDirect.map((t) => t.name))
-    expect(compactDirect).toHaveLength(51)
-    expect(compactRpc.pageSizes).toEqual([40, 11])
+    expect(compactDirect).toHaveLength(23)
+    expect(compactRpc.pageSizes).toEqual([23])
     expect([...compactRpc.names].sort((a, b) => a.localeCompare(b))).toEqual(
       compactRpc.names
     )
+
+    const examPrepCompact = compactRpc.names.filter((n) =>
+      n.startsWith("core_exam_prep__")
+    )
+    const mockTestsCompact = compactRpc.names.filter((n) =>
+      n.startsWith("core_mock_tests__")
+    )
+    expect(examPrepCompact).toHaveLength(9)
+    expect(mockTestsCompact).toHaveLength(14)
 
     const redundantWireNames = [...REDUNDANT_MCP_ACTIONS].map((entry) => {
       const [toolKey, actionKey] = entry.split(":")
@@ -175,44 +184,32 @@ describe("Compact Default MCP Tool Surface", () => {
       expect(compactRpc.names).not.toContain(hiddenName)
     }
 
-    const requiredBatchAndSafeReplacements = [
-      "core_exam_prep__syllabus_apply",
+    const requiredConsolidatedAndBatchTools = [
+      "core_exam_prep__exam_get_subject_recommendations",
       "core_exam_prep__progress_apply",
-      "core_mock_tests__assessment_create_with_questions",
+      "core_exam_prep__scheduled_test_manage",
+      "core_exam_prep__study_create",
+      "core_exam_prep__study_delete",
+      "core_exam_prep__study_query",
+      "core_exam_prep__study_update",
+      "core_exam_prep__syllabus_apply",
+      "core_exam_prep__test_record_manage",
       "core_mock_tests__assessment_apply_paper_changes",
-      "core_mock_tests__question_create_batch",
+      "core_mock_tests__assessment_create_with_questions",
+      "core_mock_tests__assessment_manage_draft",
       "core_mock_tests__assessment_publish_private",
       "core_mock_tests__assessment_publish_workspace",
-      "core_mock_tests__attempt_record_answers",
-    ]
-    for (const expected of requiredBatchAndSafeReplacements) {
-      expect(compactRpc.names).toContain(expected)
-    }
-
-    const requiredDestructiveDeleteTools = [
-      "core_exam_prep__exam_delete",
-      "core_exam_prep__chapter_delete",
-      "core_exam_prep__topic_delete",
-      "core_exam_prep__scheduled_test_delete",
-      "core_exam_prep__test_record_delete",
-      "core_mock_tests__question_delete",
-      "core_mock_tests__assessment_delete",
-    ]
-    for (const destructive of requiredDestructiveDeleteTools) {
-      expect(compactRpc.names).toContain(destructive)
-    }
-
-    const requiredUniqueCapabilities = [
-      "core_mock_tests__assessment_clone",
-      "core_mock_tests__attempt_abandon",
-      "core_exam_prep__exam_detach_subject",
-      "core_mock_tests__assessment_rename",
+      "core_mock_tests__assessment_query",
+      "core_mock_tests__assessment_update",
       "core_mock_tests__assessment_validate",
-      "core_mock_tests__assessment_get_launch_url",
+      "core_mock_tests__attempt_abandon",
+      "core_mock_tests__attempt_manage",
+      "core_mock_tests__attempt_query",
+      "core_mock_tests__mock_tests_delete",
+      "core_mock_tests__question_create_batch",
+      "core_mock_tests__question_update",
     ]
-    for (const unique of requiredUniqueCapabilities) {
-      expect(compactRpc.names).toContain(unique)
-    }
+    expect(compactRpc.names).toEqual(requiredConsolidatedAndBatchTools)
   })
 
   test("surface: 'full' returns the complete unfiltered set with identical deterministic ordering and pagination", async () => {
@@ -228,9 +225,9 @@ describe("Compact Default MCP Tool Surface", () => {
     )
     const fullRpc = await listAllViaRpc(fullScopedDevPrincipal, deps, "full")
 
-    expect(fullDirect).toHaveLength(72)
+    expect(fullDirect).toHaveLength(83)
     expect(fullRpc.names).toEqual(fullDirect.map((t) => t.name))
-    expect(fullRpc.pageSizes).toEqual([40, 32])
+    expect(fullRpc.pageSizes).toEqual([40, 40, 3])
     expect([...fullRpc.names].sort((a, b) => a.localeCompare(b))).toEqual(
       fullRpc.names
     )
@@ -344,10 +341,10 @@ describe("Compact Default MCP Tool Surface", () => {
 
     const profiles = listDeveloperKeyProfiles()
     expect(profiles.map((p) => [p.key, p.toolCount])).toEqual([
-      ["read_only", 15],
-      ["oauth_workspace", 21],
-      ["non_destructive_authoring", 44],
-      ["full_workbench", 51],
+      ["read_only", 5],
+      ["oauth_workspace", 8],
+      ["non_destructive_authoring", 21],
+      ["full_workbench", 23],
     ])
     for (const profile of profiles) {
       const discovered = await listMcpToolsForWorkspace(
@@ -381,6 +378,7 @@ describe("Compact Default MCP Tool Surface", () => {
       countToolsForCapabilityGrants(getLegacyDeveloperKeyGrants(), {
         surface: "developer-key",
         role: "OWNER",
+        grantModel: "LEGACY_COMPAT",
       })
     ).toBe(legacyDevDiscovered.length)
 
@@ -400,6 +398,8 @@ describe("Compact Default MCP Tool Surface", () => {
       countToolsForCapabilityGrants(getLegacyOAuthReadGrants(), {
         surface: "oauth",
         role: "OWNER",
+        grantModel: "LEGACY_COMPAT",
+        oauthMode: "read",
       })
     ).toBe(legacyOAuthReadDiscovered.length)
 
@@ -419,6 +419,8 @@ describe("Compact Default MCP Tool Surface", () => {
       countToolsForCapabilityGrants(getLegacyOAuthWriteGrants(), {
         surface: "oauth",
         role: "OWNER",
+        grantModel: "LEGACY_COMPAT",
+        oauthMode: "write",
       })
     ).toBe(legacyOAuthWriteDiscovered.length)
 
@@ -477,7 +479,7 @@ describe("Compact Default MCP Tool Surface", () => {
       listDeveloperKeyProfiles().map((profile) => [profile.key, profile])
     )
 
-    // 1. full_workbench includes all reviewed batch replacements and deletes while hiding all 21 redundant duplicates.
+    // 1. full_workbench includes all reviewed consolidated, batch, and delete tools while hiding all 60 redundant duplicates.
     const fullWorkbench = profiles.get("full_workbench")!
     const fullWorkbenchTools = (
       await listMcpToolsForWorkspace(
@@ -493,20 +495,28 @@ describe("Compact Default MCP Tool Surface", () => {
         deps
       )
     ).map((t) => t.name)
-    expect(fullWorkbenchTools).toHaveLength(51)
-    for (const expectedBatchOrDelete of [
+    expect(fullWorkbenchTools).toHaveLength(23)
+    for (const expectedConsolidatedOrBatch of [
+      "core_exam_prep__study_query",
+      "core_exam_prep__study_create",
+      "core_exam_prep__study_update",
       "core_exam_prep__syllabus_apply",
       "core_exam_prep__progress_apply",
+      "core_exam_prep__scheduled_test_manage",
+      "core_exam_prep__test_record_manage",
+      "core_exam_prep__study_delete",
+      "core_mock_tests__assessment_query",
+      "core_mock_tests__attempt_query",
       "core_mock_tests__assessment_create_with_questions",
       "core_mock_tests__assessment_apply_paper_changes",
       "core_mock_tests__question_create_batch",
       "core_mock_tests__assessment_publish_private",
       "core_mock_tests__assessment_publish_workspace",
-      "core_mock_tests__attempt_record_answers",
-      "core_exam_prep__exam_delete",
-      "core_mock_tests__question_delete",
+      "core_mock_tests__assessment_manage_draft",
+      "core_mock_tests__attempt_manage",
+      "core_mock_tests__mock_tests_delete",
     ]) {
-      expect(fullWorkbenchTools).toContain(expectedBatchOrDelete)
+      expect(fullWorkbenchTools).toContain(expectedConsolidatedOrBatch)
     }
     for (const actionId of REDUNDANT_MCP_ACTIONS) {
       const [toolKey, actionKey] = actionId.split(":")
@@ -515,7 +525,7 @@ describe("Compact Default MCP Tool Surface", () => {
       )
     }
 
-    // 2. oauth_workspace includes study.syllabus.apply + study.progress.apply, hides topic_set_progress & attempt_record_answer, and keeps assessment_create.
+    // 2. oauth_workspace includes consolidated tools & batch replacements (8 compact tools), hides superseded fine-grained actions, and keeps assessment_create.
     const oauthWorkspace = profiles.get("oauth_workspace")!
     const oauthWorkspaceTools = (
       await listMcpToolsForWorkspace(
@@ -531,14 +541,18 @@ describe("Compact Default MCP Tool Surface", () => {
         deps
       )
     ).map((t) => t.name)
-    expect(oauthWorkspaceTools).toHaveLength(21)
+    expect(oauthWorkspaceTools).toHaveLength(8)
+    expect(oauthWorkspaceTools).toContain("core_exam_prep__study_query")
+    expect(oauthWorkspaceTools).toContain("core_exam_prep__study_create")
     expect(oauthWorkspaceTools).toContain("core_exam_prep__syllabus_apply")
     expect(oauthWorkspaceTools).toContain("core_exam_prep__progress_apply")
     expect(oauthWorkspaceTools).toContain("core_mock_tests__assessment_create")
+    expect(oauthWorkspaceTools).toContain("core_mock_tests__attempt_manage")
     expect(oauthWorkspaceTools).not.toContain("core_exam_prep__topic_set_progress")
     expect(oauthWorkspaceTools).not.toContain("core_mock_tests__attempt_record_answer")
+    expect(oauthWorkspaceTools).not.toContain("core_mock_tests__attempt_create")
 
-    // 3. Legacy Developer Key without batch capabilities keeps its granted legacy write tools visible in compact mode.
+    // 3. Legacy Developer Key without batch or consolidated capabilities keeps its granted legacy write tools visible in compact mode.
     const legacyDevTools = (
       await listMcpToolsForWorkspace(
         {
@@ -565,6 +579,8 @@ describe("Compact Default MCP Tool Surface", () => {
     }
     expect(legacyDevTools).not.toContain("core_mock_tests__attempt_record_answer")
     expect(legacyDevTools).not.toContain("core_exam_prep__syllabus_apply")
+    expect(legacyDevTools).not.toContain("core_exam_prep__study_query")
+    expect(legacyDevTools).not.toContain("core_mock_tests__attempt_manage")
 
     // 4. Scoped key with study.syllabus.edit alone keeps chapter_create; adding study.syllabus.apply hides chapter_create.
     const editOnly = (
@@ -582,7 +598,8 @@ describe("Compact Default MCP Tool Surface", () => {
       )
     ).map((t) => t.name)
     expect(editOnly).toContain("core_exam_prep__chapter_create")
-    expect(editOnly).toHaveLength(12)
+    expect(editOnly).toContain("core_exam_prep__study_update")
+    expect(editOnly).toHaveLength(9)
 
     const editPlusApply = (
       await listMcpToolsForWorkspace(
@@ -602,9 +619,10 @@ describe("Compact Default MCP Tool Surface", () => {
       )
     ).map((t) => t.name)
     expect(editPlusApply).not.toContain("core_exam_prep__chapter_create")
+    expect(editPlusApply).not.toContain("core_exam_prep__exam_detach_subject")
     expect(editPlusApply).toContain("core_exam_prep__syllabus_apply")
-    expect(editPlusApply).toContain("core_exam_prep__exam_detach_subject")
-    expect(editPlusApply).toHaveLength(5)
+    expect(editPlusApply).toContain("core_exam_prep__study_update")
+    expect(editPlusApply).toHaveLength(2)
 
     // 5. Prior 1.12.0 + 1.4.0 installations without batch actions retain legacy tools in compact mode.
     const oldReleases = [

@@ -663,10 +663,10 @@ describe("Phase 2B Mock Tests authoring capabilities, bounds, and domain invaria
     // Legacy 12/20/63 authorization stays intact while Developer-key profile toolCounts reflect reviewed presets on the compact surface.
     const profiles = listDeveloperKeyProfiles()
     expect(profiles.map((p) => [p.key, p.toolCount])).toEqual([
-      ["read_only", 15],
-      ["oauth_workspace", 21],
-      ["non_destructive_authoring", 44],
-      ["full_workbench", 51],
+      ["read_only", 5],
+      ["oauth_workspace", 8],
+      ["non_destructive_authoring", 21],
+      ["full_workbench", 23],
     ])
 
     const allReleases = listTrustedToolReleases({ includePaused: false })

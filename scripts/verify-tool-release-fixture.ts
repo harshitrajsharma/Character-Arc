@@ -50,8 +50,8 @@ const { saveNativeExamSettings } =
 const initial = getTrustedToolRelease("core.mock-tests", "1.4.0")!.manifest
 const staged = getTrustedToolRelease("core.mock-tests", "1.4.1")!.manifest
 const examPrepInitial = getTrustedToolRelease("core.exam-prep", "1.12.0")!.manifest
-const examPrepLatest = getTrustedToolRelease("core.exam-prep", "1.14.0")!.manifest
-const mockTestsLatest = getTrustedToolRelease("core.mock-tests", "1.6.0")!.manifest
+const examPrepLatest = getTrustedToolRelease("core.exam-prep", "1.15.0")!.manifest
+const mockTestsLatest = getTrustedToolRelease("core.mock-tests", "1.7.0")!.manifest
 const transaction = <T>(
   callback: (tx: Prisma.TransactionClient) => Promise<T>
 ) =>
@@ -107,7 +107,7 @@ async function list(surface?: McpToolSurface, token = credential) {
     assert.ok(result.tools.length && result.tools.length <= 40)
     names.push(...result.tools.map(({ name }: { name: string }) => name))
     cursor = result.nextCursor
-    assert.ok(names.length <= 64)
+    assert.ok(names.length <= (surface === "full" ? 100 : 64))
   } while (cursor)
   assert.equal(new Set(names).size, names.length)
   return names
@@ -140,7 +140,7 @@ try {
       data: {
         id: defaultWorkspaceId,
         slug: `defaults-${defaultWorkspaceId}`,
-        name: "Default 1.14.0 / 1.6.0 fixture",
+        name: "Default 1.15.0 / 1.7.0 fixture",
         kind: "PERSONAL",
         createdById: userId,
         members: { create: { userId, role: "OWNER" } },
@@ -160,8 +160,8 @@ try {
         item.toolRelease.version,
       ])
     )
-    assert.equal(defaultVersions["core.exam-prep"], "1.14.0")
-    assert.equal(defaultVersions["core.mock-tests"], "1.6.0")
+    assert.equal(defaultVersions["core.exam-prep"], "1.15.0")
+    assert.equal(defaultVersions["core.mock-tests"], "1.7.0")
 
     await tx.workspace.create({
       data: {
@@ -216,8 +216,8 @@ try {
       },
     })
   })
-  assert.equal(examPrepLatest.release.version, "1.14.0")
-  assert.equal(mockTestsLatest.release.version, "1.6.0")
+  assert.equal(examPrepLatest.release.version, "1.15.0")
+  assert.equal(mockTestsLatest.release.version, "1.7.0")
   const installed = await prisma.toolInstallation.findFirstOrThrow({
     where: { workspaceId, toolDefinition: { key: staged.tool.key } },
     include: { toolRelease: true, grants: true },
@@ -1159,7 +1159,7 @@ try {
       where: { workspaceId: workspace2bId, toolDefinition: { key: "core.mock-tests" } },
       include: { toolRelease: true },
     })
-    assert.equal(defaultMockInstall.toolRelease.version, "1.6.0")
+    assert.equal(defaultMockInstall.toolRelease.version, "1.7.0")
 
     const release150 = await tx.toolRelease.findFirstOrThrow({
       where: {
@@ -2360,28 +2360,108 @@ try {
     }
   }
 
+  // Verify live 1.15.0 / 1.7.0 consolidated MCP discovery (23 tools in 1 page) and live PostgreSQL dispatch.
+  const { listDeveloperKeyCapabilities } =
+    await import("@/lib/tools/capability-catalog")
+  const defaultFullDevSecret = `mcp_sec_${randomBytes(32).toString("hex")}`
+  await prisma.mcpToken.create({
+    data: {
+      workspaceId: defaultWorkspaceId,
+      createdById: userId,
+      name: "Consolidated 1.15.0 / 1.7.0 Key",
+      purpose: "CI Phase 4 consolidation check",
+      profileKey: "full_workbench",
+      grantModel: "CAPABILITY_GRANTS",
+      capabilityGrants: listDeveloperKeyCapabilities().map(({ id, major }) => ({
+        id,
+        major,
+      })) as Prisma.InputJsonValue,
+      grantVersion: randomUUID(),
+      minRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      keyHash: createHash("sha256").update(defaultFullDevSecret).digest("hex"),
+      keyPrefix: "fixture-115-170",
+    },
+  })
+  const defaultCompactPage = await rpc(
+    "tools/list",
+    {},
+    defaultFullDevSecret
+  )
+  assert.equal(defaultCompactPage.nextCursor, undefined)
+  assert.equal(defaultCompactPage.tools.length, 23)
+  assert.equal((await list("full", defaultFullDevSecret)).length, 83)
+
+  const createdViaStudyCreate = await rpc(
+    "tools/call",
+    {
+      name: "core_exam_prep__study_create",
+      arguments: {
+        entity: "exam",
+        title: "Consolidated Live Exam",
+        _idempotencyKey: "cons-exam-create-1",
+      },
+    },
+    defaultFullDevSecret
+  )
+  assert.ok(!createdViaStudyCreate.isError)
+  const consolidatedExamId = (
+    createdViaStudyCreate.structuredContent as { rootBlockId: string }
+  ).rootBlockId
+  const queriedViaStudyQuery = await rpc(
+    "tools/call",
+    {
+      name: "core_exam_prep__study_query",
+      arguments: { view: "exam_list" },
+    },
+    defaultFullDevSecret
+  )
+  assert.ok(!queriedViaStudyQuery.isError)
+  const backwardCompatLegacyList = await rpc(
+    "tools/call",
+    {
+      name: "core_exam_prep__exam_list",
+      arguments: {},
+    },
+    defaultFullDevSecret
+  )
+  assert.ok(!backwardCompatLegacyList.isError)
+  const deletedViaStudyDelete = await rpc(
+    "tools/call",
+    {
+      name: "core_exam_prep__study_delete",
+      arguments: {
+        entity: "exam",
+        examId: consolidatedExamId,
+        _idempotencyKey: "cons-exam-delete-1",
+      },
+    },
+    defaultFullDevSecret
+  )
+  assert.ok(!deletedViaStudyDelete.isError)
+
   // ── Milestone 4B: real PostgreSQL cross-handler-version cutover & receipt rollback ──
   const m4bExamUpgrade = await transaction((tx) =>
     changeInstalledRelease(tx, {
       workspaceId,
       installationId: examPrep.id,
       expectedVersion: "1.12.0",
-      version: "1.14.0",
+      version: "1.15.0",
     })
   )
   assert.equal(m4bExamUpgrade.previousVersion, "1.12.0")
-  assert.equal(m4bExamUpgrade.version, "1.14.0")
+  assert.equal(m4bExamUpgrade.version, "1.15.0")
 
   const m4bMockUpgrade = await transaction((tx) =>
     changeInstalledRelease(tx, {
       workspaceId,
       installationId: installed.id,
       expectedVersion: "1.4.0",
-      version: "1.6.0",
+      version: "1.7.0",
     })
   )
   assert.equal(m4bMockUpgrade.previousVersion, "1.4.0")
-  assert.equal(m4bMockUpgrade.version, "1.6.0")
+  assert.equal(m4bMockUpgrade.version, "1.7.0")
 
   const m4bMockRollback = await transaction((tx) =>
     changeInstalledRelease(tx, {
@@ -2402,7 +2482,7 @@ try {
   assert.equal(m4bExamRollback.version, "1.12.0")
 
   console.log(
-    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, Phase 2A capability/parity, Phase 2B mock-tests@1.5.0, Phase 2C exam-prep@1.13.0 authoring, and Milestone 4B 1.14.0/1.6.0 defaults + cross-handler-version cutover checks."
+    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, Phase 2A capability/parity, Phase 2B mock-tests@1.5.0, Phase 2C exam-prep@1.13.0 authoring, and Milestone 4B 1.15.0/1.7.0 consolidated defaults + cross-handler-version cutover checks."
   )
 } finally {
   await prisma.$disconnect()

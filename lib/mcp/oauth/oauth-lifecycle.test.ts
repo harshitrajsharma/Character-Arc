@@ -854,11 +854,18 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
       ).toBe(202)
 
       const { names: readToolNames, sizes: readPages } = await listEveryTool(readTokens.access_token)
-      expect(readPages).toEqual([13])
-      expect(readToolNames).toContain("core_exam_prep__exam_list")
-      expect(readToolNames).not.toContain("core_exam_prep__exam_create")
-      expect(readToolNames).toContain("core_mock_tests__assessment_list")
-      expect(readToolNames).toContain("core_mock_tests__assessment_get_launch_url")
+      expect(readPages).toEqual([3])
+      expect(readToolNames).toEqual([
+        "core_exam_prep__study_query",
+        "core_mock_tests__assessment_query",
+        "core_mock_tests__attempt_query",
+      ])
+      const fullRead = await listEveryTool(readTokens.access_token, "?surface=full")
+      expect(fullRead.sizes).toEqual([16])
+      expect(fullRead.names).toContain("core_exam_prep__exam_list")
+      expect(fullRead.names).not.toContain("core_exam_prep__exam_create")
+      expect(fullRead.names).toContain("core_mock_tests__assessment_list")
+      expect(fullRead.names).toContain("core_mock_tests__assessment_get_launch_url")
 
       const execReadResp = await mcpRpc(readTokens.access_token, {
         jsonrpc: "2.0",
@@ -935,23 +942,27 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
       })
 
       const writeList = await listEveryTool(writeTokens.access_token)
-      expect(writeList.sizes).toEqual([20])
-      expect(writeList.names).toContain("core_exam_prep__exam_create")
-      expect(writeList.names).toContain("core_exam_prep__topic_set_progress")
-      expect(writeList.names).toContain("core_mock_tests__assessment_create")
-      expect(writeList.names).toContain("core_mock_tests__attempt_record_answers")
-      expect(writeList.names).not.toContain("core_mock_tests__attempt_record_answer")
-      expect(writeList.names).not.toContain("core_mock_tests__question_create")
+      expect(writeList.sizes).toEqual([7])
+      expect(writeList.names).toEqual([
+        "core_exam_prep__study_create",
+        "core_exam_prep__study_query",
+        "core_exam_prep__topic_set_progress",
+        "core_mock_tests__assessment_create",
+        "core_mock_tests__assessment_query",
+        "core_mock_tests__attempt_manage",
+        "core_mock_tests__attempt_query",
+      ])
       const fullWriteList = await listEveryTool(
         writeTokens.access_token,
         "?surface=full"
       )
-      expect(fullWriteList.sizes).toEqual([21])
+      expect(fullWriteList.sizes).toEqual([26])
       expect(fullWriteList.names).toContain("core_mock_tests__attempt_record_answer")
+      expect(fullWriteList.names).toContain("core_exam_prep__exam_create")
       try {
         mockTestsVersionOverride = "1.3.0"
         const stale = await listEveryTool(writeTokens.access_token)
-        expect(stale.sizes).toEqual([9])
+        expect(stale.sizes).toEqual([3])
         expect(stale.names).toEqual(writeList.names.filter((name) => name.startsWith("core_exam_prep__")))
       } finally {
         mockTestsVersionOverride = undefined

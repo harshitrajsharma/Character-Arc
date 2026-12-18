@@ -4,30 +4,34 @@ import {
   examPrepAuthoringCapabilities,
   examPrepCapabilities,
   examPrepCompleteLoopCapabilities,
+  examPrepConsolidatedCapabilities,
 } from "./definitions/exam-prep/capabilities"
 import { goalsPathsCapabilities } from "./definitions/goals-paths/capabilities"
 import {
   mockTestsAuthoringCapabilities,
   mockTestsCapabilities,
   mockTestsCompleteLoopCapabilities,
+  mockTestsConsolidatedCapabilities,
 } from "./definitions/mock-tests/capabilities"
 import {
   examPrepAuthoringManifest,
   examPrepCompleteLoopManifest,
 } from "@/lib/tools/definitions/exam-prep/authoring-manifest"
+import { examPrepConsolidatedManifest } from "@/lib/tools/definitions/exam-prep/consolidated-manifest"
 import { examPrepManifest } from "@/lib/tools/definitions/exam-prep/manifest"
 import { goalsPathsManifest } from "@/lib/tools/definitions/goals-paths/manifest"
 import {
   mockTestsAuthoringManifest,
   mockTestsCompleteLoopManifest,
+  mockTestsConsolidatedManifest,
   mockTestsManifest,
 } from "@/lib/tools/definitions/mock-tests/manifest"
 import { isToolPaused } from "@/lib/tools/availability"
 
 const firstPartyManifests = new Map([
   [goalsPathsManifest.tool.key, goalsPathsManifest],
-  [examPrepCompleteLoopManifest.tool.key, examPrepCompleteLoopManifest],
-  [mockTestsCompleteLoopManifest.tool.key, mockTestsCompleteLoopManifest],
+  [examPrepConsolidatedManifest.tool.key, examPrepConsolidatedManifest],
+  [mockTestsConsolidatedManifest.tool.key, mockTestsConsolidatedManifest],
 ])
 
 export function getFirstPartyToolManifest(toolKey: string) {
@@ -74,6 +78,11 @@ const releaseArtifacts = [
     handlerVersion: "1.14.0",
   },
   {
+    manifest: examPrepConsolidatedManifest,
+    capabilities: examPrepConsolidatedCapabilities,
+    handlerVersion: "1.15.0",
+  },
+  {
     manifest: mockTestsManifest,
     capabilities: mockTestsCapabilities,
     handlerVersion: "1.4.0",
@@ -92,6 +101,11 @@ const releaseArtifacts = [
     manifest: mockTestsCompleteLoopManifest,
     capabilities: mockTestsCompleteLoopCapabilities,
     handlerVersion: "1.6.0",
+  },
+  {
+    manifest: mockTestsConsolidatedManifest,
+    capabilities: mockTestsConsolidatedCapabilities,
+    handlerVersion: "1.7.0",
   },
 ] satisfies TrustedToolRelease[]
 
@@ -124,10 +138,17 @@ const REVIEWED_RELEASE_TRANSITIONS: Readonly<
     ["1.4.0", "1.6.0"],
     ["1.4.1", "1.6.0"],
     ["1.5.0", "1.6.0"],
+    ["1.4.0", "1.7.0"],
+    ["1.4.1", "1.7.0"],
+    ["1.5.0", "1.7.0"],
+    ["1.6.0", "1.7.0"],
   ],
   "core.exam-prep": [
     ["1.12.0", "1.14.0"],
     ["1.13.0", "1.14.0"],
+    ["1.12.0", "1.15.0"],
+    ["1.13.0", "1.15.0"],
+    ["1.14.0", "1.15.0"],
   ],
 }
 

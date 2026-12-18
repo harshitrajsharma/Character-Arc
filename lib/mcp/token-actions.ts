@@ -291,6 +291,7 @@ export async function listMcpTokens(workspaceId: string) {
         ? countToolsForCapabilityGrants(effectiveGrants, {
             surface: "developer-key",
             role: member.role,
+            grantModel,
             catalog,
           })
         : 0,

@@ -484,3 +484,74 @@ export const mockTestsCompleteLoopCapabilities = defineCapabilityDeclarations([
     ["attempt.abandon"],
   ],
 ])
+
+export const mockTestsConsolidatedCapabilities = {
+  ...mockTestsCompleteLoopCapabilities,
+  ...defineCapabilityDeclarations([
+    [
+      "assessment.inventory.read",
+      {
+        effect: "read",
+        boundary: "ordinary",
+        minimumRole: "member",
+        legacyOAuth: null,
+        legacyDeveloperKey: false,
+        oauthEligible: true,
+        developerKeyEligible: true,
+      },
+      ["assessment.query"],
+    ],
+    [
+      "assessment.results.read",
+      {
+        effect: "read",
+        boundary: "ordinary",
+        minimumRole: "member",
+        legacyOAuth: null,
+        legacyDeveloperKey: false,
+        oauthEligible: true,
+        developerKeyEligible: true,
+      },
+      ["attempt.query"],
+    ],
+    [
+      "assessment.draft.edit",
+      {
+        effect: "mutate",
+        boundary: "author",
+        minimumRole: "writer",
+        legacyOAuth: null,
+        legacyDeveloperKey: false,
+        oauthEligible: false,
+        developerKeyEligible: true,
+      },
+      ["assessment.manage-draft"],
+    ],
+    [
+      "assessment.attempt.legacy",
+      {
+        effect: "mutate",
+        boundary: "candidate",
+        minimumRole: "member",
+        legacyOAuth: null,
+        legacyDeveloperKey: false,
+        oauthEligible: true,
+        developerKeyEligible: true,
+      },
+      ["attempt.manage"],
+    ],
+    [
+      "assessment.remove",
+      {
+        effect: "mutate",
+        boundary: "destructive",
+        minimumRole: "writer",
+        legacyOAuth: null,
+        legacyDeveloperKey: false,
+        oauthEligible: false,
+        developerKeyEligible: true,
+      },
+      ["mock-tests.delete"],
+    ],
+  ]),
+}

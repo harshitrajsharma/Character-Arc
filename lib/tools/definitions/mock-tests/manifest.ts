@@ -1261,3 +1261,178 @@ export const mockTestsCompleteLoopManifest = parseToolManifest({
     },
   ],
 })
+
+export const mockTestsConsolidatedManifest = parseToolManifest({
+  ...mockTestsCompleteLoopManifest,
+  release: {
+    version: "1.7.0",
+    schemaVersion: 1,
+  },
+  actions: [
+    ...mockTestsCompleteLoopManifest.actions,
+    {
+      key: "assessment.query",
+      name: "Query mock tests and questions",
+      description:
+        "List assessments or question bank summaries, inspect public test questions without answers, or fetch launch URLs using view.",
+      execution: "deterministic",
+      readOnly: true,
+      requiredPermissions: ["blocks.read.owned"],
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["view"],
+        properties: {
+          view: {
+            type: "string",
+            enum: [
+              "assessment_list",
+              "questions",
+              "launch_url",
+              "question_list",
+            ],
+          },
+          ...agentReadPageProperties,
+          contextBlockId: { type: "string", format: "uuid" },
+          assessmentId: { type: "string", format: "uuid" },
+        },
+      },
+      output: {
+        rootBlockTypeKey: "mock-tests.assessment",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: [],
+      },
+    },
+    {
+      key: "attempt.query",
+      name: "Query attempts and analysis",
+      description:
+        "List assessment attempts, inspect graded attempt analysis with explanations, or read weak study blocks using view.",
+      execution: "deterministic",
+      readOnly: true,
+      requiredPermissions: ["blocks.read.owned"],
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["view"],
+        properties: {
+          view: {
+            type: "string",
+            enum: ["attempt_list", "analysis", "weak_topics"],
+          },
+          search: agentReadPageProperties.search,
+          limit: { type: ["integer", "null"], minimum: 1, maximum: 50 },
+          cursor: agentReadPageProperties.cursor,
+          assessmentId: { type: "string", format: "uuid" },
+          status: {
+            type: "string",
+            enum: ["IN_PROGRESS", "SUBMITTED", "EVALUATED", "ABANDONED"],
+          },
+          attemptId: { type: "string", format: "uuid" },
+        },
+      },
+      output: {
+        rootBlockTypeKey: "mock-tests.attempt",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: [],
+      },
+    },
+    {
+      key: "assessment.manage-draft",
+      name: "Rename or clone mock test",
+      description:
+        "Rename an existing assessment draft or clone an accessible shared mock test into the workspace using operation.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["operation"],
+        properties: {
+          operation: { type: "string", enum: ["rename", "clone"] },
+          ...assessmentIdInput,
+          expectedRevision: { type: "integer", minimum: 1 },
+          title: { type: "string", minLength: 1, maxLength: 200 },
+          sourceAssessmentId: { type: "string", format: "uuid" },
+          targetTitle: {
+            type: ["string", "null"],
+            minLength: 1,
+            maxLength: 120,
+          },
+        },
+      },
+      output: {
+        rootBlockTypeKey: "mock-tests.assessment",
+        createsBlockTypeKeys: ["mock-tests.assessment"],
+        writesBlockTypeKeys: ["mock-tests.assessment"],
+      },
+    },
+    {
+      key: "attempt.manage",
+      name: "Run mock test attempt",
+      description:
+        "Start or resume an attempt, save a batch of answers atomically, or submit an attempt for evaluation using operation.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["operation"],
+        properties: {
+          operation: {
+            type: "string",
+            enum: ["create", "record_answers", "submit"],
+          },
+          ...assessmentIdInput,
+          community: { type: "boolean" },
+          ...attemptIdInput,
+          expectedRevision: { type: "integer", minimum: 0 },
+          expectedAnswerRevision: { type: "integer", minimum: 0 },
+          answers: {
+            type: "array",
+            minItems: 1,
+            maxItems: 50,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["questionId"],
+              properties: answerProperties,
+            },
+          },
+        },
+      },
+      output: {
+        rootBlockTypeKey: "mock-tests.attempt",
+        createsBlockTypeKeys: ["mock-tests.attempt"],
+        writesBlockTypeKeys: ["mock-tests.assessment", "mock-tests.attempt"],
+      },
+    },
+    {
+      key: "mock-tests.delete",
+      name: "Archive assessment or question",
+      description:
+        "Archive an inactive assessment draft or question bank item from active use without deleting history using entity.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["entity"],
+        properties: {
+          entity: { type: "string", enum: ["assessment", "question"] },
+          ...assessmentIdInput,
+          expectedRevision: { type: "integer", minimum: 1 },
+          ...questionIdInput,
+        },
+      },
+      output: {
+        rootBlockTypeKey: "mock-tests.assessment",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: [
+          "mock-tests.assessment",
+          "mock-tests.question",
+        ],
+      },
+    },
+  ],
+})

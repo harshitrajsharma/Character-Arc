@@ -2498,10 +2498,10 @@ describe("Phase 2C Exam Prep Authoring", () => {
       expect(
         listDeveloperKeyProfiles().map((p) => [p.key, p.toolCount])
       ).toEqual([
-        ["read_only", 15],
-        ["oauth_workspace", 21],
-        ["non_destructive_authoring", 44],
-        ["full_workbench", 51],
+        ["read_only", 5],
+        ["oauth_workspace", 8],
+        ["non_destructive_authoring", 21],
+        ["full_workbench", 23],
       ])
       expect(
         listTrustedToolReleases({ includePaused: false }).some(

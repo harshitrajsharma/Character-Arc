@@ -3,8 +3,10 @@
   "core.exam-prep@1.12.0": "8ee578ff58711af88f896d3a3266821dc668d2c851d13b6d79af29ecd34958bf",
   "core.exam-prep@1.13.0": "6e0f901653e9733d22cbf9a34992e42b478f64eb099e620b074d7530957052c8",
   "core.exam-prep@1.14.0": "104f8f69bc5da0cae037b28a1518ac41ee6426730f5955db5e65ea3ec772b006",
+  "core.exam-prep@1.15.0": "ed4767bb0fdaba07b11d11fbb3d6b226067bf6fba367d24703b379dc5afd6f61",
   "core.mock-tests@1.4.0": "4f2145d7daf595e6b485d80806b5560e549b9f96cdcc648a562950cd24385336",
   "core.mock-tests@1.4.1": "1ac02e261f562c74bbb198a4799ad4c0b64ad102c2aeae12431cbbc3ac1dce58",
   "core.mock-tests@1.5.0": "94e96e8b2a1e8fdd6fafd35bb74efe1823269d645193ca1da95ce1c2fc030401",
-  "core.mock-tests@1.6.0": "e73d425dbd7cd30b06bd83d1e6807c92820b56f0bc220ed99d4a5ed08780c5ae"
+  "core.mock-tests@1.6.0": "e73d425dbd7cd30b06bd83d1e6807c92820b56f0bc220ed99d4a5ed08780c5ae",
+  "core.mock-tests@1.7.0": "02cc5f22938962827c8d2541932a306baf028335e3ecf9c7cbc17b830e290d6e"
 }

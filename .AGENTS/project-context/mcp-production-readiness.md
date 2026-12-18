@@ -8,7 +8,7 @@ changing them.
 
 ## Supported connection
 
-- Endpoint: `/api/mcp`, stateless Streamable HTTP with JSON responses. Default `tools/list` uses `surface: "compact"` (omitting any of the 21 superseded single-item/legacy actions in `MCP_ACTION_REPLACEMENTS` whenever at least one replacement action is accessible to the caller, while preserving all batch replacements, destructive `*.delete` tools, and unique actions); pass `?surface=full` for unfiltered raw discovery. `handleMcpToolCall` keeps all 21 hidden actions callable directly for backward compatibility.
+- Endpoint: `/api/mcp`, stateless Streamable HTTP with JSON responses. Default `tools/list` uses `surface: "compact"` (omitting any of the 60 superseded fine-grained actions in `MCP_ACTION_REPLACEMENTS`—21 earlier single-item replacements plus 39 fine-grained Exam Prep/Mock Tests actions consolidated into 11 uniform dispatchers in `core.exam-prep@1.15.0` and `core.mock-tests@1.7.0`—whenever at least one replacement action is accessible to the caller, while preserving all batch replacements, destructive `*.delete` dispatchers, and unique actions); pass `?surface=full` for unfiltered raw discovery (`83` full workbench actions on `1.15.0`/`1.7.0`). `handleMcpToolCall` keeps all 60 hidden fine-grained actions callable directly for backward compatibility, and `LEGACY_COMPAT` tokens remain unaffected.
 - Protocol negotiation: 2025-11-25, 2025-06-18 and 2025-03-26. Missing subsequent
   protocol header uses 2025-03-26 compatibility behavior.
 - Send `Authorization: Bearer <agent-key>` (or `x-api-key`), `Content-Type:
@@ -17,9 +17,9 @@ changing them.
   They may select an active membership through `x-workspace-id`; an invalid
   explicit selection never falls back to another workspace.
 - Personal agent keys are bound to one workspace and their creator's current
-  membership. Phase 2A supports scoped capability profiles (`read_only` [`15` compact tools],
-  `oauth_workspace` [`21` compact tools], `non_destructive_authoring` [`44` compact tools],
-  `full_workbench` [`51` compact tools], or explicit `custom` selection) alongside frozen
+  membership. Phase 2A supports scoped capability profiles (`read_only` [`5` compact tools],
+  `oauth_workspace` [`8` compact tools], `non_destructive_authoring` [`21` compact tools],
+  `full_workbench` [`23` compact tools — `9` Exam Prep + `14` Mock Tests fitting on a single `tools/list` page], or explicit `custom` selection) alongside frozen
   `LEGACY_COMPAT` compatibility keys, optional `purpose`, optional `expiresAt`,
   atomic rotation (`rotatedFromId`), and deployment floor enforcement
   (`SUPPORTED_CAPABILITY_RUNTIME_FLOOR = 2`). Removed members, archived
@@ -103,7 +103,7 @@ policies, schema or credential changes.
 ## Tools and bounded data
 
 The TypeScript manifests are the source of truth for action contracts. The
-November 2026 release introduced the inventory below. Use the [Exam Prep manifest](../../lib/tools/definitions/exam-prep/manifest.ts)
+consolidated `core.exam-prep@1.15.0` and `core.mock-tests@1.7.0` releases preserve the full action inventory below while exposing compact consolidated dispatchers (`study.query`, `study.create`, `study.update`, `scheduled-test.manage`, `test-record.manage`, `study.delete`, `assessment.query`, `attempt.query`, `assessment.manage-draft`, `attempt.manage`, `mock-tests.delete`) for `CAPABILITY_GRANTS` discovery. Use the [Exam Prep consolidated manifest](../../lib/tools/definitions/exam-prep/consolidated-manifest.ts)
 and [Mock Tests manifest](../../lib/tools/definitions/mock-tests/manifest.ts) for current release versions and schema details. MCP checks for a trusted dispatcher binding before advertising a capability.
 
 New discovery actions:

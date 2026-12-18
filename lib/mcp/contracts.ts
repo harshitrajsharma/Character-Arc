@@ -54,10 +54,10 @@ export const MCP_IDEMPOTENCY_FIELD = "_idempotencyKey"
 export type McpToolSurface = "compact" | "full"
 
 /**
- * Maps each strictly superseded single-item / legacy action (`${toolKey}:${actionKey}`)
- * to the batch / safe replacement action(s) that supersede it.
+ * Maps strictly superseded single-item / fine-grained actions (`${toolKey}:${actionKey}`)
+ * to the batch, safe, or consolidated action(s) that supersede them.
  *
- * All 21 actions remain 100% callable via `handleMcpToolCall` for backward
+ * All superseded actions remain 100% callable via `handleMcpToolCall` for backward
  * compatibility and remain discoverable via `surface: "full"` (`?surface=full`
  * on `/api/mcp`). In default `"compact"` discovery, a redundant action is hidden
  * only when at least one of its replacements is actually accessible to the caller.
@@ -65,7 +65,7 @@ export type McpToolSurface = "compact" | "full"
 export const MCP_ACTION_REPLACEMENTS: Readonly<
   Record<string, readonly string[]>
 > = {
-  // Exam Prep (13): superseded by `syllabus.apply`
+  // Exam Prep — 13 prior single-item actions superseded by batch actions:
   "core.exam-prep:chapter.create": ["core.exam-prep:syllabus.apply"],
   "core.exam-prep:chapter.update": ["core.exam-prep:syllabus.apply"],
   "core.exam-prep:chapter.reorder": ["core.exam-prep:syllabus.apply"],
@@ -74,13 +74,50 @@ export const MCP_ACTION_REPLACEMENTS: Readonly<
   "core.exam-prep:topic.reorder": ["core.exam-prep:syllabus.apply"],
   "core.exam-prep:exam.attach-subject": ["core.exam-prep:syllabus.apply"],
   "core.exam-prep:exam.reorder-subjects": ["core.exam-prep:syllabus.apply"],
-  // Exam Prep (13): superseded by `progress.apply`
   "core.exam-prep:topic.set-learning": ["core.exam-prep:progress.apply"],
   "core.exam-prep:topic.set-progress": ["core.exam-prep:progress.apply"],
   "core.exam-prep:topic.record-revision": ["core.exam-prep:progress.apply"],
   "core.exam-prep:topic.record-practice": ["core.exam-prep:progress.apply"],
   "core.exam-prep:topic.record-test": ["core.exam-prep:progress.apply"],
-  // Mock Tests (8): superseded by `assessment.create-with-questions` / `assessment.apply-paper-changes`
+  // Exam Prep — 25 fine-grained actions superseded by 1.15.0 consolidated tools:
+  "core.exam-prep:exam.list": ["core.exam-prep:study.query"],
+  "core.exam-prep:exam.get-context": ["core.exam-prep:study.query"],
+  "core.exam-prep:exam.get-weak-topics": ["core.exam-prep:study.query"],
+  "core.exam-prep:subject.list": ["core.exam-prep:study.query"],
+  "core.exam-prep:subject.get-context": ["core.exam-prep:study.query"],
+  "core.exam-prep:subject.get-progress": ["core.exam-prep:study.query"],
+  "core.exam-prep:exam.create": ["core.exam-prep:study.create"],
+  "core.exam-prep:subject.create": ["core.exam-prep:study.create"],
+  "core.exam-prep:exam.update": ["core.exam-prep:study.update"],
+  "core.exam-prep:exam.update-settings": ["core.exam-prep:study.update"],
+  "core.exam-prep:subject.update-settings": ["core.exam-prep:study.update"],
+  "core.exam-prep:exam.detach-subject": ["core.exam-prep:study.update"],
+  "core.exam-prep:scheduled-test.create": [
+    "core.exam-prep:scheduled-test.manage",
+  ],
+  "core.exam-prep:scheduled-test.update": [
+    "core.exam-prep:scheduled-test.manage",
+  ],
+  "core.exam-prep:scheduled-test.cancel": [
+    "core.exam-prep:scheduled-test.manage",
+  ],
+  "core.exam-prep:scheduled-test.restore": [
+    "core.exam-prep:scheduled-test.manage",
+  ],
+  "core.exam-prep:scheduled-test.complete": [
+    "core.exam-prep:scheduled-test.manage",
+  ],
+  "core.exam-prep:scheduled-test.reopen": [
+    "core.exam-prep:scheduled-test.manage",
+  ],
+  "core.exam-prep:test-record.create": ["core.exam-prep:test-record.manage"],
+  "core.exam-prep:test-record.update": ["core.exam-prep:test-record.manage"],
+  "core.exam-prep:exam.delete": ["core.exam-prep:study.delete"],
+  "core.exam-prep:chapter.delete": ["core.exam-prep:study.delete"],
+  "core.exam-prep:topic.delete": ["core.exam-prep:study.delete"],
+  "core.exam-prep:scheduled-test.delete": ["core.exam-prep:study.delete"],
+  "core.exam-prep:test-record.delete": ["core.exam-prep:study.delete"],
+  // Mock Tests — 8 prior single-item / legacy actions superseded by batch/safe actions:
   "core.mock-tests:assessment.create": [
     "core.mock-tests:assessment.create-with-questions",
   ],
@@ -96,17 +133,40 @@ export const MCP_ACTION_REPLACEMENTS: Readonly<
   "core.mock-tests:assessment.reorder-questions": [
     "core.mock-tests:assessment.apply-paper-changes",
   ],
-  // Mock Tests (8): superseded by `question.create-batch`
   "core.mock-tests:question.create": ["core.mock-tests:question.create-batch"],
-  // Mock Tests (8): superseded by `assessment.publish-private` / `assessment.publish-workspace`
   "core.mock-tests:assessment.publish": [
     "core.mock-tests:assessment.publish-private",
     "core.mock-tests:assessment.publish-workspace",
   ],
-  // Mock Tests (8): superseded by `attempt.record-answers`
   "core.mock-tests:attempt.record-answer": [
     "core.mock-tests:attempt.record-answers",
+    "core.mock-tests:attempt.manage",
   ],
+  // Mock Tests — 14 fine-grained actions superseded by 1.7.0 consolidated tools:
+  "core.mock-tests:assessment.list": ["core.mock-tests:assessment.query"],
+  "core.mock-tests:assessment.get-questions": [
+    "core.mock-tests:assessment.query",
+  ],
+  "core.mock-tests:assessment.get-launch-url": [
+    "core.mock-tests:assessment.query",
+  ],
+  "core.mock-tests:question.list": ["core.mock-tests:assessment.query"],
+  "core.mock-tests:attempt.list": ["core.mock-tests:attempt.query"],
+  "core.mock-tests:attempt.get-analysis": ["core.mock-tests:attempt.query"],
+  "core.mock-tests:assessment.get-weak-topics": [
+    "core.mock-tests:attempt.query",
+  ],
+  "core.mock-tests:assessment.rename": [
+    "core.mock-tests:assessment.manage-draft",
+  ],
+  "core.mock-tests:assessment.clone": [
+    "core.mock-tests:assessment.manage-draft",
+  ],
+  "core.mock-tests:attempt.create": ["core.mock-tests:attempt.manage"],
+  "core.mock-tests:attempt.record-answers": ["core.mock-tests:attempt.manage"],
+  "core.mock-tests:attempt.submit": ["core.mock-tests:attempt.manage"],
+  "core.mock-tests:assessment.delete": ["core.mock-tests:mock-tests.delete"],
+  "core.mock-tests:question.delete": ["core.mock-tests:mock-tests.delete"],
 }
 
 export const REDUNDANT_MCP_ACTIONS: ReadonlySet<string> = new Set(

@@ -46,11 +46,27 @@ describe("Phase 1 capability and release integrity", () => {
       ["1.12.0", 39],
       ["1.13.0", 41],
       ["1.14.0", 41],
+      ["1.15.0", 47],
       ["1.4.0", 24],
       ["1.4.1", 24],
       ["1.5.0", 28],
       ["1.6.0", 31],
+      ["1.7.0", 36],
     ])
+    const consolidatedCaps = artifacts
+      .filter(({ manifest }) =>
+        ["1.15.0", "1.7.0"].includes(manifest.release.version)
+      )
+      .flatMap(({ capabilities }) => Object.values(capabilities))
+    expect(
+      consolidatedCaps.filter((action) => action.legacyOAuth === "read")
+    ).toHaveLength(13)
+    expect(
+      consolidatedCaps.filter((action) => action.legacyOAuth === "write")
+    ).toHaveLength(8)
+    expect(
+      consolidatedCaps.filter((action) => action.legacyDeveloperKey)
+    ).toHaveLength(64)
     const caps = artifacts
       .filter(({ manifest }) =>
         ["1.12.0", "1.4.0"].includes(manifest.release.version)

@@ -35,6 +35,10 @@ export type CapabilityActionRef = Readonly<{
   toolKey: string
   actionKey: string
   wireName: string
+  legacyOAuth?: CapabilityDeclaration["legacyOAuth"]
+  legacyDeveloperKey?: boolean
+  oauthEligible?: boolean
+  developerKeyEligible?: boolean
 }>
 
 export type CapabilityCatalogEntry = {
@@ -366,10 +370,17 @@ export function buildActiveCapabilityCatalog(
       if (!capability || !isValidCapabilityMajor(capability.major)) continue
       const key = formatCapabilityKey(capability)
       const wireName = formatMcpToolName(toolKey, action.key)
+      const actionKeyId = `${toolKey}:${action.key}`
+      const capOAuthEligible = isCapabilityOAuthEligible(capability)
+      const capDevKeyEligible = isCapabilityDeveloperKeyEligible(capability)
       const actionRef: CapabilityActionRef = {
         toolKey,
         actionKey: action.key,
         wireName,
+        legacyOAuth: capability.legacyOAuth,
+        legacyDeveloperKey: capability.legacyDeveloperKey,
+        oauthEligible: capOAuthEligible,
+        developerKeyEligible: capDevKeyEligible,
       }
       // Exclude redundant legacy actions when their replacement exists in this
       // catalog so individual capability badges match compact discovery, while
@@ -381,8 +392,6 @@ export function buildActiveCapabilityCatalog(
       )
         ? [wireName]
         : []
-      const capOAuthEligible = isCapabilityOAuthEligible(capability)
-      const capDevKeyEligible = isCapabilityDeveloperKeyEligible(capability)
       const existing = byKey.get(key)
       if (!existing) {
         byKey.set(key, {
@@ -394,7 +403,7 @@ export function buildActiveCapabilityCatalog(
           toolKeys: new Set([toolKey]),
           actionKeys: new Set([action.key]),
           wireNames: new Set(compactWireNames),
-          actions: new Map([[`${toolKey}:${action.key}`, actionRef]]),
+          actions: new Map([[actionKeyId, actionRef]]),
           legacyOAuth: capability.legacyOAuth,
           legacyDeveloperKey: capability.legacyDeveloperKey,
           oauthEligible: capOAuthEligible,
@@ -403,7 +412,26 @@ export function buildActiveCapabilityCatalog(
       } else {
         existing.toolKeys.add(toolKey)
         existing.actionKeys.add(action.key)
-        existing.actions.set(`${toolKey}:${action.key}`, actionRef)
+        const existingAction = existing.actions.get(actionKeyId)
+        if (!existingAction) {
+          existing.actions.set(actionKeyId, actionRef)
+        } else {
+          existing.actions.set(actionKeyId, {
+            ...existingAction,
+            legacyDeveloperKey:
+              Boolean(existingAction.legacyDeveloperKey) ||
+              capability.legacyDeveloperKey,
+            oauthEligible:
+              Boolean(existingAction.oauthEligible) || capOAuthEligible,
+            developerKeyEligible:
+              Boolean(existingAction.developerKeyEligible) || capDevKeyEligible,
+            legacyOAuth:
+              capability.legacyOAuth === "write" ||
+              existingAction.legacyOAuth === "write"
+                ? "write"
+                : (capability.legacyOAuth ?? existingAction.legacyOAuth ?? null),
+          })
+        }
         for (const compactWireName of compactWireNames) {
           existing.wireNames.add(compactWireName)
         }
@@ -416,19 +444,18 @@ export function buildActiveCapabilityCatalog(
         ) {
           existing.minimumRole = capability.minimumRole
         }
-        if (!capability.legacyDeveloperKey) {
-          existing.legacyDeveloperKey = false
-        }
+        existing.legacyDeveloperKey =
+          existing.legacyDeveloperKey || capability.legacyDeveloperKey
         existing.oauthEligible = existing.oauthEligible || capOAuthEligible
         existing.developerKeyEligible =
           existing.developerKeyEligible || capDevKeyEligible
-        if (capability.legacyOAuth === null) {
-          existing.legacyOAuth = null
-        } else if (
-          capability.legacyOAuth === "write" &&
-          existing.legacyOAuth === "read"
-        ) {
+        if (capability.legacyOAuth === "write") {
           existing.legacyOAuth = "write"
+        } else if (
+          capability.legacyOAuth === "read" &&
+          existing.legacyOAuth === null
+        ) {
+          existing.legacyOAuth = "read"
         }
       }
     }
@@ -637,11 +664,35 @@ export function listDeveloperKeyCapabilities(
   return catalog.filter((entry) => entry.developerKeyEligible)
 }
 
+function isActionPermittedForCount(
+  action: CapabilityActionRef,
+  options: {
+    surface: "oauth" | "developer-key"
+    grantModel?: McpGrantModelValue
+    oauthMode?: "read" | "write"
+  }
+) {
+  if (options.grantModel === "LEGACY_COMPAT") {
+    if (options.surface === "developer-key") {
+      return action.legacyDeveloperKey ?? true
+    }
+    if (options.oauthMode === "read") {
+      return action.legacyOAuth === "read"
+    }
+    return action.legacyOAuth === "read" || action.legacyOAuth === "write"
+  }
+  return options.surface === "oauth"
+    ? action.oauthEligible !== false
+    : action.developerKeyEligible !== false
+}
+
 export function countToolsForCapabilityGrants(
   grants: readonly CapabilityGrantRef[],
   options: {
     surface: "oauth" | "developer-key"
     role?: "OWNER" | "EDITOR" | "VIEWER"
+    grantModel?: McpGrantModelValue
+    oauthMode?: "read" | "write"
     catalog?: readonly CapabilityCatalogEntry[]
   }
 ): number {
@@ -661,8 +712,13 @@ export function countToolsForCapabilityGrants(
   }
 
   const accessibleActions = new Set<string>()
+  const permittedByEntry = new Map<string, CapabilityActionRef[]>()
   for (const entry of eligibleEntries) {
-    for (const action of entry.actions ?? []) {
+    const permitted = (entry.actions ?? []).filter((action) =>
+      isActionPermittedForCount(action, options)
+    )
+    permittedByEntry.set(entry.key, permitted)
+    for (const action of permitted) {
       accessibleActions.add(`${action.toolKey}:${action.actionKey}`)
     }
   }
@@ -670,7 +726,7 @@ export function countToolsForCapabilityGrants(
   const wireNames = new Set<string>()
   for (const entry of eligibleEntries) {
     if (entry.actions && entry.actions.length > 0) {
-      for (const action of entry.actions) {
+      for (const action of permittedByEntry.get(entry.key) ?? []) {
         if (
           isCompactMcpAction(action.toolKey, action.actionKey, accessibleActions)
         ) {

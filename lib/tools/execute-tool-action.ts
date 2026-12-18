@@ -7,10 +7,11 @@ import { runActionTransaction } from "./action-transaction"
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { withAssessmentAdmission } from "./mock-tests/attempt-admission"
 import { prisma } from "@/lib/prisma"
-import { validateActionInput } from "@/lib/tools/action-contract"
+import { resolveToolActionStrict, validateActionInput } from "@/lib/tools/action-contract"
 import {
   type ToolActionResult,
   type ToolExecutionPrincipal,
+  type ToolManifest,
 } from "@/lib/tools/contracts"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { evaluateToolAccess, resolveInstalledRelease, type AccessPrincipal } from "./effective-access"
@@ -561,6 +562,30 @@ handlers.set("core.exam-prep@1.14.0:exam.get-subject-recommendations", {
   handlerVersion: "exam-prep.exam.get-subject-recommendations.v2",
   execute: executeExamPrepGetSubjectRecommendationsV2,
 })
+for (const [key, binding] of [...handlers.entries()]) {
+  if (key.startsWith("core.exam-prep@1.14.0:")) {
+    const actionKey = key.slice("core.exam-prep@1.14.0:".length)
+    handlers.set(`core.exam-prep@1.15.0:${actionKey}`, binding)
+  }
+}
+for (const [actionKey, prefix] of [
+  ["study.query", "exam-prep"],
+  ["study.create", "exam-prep"],
+  ["study.update", "exam-prep"],
+  ["scheduled-test.manage", "exam-prep"],
+  ["test-record.manage", "exam-prep"],
+  ["study.delete", "exam-prep"],
+] as const) {
+  handlers.set(`core.exam-prep@1.15.0:${actionKey}`, {
+    handlerVersion: `${prefix}.${actionKey}.v1`,
+    execute: () => {
+      throw new ToolActionExecutionError(
+        "Consolidated action must execute through dispatch.",
+        "HANDLER_MISSING"
+      )
+    },
+  })
+}
 for (const actionKey of [
   "assessment.list",
   "question.list",
@@ -631,6 +656,199 @@ for (const [actionKey, handler] of [
     handlerVersion: handler.handlerVersion,
     execute: handler.execute,
   })
+}
+for (const [key, binding] of [...handlers.entries()]) {
+  if (key.startsWith("core.mock-tests@1.6.0:")) {
+    const actionKey = key.slice("core.mock-tests@1.6.0:".length)
+    handlers.set(`core.mock-tests@1.7.0:${actionKey}`, binding)
+  }
+}
+for (const actionKey of [
+  "assessment.query",
+  "attempt.query",
+  "assessment.manage-draft",
+  "attempt.manage",
+  "mock-tests.delete",
+] as const) {
+  handlers.set(`core.mock-tests@1.7.0:${actionKey}`, {
+    handlerVersion: `mock-tests.${actionKey}.v1`,
+    execute: () => {
+      throw new ToolActionExecutionError(
+        "Consolidated action must execute through dispatch.",
+        "HANDLER_MISSING"
+      )
+    },
+  })
+}
+
+type ConsolidatedDispatchRoute = {
+  discriminator: "view" | "entity" | "target" | "operation"
+  targets: Readonly<Record<string, string>>
+  injectWorkspaceId?: ReadonlySet<string>
+}
+
+const CONSOLIDATED_DISPATCH: Readonly<
+  Record<string, ConsolidatedDispatchRoute>
+> = {
+  "core.exam-prep:study.query": {
+    discriminator: "view",
+    targets: {
+      exam_list: "exam.list",
+      exam_context: "exam.get-context",
+      exam_weak_topics: "exam.get-weak-topics",
+      subject_list: "subject.list",
+      subject_context: "subject.get-context",
+      subject_progress: "subject.get-progress",
+    },
+  },
+  "core.exam-prep:study.create": {
+    discriminator: "entity",
+    targets: {
+      exam: "exam.create",
+      subject: "subject.create",
+    },
+  },
+  "core.exam-prep:study.update": {
+    discriminator: "target",
+    targets: {
+      exam: "exam.update",
+      exam_settings: "exam.update-settings",
+      subject_settings: "subject.update-settings",
+      detach_subject: "exam.detach-subject",
+    },
+  },
+  "core.exam-prep:scheduled-test.manage": {
+    discriminator: "operation",
+    targets: {
+      create: "scheduled-test.create",
+      update: "scheduled-test.update",
+      cancel: "scheduled-test.cancel",
+      restore: "scheduled-test.restore",
+      complete: "scheduled-test.complete",
+      reopen: "scheduled-test.reopen",
+    },
+  },
+  "core.exam-prep:test-record.manage": {
+    discriminator: "operation",
+    targets: {
+      create: "test-record.create",
+      update: "test-record.update",
+    },
+    injectWorkspaceId: new Set(["test-record.create", "test-record.update"]),
+  },
+  "core.exam-prep:study.delete": {
+    discriminator: "entity",
+    targets: {
+      exam: "exam.delete",
+      chapter: "chapter.delete",
+      topic: "topic.delete",
+      scheduled_test: "scheduled-test.delete",
+      test_record: "test-record.delete",
+    },
+    injectWorkspaceId: new Set(["test-record.delete"]),
+  },
+  "core.mock-tests:assessment.query": {
+    discriminator: "view",
+    targets: {
+      assessment_list: "assessment.list",
+      questions: "assessment.get-questions",
+      launch_url: "assessment.get-launch-url",
+      question_list: "question.list",
+    },
+  },
+  "core.mock-tests:attempt.query": {
+    discriminator: "view",
+    targets: {
+      attempt_list: "attempt.list",
+      analysis: "attempt.get-analysis",
+      weak_topics: "assessment.get-weak-topics",
+    },
+  },
+  "core.mock-tests:assessment.manage-draft": {
+    discriminator: "operation",
+    targets: {
+      rename: "assessment.rename",
+      clone: "assessment.clone",
+    },
+  },
+  "core.mock-tests:attempt.manage": {
+    discriminator: "operation",
+    targets: {
+      create: "attempt.create",
+      record_answers: "attempt.record-answers",
+      submit: "attempt.submit",
+    },
+  },
+  "core.mock-tests:mock-tests.delete": {
+    discriminator: "entity",
+    targets: {
+      assessment: "assessment.delete",
+      question: "question.delete",
+    },
+  },
+}
+
+function resolveConsolidatedDispatch(
+  manifest: ToolManifest,
+  handlerVersion: string,
+  input: ExecuteToolActionInput,
+  fallbackHandler: HandlerBinding
+): {
+  actionKey: string
+  input: unknown
+  handler: HandlerBinding
+} {
+  const route = CONSOLIDATED_DISPATCH[`${input.toolKey}:${input.actionKey}`]
+  if (!route) {
+    return {
+      actionKey: input.actionKey,
+      input: input.input,
+      handler: fallbackHandler,
+    }
+  }
+  const raw =
+    input.input && typeof input.input === "object" && !Array.isArray(input.input)
+      ? (input.input as Record<string, unknown>)
+      : {}
+  const selector = raw[route.discriminator]
+  const targetActionKey =
+    typeof selector === "string" ? route.targets[selector] : undefined
+  if (!targetActionKey) {
+    throw new ToolActionExecutionError(
+      `Unsupported ${route.discriminator} for ${input.actionKey}.`,
+      "INVALID_INPUT"
+    )
+  }
+  const subInput: Record<string, unknown> = { ...raw }
+  delete subInput[route.discriminator]
+  if (
+    route.injectWorkspaceId?.has(targetActionKey) &&
+    subInput.workspaceId === undefined
+  ) {
+    subInput.workspaceId = input.workspaceId
+  }
+  const targetAction = resolveToolActionStrict(manifest, targetActionKey)
+  const subValidation = validateActionInput(targetAction, subInput)
+  if (!subValidation.success) {
+    throw new ToolActionExecutionError(
+      subValidation.issues[0]?.message ?? "The action input is invalid.",
+      "INVALID_INPUT"
+    )
+  }
+  const targetHandler = handlers.get(
+    `${input.toolKey}@${handlerVersion}:${targetActionKey}`
+  )
+  if (!targetHandler) {
+    throw new ToolActionExecutionError(
+      "This action has no trusted handler in the installed release.",
+      "HANDLER_MISSING"
+    )
+  }
+  return {
+    actionKey: targetActionKey,
+    input: subInput,
+    handler: targetHandler,
+  }
 }
 
 /** Discovery must never advertise a manifest action without a trusted runtime binding. */
@@ -756,6 +974,7 @@ const assessmentMutations = new Set([
   "attempt.record-answers",
   "attempt.submit",
   "attempt.abandon",
+  "attempt.manage",
 ])
 
 export async function executeToolActionForPrincipal(
@@ -852,6 +1071,7 @@ async function authorizeToolAction(
       : "This action is not permitted for the current workspace and credential.", "FORBIDDEN")
   return {
     installation: installed,
+    release: resolved.release,
     action: decision.action,
     handler: handlers.get(`${input.toolKey}@${resolved.release.handlerVersion}:${input.actionKey}`)!,
   }
@@ -892,52 +1112,76 @@ async function executeAuthorizedToolAction(
   input: ExecuteToolActionInput,
   principal: ToolExecutionPrincipal
 ) {
-  const { action, handler, installation } = await authorizeToolAction(prisma, input, principal)
+  const { action, handler, installation, release } = await authorizeToolAction(
+    prisma,
+    input,
+    principal
+  )
   const inputValidation = validateActionInput(action, input.input)
   if (!inputValidation.success)
-    throw new ToolActionExecutionError(inputValidation.issues[0]?.message ?? "The action input is invalid.", "INVALID_INPUT")
+    throw new ToolActionExecutionError(
+      inputValidation.issues[0]?.message ?? "The action input is invalid.",
+      "INVALID_INPUT"
+    )
 
-  const authorizedInput: ExecuteToolActionInput = {
+  const dispatch = resolveConsolidatedDispatch(
+    release.manifest,
+    release.handlerVersion,
+    input,
+    handler
+  )
+
+  const policyInput: ExecuteToolActionInput = {
     ...input,
     authorizedReleaseId: installation.toolReleaseId,
+  }
+  const executionInput: ExecuteToolActionInput = {
+    ...policyInput,
+    actionKey: dispatch.actionKey,
+    input: dispatch.input,
     authorizeTransaction: async (tx) => {
-      await lockToolAuthority(tx, authorizedInput, principal)
-      await authorizeToolAction(tx, authorizedInput, principal)
-      await assertAgentActionAccess(tx, input, principal)
+      await lockToolAuthority(tx, policyInput, principal)
+      await authorizeToolAction(tx, policyInput, principal)
+      await assertAgentActionAccess(tx, executionInput, principal)
     },
   }
   const authorizeResult = (
     db: Prisma.TransactionClient,
     result: ToolActionResult
-  ) => assertAgentResultBlockAccess(db, input, [
-    ...(result.rootBlockId ? [result.rootBlockId] : []),
-    ...result.createdBlockIds,
-  ])
+  ) =>
+    assertAgentResultBlockAccess(db, executionInput, [
+      ...(result.rootBlockId ? [result.rootBlockId] : []),
+      ...result.createdBlockIds,
+    ])
   return executeLegacyAgentWithReplay(
-    authorizedInput,
+    executionInput,
     principal,
-    handler.handlerVersion,
+    dispatch.handler.handlerVersion,
     {
       releaseId: installation.toolReleaseId,
-      authorize: () => assertAgentActionAccess(prisma, input, principal),
-      readReplay: (operation) => runActionTransaction(
-        prisma, {
-          ...authorizedInput,
-          // A destructive replay may return a receipt with no resource data
-          // after its original target is gone. The replay adapter checks that case.
-          authorizeTransaction: async (tx) => {
-            await lockToolAuthority(tx, authorizedInput, principal)
-            await authorizeToolAction(tx, authorizedInput, principal)
+      authorize: () => assertAgentActionAccess(prisma, executionInput, principal),
+      readReplay: (operation) =>
+        runActionTransaction(
+          prisma,
+          {
+            ...executionInput,
+            // A destructive replay may return a receipt with no resource data
+            // after its original target is gone. The replay adapter checks that case.
+            authorizeTransaction: async (tx) => {
+              await lockToolAuthority(tx, policyInput, principal)
+              await authorizeToolAction(tx, policyInput, principal)
+            },
           },
-        }, operation
-      ),
-      authorizeReplay: (db) => assertAgentActionAccess(db, input, principal),
+          operation
+        ),
+      authorizeReplay: (db) =>
+        assertAgentActionAccess(db, executionInput, principal),
       authorizeResult,
       execute: async () => {
-        const result = await handler.execute(
-          authorizedInput,
+        const result = await dispatch.handler.execute(
+          executionInput,
           principal,
-          handler.handlerVersion
+          dispatch.handler.handlerVersion
         )
         if (
           principal.invocationSource !== "web" &&
@@ -946,9 +1190,11 @@ async function executeAuthorizedToolAction(
             "assessment.create",
             "assessment.clone",
             "assessment.create-with-questions",
-          ].includes(input.actionKey)
+          ].includes(executionInput.actionKey)
         ) {
-          await runActionTransaction(prisma, authorizedInput, (tx) => authorizeResult(tx, result))
+          await runActionTransaction(prisma, executionInput, (tx) =>
+            authorizeResult(tx, result)
+          )
         }
         return result
       },

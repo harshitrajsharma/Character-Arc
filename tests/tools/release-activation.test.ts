@@ -294,9 +294,16 @@ describe("changeInstalledRelease cross-handler-version cutover and fail-closed s
     for (const [toolKey, fromVersion, toVersion] of [
       ["core.exam-prep", "1.12.0", "1.14.0"],
       ["core.exam-prep", "1.13.0", "1.14.0"],
+      ["core.exam-prep", "1.12.0", "1.15.0"],
+      ["core.exam-prep", "1.13.0", "1.15.0"],
+      ["core.exam-prep", "1.14.0", "1.15.0"],
       ["core.mock-tests", "1.4.0", "1.6.0"],
       ["core.mock-tests", "1.4.1", "1.6.0"],
       ["core.mock-tests", "1.5.0", "1.6.0"],
+      ["core.mock-tests", "1.4.0", "1.7.0"],
+      ["core.mock-tests", "1.4.1", "1.7.0"],
+      ["core.mock-tests", "1.5.0", "1.7.0"],
+      ["core.mock-tests", "1.6.0", "1.7.0"],
       ["core.mock-tests", "1.4.0", "1.4.1"],
     ] as const) {
       const harness = createReleaseActivationHarness({

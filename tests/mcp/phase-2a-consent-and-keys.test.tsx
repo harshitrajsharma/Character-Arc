@@ -683,7 +683,7 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
     })
     expect(created.profileKey).toBe("read_only")
     expect(created.grantModel).toBe("CAPABILITY_GRANTS")
-    expect(created.effectiveToolCount).toBe(15)
+    expect(created.effectiveToolCount).toBe(5)
     expect(created.purpose).toBe("Nightly summary script")
     expect(created.expiresAt).not.toBeNull()
     const createdStored = keyStore.get(created.id)!
@@ -691,14 +691,14 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
       createHash("sha256").update(created.rawSecret).digest("hex")
     )
 
-    // Rotating the legacy key preserves its legacy grant set without adding opt-in Phase 3 publish scopes.
+    // Rotating the legacy key preserves its legacy grant set without adding opt-in batch/publish scopes (35 compact tools).
     const rotated = await rotateMcpToken({
       workspaceId,
       tokenId: legacyId,
       expiresInDays: 90,
     })
     expect(rotated.rotatedFromId).toBe(legacyId)
-    expect(rotated.effectiveToolCount).toBe(63)
+    expect(rotated.effectiveToolCount).toBe(35)
     expect(keyStore.get(legacyId)?.revokedAt).toBeInstanceOf(Date)
     expect(rotated.rawSecret).not.toContain("legacy-hash")
 
@@ -810,19 +810,19 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
     )
     expect(panelHtml).toContain("Read Audit")
     expect(panelHtml).toContain("Nightly summary script")
-    expect(panelHtml).toContain("15 tools")
+    expect(panelHtml).toContain("5 tools")
     expect(panelHtml).toContain("Legacy CI Key")
     expect(panelHtml).toContain("Rotated")
     expect(panelHtml).toContain("Effective authority")
 
-    // Newly created full_workbench key includes all reviewed developer-key batch capabilities.
+    // Newly created full_workbench key includes all reviewed developer-key batch & consolidated capabilities (23 compact tools).
     const fullWorkbench = await createMcpToken({
       workspaceId,
       name: "Full Workbench",
       profileKey: "full_workbench",
       expiresInDays: 30,
     })
-    expect(fullWorkbench.effectiveToolCount).toBe(51)
+    expect(fullWorkbench.effectiveToolCount).toBe(23)
     expect(fullWorkbench.capabilityGrants).toEqual(
       expect.arrayContaining([
         { id: "study.syllabus.apply", major: 1 },
