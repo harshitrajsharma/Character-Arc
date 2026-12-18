@@ -2390,12 +2390,23 @@ try {
   )
   assert.equal(defaultCompactPage.nextCursor, undefined)
   assert.equal(defaultCompactPage.tools.length, 23)
+  assert.ok(
+    defaultCompactPage.tools.every(({ name }: { name: string }) =>
+      /^[a-zA-Z0-9_-]{1,24}$/.test(name)
+    )
+  )
+  assert.ok(
+    defaultCompactPage.tools.some(({ name }: { name: string }) => name === "exam_query")
+  )
+  assert.ok(
+    defaultCompactPage.tools.some(({ name }: { name: string }) => name === "mock_query")
+  )
   assert.equal((await list("full", defaultFullDevSecret)).length, 83)
 
   const createdViaStudyCreate = await rpc(
     "tools/call",
     {
-      name: "core_exam_prep__study_create",
+      name: "exam_create",
       arguments: {
         entity: "exam",
         title: "Consolidated Live Exam",
@@ -2408,7 +2419,16 @@ try {
   const consolidatedExamId = (
     createdViaStudyCreate.structuredContent as { rootBlockId: string }
   ).rootBlockId
-  const queriedViaStudyQuery = await rpc(
+  const queriedViaShortStudyQuery = await rpc(
+    "tools/call",
+    {
+      name: "exam_query",
+      arguments: { view: "exam_list" },
+    },
+    defaultFullDevSecret
+  )
+  assert.ok(!queriedViaShortStudyQuery.isError)
+  const queriedViaCanonicalStudyQuery = await rpc(
     "tools/call",
     {
       name: "core_exam_prep__study_query",
@@ -2416,7 +2436,7 @@ try {
     },
     defaultFullDevSecret
   )
-  assert.ok(!queriedViaStudyQuery.isError)
+  assert.ok(!queriedViaCanonicalStudyQuery.isError)
   const backwardCompatLegacyList = await rpc(
     "tools/call",
     {
@@ -2429,7 +2449,7 @@ try {
   const deletedViaStudyDelete = await rpc(
     "tools/call",
     {
-      name: "core_exam_prep__study_delete",
+      name: "exam_delete",
       arguments: {
         entity: "exam",
         examId: consolidatedExamId,

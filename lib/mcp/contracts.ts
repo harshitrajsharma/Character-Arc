@@ -210,6 +210,39 @@ export const MCP_ERROR_CODES = {
 } as const
 
 /**
+ * Canonical short wire names (<= 22 chars) advertised on the default compact
+ * MCP discovery surface for consolidated releases (`core.exam-prep@1.15.0`
+ * and `core.mock-tests@1.7.0` with `CAPABILITY_GRANTS`).
+ */
+export const COMPACT_MCP_WIRE_NAMES: Readonly<Record<string, string>> = {
+  // Exam Prep (9)
+  "core.exam-prep:study.query": "exam_query",
+  "core.exam-prep:exam.get-subject-recommendations": "exam_recommendations",
+  "core.exam-prep:study.create": "exam_create",
+  "core.exam-prep:study.update": "exam_update",
+  "core.exam-prep:syllabus.apply": "exam_syllabus_apply",
+  "core.exam-prep:progress.apply": "exam_progress_apply",
+  "core.exam-prep:scheduled-test.manage": "exam_schedule_manage",
+  "core.exam-prep:test-record.manage": "exam_record_manage",
+  "core.exam-prep:study.delete": "exam_delete",
+  // Mock Tests (14)
+  "core.mock-tests:assessment.query": "mock_query",
+  "core.mock-tests:attempt.query": "mock_attempt_query",
+  "core.mock-tests:assessment.validate": "mock_validate",
+  "core.mock-tests:question.update": "mock_question_update",
+  "core.mock-tests:question.create-batch": "mock_question_batch",
+  "core.mock-tests:assessment.update": "mock_update",
+  "core.mock-tests:assessment.create-with-questions": "mock_create_paper",
+  "core.mock-tests:assessment.apply-paper-changes": "mock_edit_paper",
+  "core.mock-tests:assessment.manage-draft": "mock_draft_manage",
+  "core.mock-tests:assessment.publish-private": "mock_publish_private",
+  "core.mock-tests:assessment.publish-workspace": "mock_publish_workspace",
+  "core.mock-tests:attempt.manage": "mock_attempt_manage",
+  "core.mock-tests:attempt.abandon": "mock_attempt_abandon",
+  "core.mock-tests:mock-tests.delete": "mock_delete",
+}
+
+/**
  * Converts Character Arc namespaced tool & action keys into a valid MCP tool name.
  * e.g., toolKey: "core.exam-prep", actionKey: "exam.create" -> "core_exam_prep__exam_create"
  */
@@ -217,6 +250,33 @@ export function formatMcpToolName(toolKey: string, actionKey: string): string {
   const sanitizedTool = toolKey.replace(/[^a-zA-Z0-9]/g, "_")
   const sanitizedAction = actionKey.replace(/[^a-zA-Z0-9]/g, "_")
   return `${sanitizedTool}__${sanitizedAction}`
+}
+
+/**
+ * Returns the short compact MCP wire name when defined, falling back to the
+ * canonical full wire name (`formatMcpToolName`) otherwise.
+ */
+export function formatCompactMcpToolName(
+  toolKey: string,
+  actionKey: string
+): string {
+  return (
+    COMPACT_MCP_WIRE_NAMES[`${toolKey}:${actionKey}`] ??
+    formatMcpToolName(toolKey, actionKey)
+  )
+}
+
+/**
+ * Returns every wire name accepted by `tools/call` for a manifest action
+ * (both its compact short name when present and its canonical full name).
+ */
+export function resolveMcpToolWireNames(
+  toolKey: string,
+  actionKey: string
+): string[] {
+  const canonical = formatMcpToolName(toolKey, actionKey)
+  const compact = COMPACT_MCP_WIRE_NAMES[`${toolKey}:${actionKey}`]
+  return compact && compact !== canonical ? [compact, canonical] : [canonical]
 }
 
 /**

@@ -3,6 +3,7 @@
 import { headers } from "next/headers"
 import { requireVerifiedClaims } from "@/lib/auth/session"
 import { prisma } from "@/lib/prisma"
+import { isCompactMcpAction } from "@/lib/mcp/contracts"
 import { listFirstPartyToolManifests } from "@/lib/tools/registry"
 import { getWorkspaceIdentity } from "./workspace-access"
 
@@ -92,10 +93,17 @@ export async function getSettingsToolInventory(workspaceSlug: string) {
     orderBy: { toolDefinition: { name: "asc" } },
   })
   const actions = new Map(
-    listFirstPartyToolManifests().map((manifest) => [
-      manifest.tool.key,
-      manifest.actions.length,
-    ])
+    listFirstPartyToolManifests().map((manifest) => {
+      const accessibleActions = new Set(
+        manifest.actions.map((action) => `${manifest.tool.key}:${action.key}`)
+      )
+      return [
+        manifest.tool.key,
+        manifest.actions.filter((action) =>
+          isCompactMcpAction(manifest.tool.key, action.key, accessibleActions)
+        ).length,
+      ]
+    })
   )
   return installations.map(({ status, toolDefinition }) => ({
     ...toolDefinition,

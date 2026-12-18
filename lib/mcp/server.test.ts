@@ -3,10 +3,13 @@ import { describe, expect, mock, test } from "bun:test"
 mock.module("server-only", () => ({}))
 
 import {
+  COMPACT_MCP_WIRE_NAMES,
   MCP_IDEMPOTENCY_FIELD,
+  formatCompactMcpToolName,
   formatMcpToolName,
   isCompactMcpAction,
   parseMcpToolName,
+  resolveMcpToolWireNames,
 } from "./contracts"
 import { manifestsToMcpTools } from "./schema-adapter"
 import type { McpServerDependencies, McpToolSurface } from "./server"
@@ -168,13 +171,32 @@ describe("Compact Default MCP Tool Surface", () => {
     )
 
     const examPrepCompact = compactRpc.names.filter((n) =>
-      n.startsWith("core_exam_prep__")
+      n.startsWith("exam_")
     )
     const mockTestsCompact = compactRpc.names.filter((n) =>
-      n.startsWith("core_mock_tests__")
+      n.startsWith("mock_")
     )
     expect(examPrepCompact).toHaveLength(9)
     expect(mockTestsCompact).toHaveLength(14)
+    for (const name of compactRpc.names) {
+      expect(name).toMatch(/^[a-zA-Z0-9_-]{1,24}$/)
+      expect(name.length).toBeLessThanOrEqual(22)
+    }
+    expect(Object.keys(COMPACT_MCP_WIRE_NAMES)).toHaveLength(23)
+    expect(new Set(Object.values(COMPACT_MCP_WIRE_NAMES)).size).toBe(23)
+    expect(formatCompactMcpToolName("core.exam-prep", "study.query")).toBe(
+      "exam_query"
+    )
+    expect(formatCompactMcpToolName("core.exam-prep", "exam.list")).toBe(
+      "core_exam_prep__exam_list"
+    )
+    expect(resolveMcpToolWireNames("core.exam-prep", "study.query")).toEqual([
+      "exam_query",
+      "core_exam_prep__study_query",
+    ])
+    expect(resolveMcpToolWireNames("core.exam-prep", "exam.list")).toEqual([
+      "core_exam_prep__exam_list",
+    ])
 
     const redundantWireNames = [...REDUNDANT_MCP_ACTIONS].map((entry) => {
       const [toolKey, actionKey] = entry.split(":")
@@ -185,31 +207,75 @@ describe("Compact Default MCP Tool Surface", () => {
     }
 
     const requiredConsolidatedAndBatchTools = [
-      "core_exam_prep__exam_get_subject_recommendations",
-      "core_exam_prep__progress_apply",
-      "core_exam_prep__scheduled_test_manage",
-      "core_exam_prep__study_create",
-      "core_exam_prep__study_delete",
-      "core_exam_prep__study_query",
-      "core_exam_prep__study_update",
-      "core_exam_prep__syllabus_apply",
-      "core_exam_prep__test_record_manage",
-      "core_mock_tests__assessment_apply_paper_changes",
-      "core_mock_tests__assessment_create_with_questions",
-      "core_mock_tests__assessment_manage_draft",
-      "core_mock_tests__assessment_publish_private",
-      "core_mock_tests__assessment_publish_workspace",
-      "core_mock_tests__assessment_query",
-      "core_mock_tests__assessment_update",
-      "core_mock_tests__assessment_validate",
-      "core_mock_tests__attempt_abandon",
-      "core_mock_tests__attempt_manage",
-      "core_mock_tests__attempt_query",
-      "core_mock_tests__mock_tests_delete",
-      "core_mock_tests__question_create_batch",
-      "core_mock_tests__question_update",
+      "exam_create",
+      "exam_delete",
+      "exam_progress_apply",
+      "exam_query",
+      "exam_recommendations",
+      "exam_record_manage",
+      "exam_schedule_manage",
+      "exam_syllabus_apply",
+      "exam_update",
+      "mock_attempt_abandon",
+      "mock_attempt_manage",
+      "mock_attempt_query",
+      "mock_create_paper",
+      "mock_delete",
+      "mock_draft_manage",
+      "mock_edit_paper",
+      "mock_publish_private",
+      "mock_publish_workspace",
+      "mock_query",
+      "mock_question_batch",
+      "mock_question_update",
+      "mock_update",
+      "mock_validate",
     ]
     expect(compactRpc.names).toEqual(requiredConsolidatedAndBatchTools)
+  })
+
+  test("initialize advertises serverInfo.icons and updated compact discovery instructions", async () => {
+    const response = await processMcpJsonRpcRequest(
+      {
+        jsonrpc: "2.0",
+        id: "init-metadata",
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-11-25",
+          capabilities: {},
+          clientInfo: { name: "Gemini", version: "1.0.0" },
+        },
+      },
+      fullScopedDevPrincipal,
+      makeDeps()
+    )
+    expect(response?.error).toBeUndefined()
+    const result = response?.result as {
+      serverInfo: {
+        name: string
+        version: string
+        icons?: Array<{ src: string; mimeType?: string; sizes?: string[] }>
+      }
+      instructions: string
+    }
+    expect(result.serverInfo.icons).toEqual([
+      {
+        src: "https://www.characterarc.xyz/icons/icon-192.png?v=2",
+        mimeType: "image/png",
+        sizes: ["192x192"],
+      },
+    ])
+    expect(result.instructions).toContain("exam_query")
+    expect(result.instructions).toContain('view: "exam_list"')
+    expect(result.instructions).toContain("mock_query")
+    expect(result.instructions).toContain('view: "assessment_list"')
+    expect(result.instructions).toContain("mock_attempt_query")
+    expect(result.instructions).toContain('view: "attempt_list"')
+    expect(result.instructions).not.toContain("core_exam_prep__exam_list")
+    expect(result.instructions).not.toContain(
+      "core_mock_tests__assessment_list"
+    )
+    expect(result.instructions).not.toContain("core_mock_tests__attempt_list")
   })
 
   test("surface: 'full' returns the complete unfiltered set with identical deterministic ordering and pagination", async () => {
@@ -232,8 +298,16 @@ describe("Compact Default MCP Tool Surface", () => {
       fullRpc.names
     )
 
-    const compactSet = new Set(compactDirect.map((t) => t.name))
-    const hiddenOnly = fullRpc.names.filter((name) => !compactSet.has(name))
+    expect(compactDirect).toHaveLength(23)
+    const canonicalCompactSet = new Set(
+      Object.keys(COMPACT_MCP_WIRE_NAMES).map((actionId) => {
+        const [toolKey, actionKey] = actionId.split(":")
+        return formatMcpToolName(toolKey!, actionKey!)
+      })
+    )
+    const hiddenOnly = fullRpc.names.filter(
+      (name) => !canonicalCompactSet.has(name)
+    )
     const expectedHidden = [...REDUNDANT_MCP_ACTIONS]
       .map((entry) => {
         const [toolKey, actionKey] = entry.split(":")
@@ -293,6 +367,26 @@ describe("Compact Default MCP Tool Surface", () => {
     )
     expect(assessmentCreateResult.isError).toBe(false)
 
+    const shortStudyQuery = await handleMcpToolCall(
+      {
+        name: "exam_query",
+        arguments: { view: "exam_list" },
+      },
+      fullScopedDevPrincipal,
+      deps
+    )
+    expect(shortStudyQuery.isError).toBe(false)
+
+    const canonicalStudyQuery = await handleMcpToolCall(
+      {
+        name: "core_exam_prep__study_query",
+        arguments: { view: "exam_list" },
+      },
+      fullScopedDevPrincipal,
+      deps
+    )
+    expect(canonicalStudyQuery.isError).toBe(false)
+
     expect(executedCalls).toEqual([
       {
         toolKey: "core.exam-prep",
@@ -308,6 +402,20 @@ describe("Compact Default MCP Tool Surface", () => {
         actionKey: "assessment.create",
         input: {
           title: "Legacy Paper",
+        },
+      },
+      {
+        toolKey: "core.exam-prep",
+        actionKey: "study.query",
+        input: {
+          view: "exam_list",
+        },
+      },
+      {
+        toolKey: "core.exam-prep",
+        actionKey: "study.query",
+        input: {
+          view: "exam_list",
         },
       },
     ])
@@ -328,7 +436,7 @@ describe("Compact Default MCP Tool Surface", () => {
     )
     expect(viewerDenied.isError).toBe(true)
     expect(viewerDenied.structuredContent?.code).toBe("FORBIDDEN")
-    expect(executedCalls).toHaveLength(2)
+    expect(executedCalls).toHaveLength(4)
   })
 
   test("capability catalog UI toolCounts match compact tools/list counts across Developer Key profiles and OAuth Consent", async () => {
@@ -497,24 +605,24 @@ describe("Compact Default MCP Tool Surface", () => {
     ).map((t) => t.name)
     expect(fullWorkbenchTools).toHaveLength(23)
     for (const expectedConsolidatedOrBatch of [
-      "core_exam_prep__study_query",
-      "core_exam_prep__study_create",
-      "core_exam_prep__study_update",
-      "core_exam_prep__syllabus_apply",
-      "core_exam_prep__progress_apply",
-      "core_exam_prep__scheduled_test_manage",
-      "core_exam_prep__test_record_manage",
-      "core_exam_prep__study_delete",
-      "core_mock_tests__assessment_query",
-      "core_mock_tests__attempt_query",
-      "core_mock_tests__assessment_create_with_questions",
-      "core_mock_tests__assessment_apply_paper_changes",
-      "core_mock_tests__question_create_batch",
-      "core_mock_tests__assessment_publish_private",
-      "core_mock_tests__assessment_publish_workspace",
-      "core_mock_tests__assessment_manage_draft",
-      "core_mock_tests__attempt_manage",
-      "core_mock_tests__mock_tests_delete",
+      "exam_query",
+      "exam_create",
+      "exam_update",
+      "exam_syllabus_apply",
+      "exam_progress_apply",
+      "exam_schedule_manage",
+      "exam_record_manage",
+      "exam_delete",
+      "mock_query",
+      "mock_attempt_query",
+      "mock_create_paper",
+      "mock_edit_paper",
+      "mock_question_batch",
+      "mock_publish_private",
+      "mock_publish_workspace",
+      "mock_draft_manage",
+      "mock_attempt_manage",
+      "mock_delete",
     ]) {
       expect(fullWorkbenchTools).toContain(expectedConsolidatedOrBatch)
     }
@@ -542,12 +650,14 @@ describe("Compact Default MCP Tool Surface", () => {
       )
     ).map((t) => t.name)
     expect(oauthWorkspaceTools).toHaveLength(8)
-    expect(oauthWorkspaceTools).toContain("core_exam_prep__study_query")
-    expect(oauthWorkspaceTools).toContain("core_exam_prep__study_create")
-    expect(oauthWorkspaceTools).toContain("core_exam_prep__syllabus_apply")
-    expect(oauthWorkspaceTools).toContain("core_exam_prep__progress_apply")
+    expect(oauthWorkspaceTools).toContain("exam_query")
+    expect(oauthWorkspaceTools).toContain("exam_create")
+    expect(oauthWorkspaceTools).toContain("exam_syllabus_apply")
+    expect(oauthWorkspaceTools).toContain("exam_progress_apply")
     expect(oauthWorkspaceTools).toContain("core_mock_tests__assessment_create")
-    expect(oauthWorkspaceTools).toContain("core_mock_tests__attempt_manage")
+    expect(oauthWorkspaceTools).toContain("mock_attempt_manage")
+    expect(oauthWorkspaceTools).toContain("mock_query")
+    expect(oauthWorkspaceTools).toContain("mock_attempt_query")
     expect(oauthWorkspaceTools).not.toContain("core_exam_prep__topic_set_progress")
     expect(oauthWorkspaceTools).not.toContain("core_mock_tests__attempt_record_answer")
     expect(oauthWorkspaceTools).not.toContain("core_mock_tests__attempt_create")
@@ -598,7 +708,7 @@ describe("Compact Default MCP Tool Surface", () => {
       )
     ).map((t) => t.name)
     expect(editOnly).toContain("core_exam_prep__chapter_create")
-    expect(editOnly).toContain("core_exam_prep__study_update")
+    expect(editOnly).toContain("exam_update")
     expect(editOnly).toHaveLength(9)
 
     const editPlusApply = (
@@ -620,9 +730,36 @@ describe("Compact Default MCP Tool Surface", () => {
     ).map((t) => t.name)
     expect(editPlusApply).not.toContain("core_exam_prep__chapter_create")
     expect(editPlusApply).not.toContain("core_exam_prep__exam_detach_subject")
-    expect(editPlusApply).toContain("core_exam_prep__syllabus_apply")
-    expect(editPlusApply).toContain("core_exam_prep__study_update")
+    expect(editPlusApply).toContain("exam_syllabus_apply")
+    expect(editPlusApply).toContain("exam_update")
     expect(editPlusApply).toHaveLength(2)
+
+    // Older pre-consolidation releases (1.13.0 + 1.5.0) keep canonical wire names even with CAPABILITY_GRANTS.
+    const preConsolidatedReleases = [
+      getTrustedToolRelease("core.exam-prep", "1.13.0")!.manifest,
+      getTrustedToolRelease("core.mock-tests", "1.5.0")!.manifest,
+    ]
+    const preConsolidatedTools = (
+      await listMcpToolsForWorkspace(
+        fullScopedDevPrincipal,
+        makeDeps({
+          installations: async () =>
+            preConsolidatedReleases.map((manifest, index) => ({
+              id: `pre-inst-${index}`,
+              toolKey: manifest.tool.key,
+              definitionEnabled: true,
+              status: "ACTIVE",
+              releaseStatus: "PUBLISHED",
+              version: manifest.release.version,
+              manifest,
+              grants: manifest.defaultGrants,
+            })),
+        })
+      )
+    ).map((t) => t.name)
+    expect(preConsolidatedTools).toContain("core_exam_prep__syllabus_apply")
+    expect(preConsolidatedTools).toContain("core_mock_tests__question_update")
+    expect(preConsolidatedTools).not.toContain("exam_syllabus_apply")
 
     // 5. Prior 1.12.0 + 1.4.0 installations without batch actions retain legacy tools in compact mode.
     const oldReleases = [

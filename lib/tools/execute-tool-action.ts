@@ -822,6 +822,25 @@ function resolveConsolidatedDispatch(
   const subInput: Record<string, unknown> = { ...raw }
   delete subInput[route.discriminator]
   if (
+    (input.toolKey === "core.exam-prep" &&
+      targetActionKey === "subject.get-progress") ||
+    (input.toolKey === "core.mock-tests" &&
+      targetActionKey === "attempt.get-analysis")
+  ) {
+    delete subInput.limit
+    delete subInput.cursor
+  }
+  if (
+    input.toolKey === "core.exam-prep" &&
+    targetActionKey === "exam.get-weak-topics" &&
+    (typeof subInput.stage !== "string" || !subInput.stage)
+  ) {
+    throw new ToolActionExecutionError(
+      'stage is required when view is "exam_weak_topics".',
+      "INVALID_INPUT"
+    )
+  }
+  if (
     route.injectWorkspaceId?.has(targetActionKey) &&
     subInput.workspaceId === undefined
   ) {

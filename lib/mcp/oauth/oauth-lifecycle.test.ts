@@ -856,9 +856,9 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
       const { names: readToolNames, sizes: readPages } = await listEveryTool(readTokens.access_token)
       expect(readPages).toEqual([3])
       expect(readToolNames).toEqual([
-        "core_exam_prep__study_query",
-        "core_mock_tests__assessment_query",
-        "core_mock_tests__attempt_query",
+        "exam_query",
+        "mock_attempt_query",
+        "mock_query",
       ])
       const fullRead = await listEveryTool(readTokens.access_token, "?surface=full")
       expect(fullRead.sizes).toEqual([16])
@@ -944,13 +944,13 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
       const writeList = await listEveryTool(writeTokens.access_token)
       expect(writeList.sizes).toEqual([7])
       expect(writeList.names).toEqual([
-        "core_exam_prep__study_create",
-        "core_exam_prep__study_query",
         "core_exam_prep__topic_set_progress",
         "core_mock_tests__assessment_create",
-        "core_mock_tests__assessment_query",
-        "core_mock_tests__attempt_manage",
-        "core_mock_tests__attempt_query",
+        "exam_create",
+        "exam_query",
+        "mock_attempt_manage",
+        "mock_attempt_query",
+        "mock_query",
       ])
       const fullWriteList = await listEveryTool(
         writeTokens.access_token,
@@ -963,7 +963,11 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
         mockTestsVersionOverride = "1.3.0"
         const stale = await listEveryTool(writeTokens.access_token)
         expect(stale.sizes).toEqual([3])
-        expect(stale.names).toEqual(writeList.names.filter((name) => name.startsWith("core_exam_prep__")))
+        expect(stale.names).toEqual([
+          "core_exam_prep__topic_set_progress",
+          "exam_create",
+          "exam_query",
+        ])
       } finally {
         mockTestsVersionOverride = undefined
       }

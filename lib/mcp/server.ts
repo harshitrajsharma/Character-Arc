@@ -19,11 +19,13 @@ import type {
   McpToolSurface,
 } from "./contracts"
 import {
+  COMPACT_MCP_WIRE_NAMES,
   MCP_ERROR_CODES,
   MCP_ACTION_REPLACEMENTS,
   REDUNDANT_MCP_ACTIONS,
-  formatMcpToolName,
+  formatCompactMcpToolName,
   isCompactMcpAction,
+  resolveMcpToolWireNames,
   MCP_IDEMPOTENCY_FIELD,
   MCP_PROTOCOL_VERSION,
   MCP_PROTOCOL_VERSIONS,
@@ -31,7 +33,14 @@ import {
 } from "./contracts"
 import { manifestToMcpTools } from "./schema-adapter"
 
-export { MCP_ACTION_REPLACEMENTS, REDUNDANT_MCP_ACTIONS, isCompactMcpAction }
+export {
+  COMPACT_MCP_WIRE_NAMES,
+  MCP_ACTION_REPLACEMENTS,
+  REDUNDANT_MCP_ACTIONS,
+  formatCompactMcpToolName,
+  isCompactMcpAction,
+  resolveMcpToolWireNames,
+}
 export type { McpToolSurface }
 
 export type McpServerOptions = {
@@ -92,16 +101,30 @@ const dependencies: McpServerDependencies = {
 function isRecord(input: unknown): input is Record<string, unknown> {
   return !!input && typeof input === "object" && !Array.isArray(input)
 }
+const CONSOLIDATED_MARKER_ACTION: Readonly<Record<string, string>> = {
+  "core.exam-prep": "study.query",
+  "core.mock-tests": "assessment.query",
+}
+
+function supportsCompactWireNames(
+  toolKey: string,
+  actions: readonly { key: string }[]
+): boolean {
+  const marker = CONSOLIDATED_MARKER_ACTION[toolKey]
+  return marker ? actions.some((action) => action.key === marker) : false
+}
+
 const wireNames = new Map<string, { toolKey: string; actionKey: string }>()
 for (const { manifest } of listTrustedToolReleases()) {
   for (const { key: actionKey } of manifest.actions) {
     const toolKey = manifest.tool.key
-    const name = formatMcpToolName(toolKey, actionKey)
-    const prior = wireNames.get(name)
-    if (prior && (prior.toolKey !== toolKey || prior.actionKey !== actionKey)) {
-      throw new Error(`Conflicting MCP tool name: ${name}`)
+    for (const name of resolveMcpToolWireNames(toolKey, actionKey)) {
+      const prior = wireNames.get(name)
+      if (prior && (prior.toolKey !== toolKey || prior.actionKey !== actionKey)) {
+        throw new Error(`Conflicting MCP tool name: ${name}`)
+      }
+      wireNames.set(name, { toolKey, actionKey })
     }
-    wireNames.set(name, { toolKey, actionKey })
   }
 }
 
@@ -113,6 +136,9 @@ export async function listMcpToolsForWorkspace(
   const surface = options?.surface ?? "compact"
   const installed = await deps.installations(principal.workspaceId)
   const accessPrincipal = mcpAccessPrincipal(principal)
+  const usesShortWireNames =
+    surface === "compact" &&
+    accessPrincipal.credentialGrantModel === "CAPABILITY_GRANTS"
   const permittedTools = installed.flatMap((installation) => {
     const resolved = resolveInstalledRelease(
       installation.toolKey,
@@ -120,6 +146,12 @@ export async function listMcpToolsForWorkspace(
     )
     if (resolved.reason !== null) return []
     const { release } = resolved
+    const releaseSupportsShortNames =
+      usesShortWireNames &&
+      supportsCompactWireNames(
+        release.manifest.tool.key,
+        release.manifest.actions
+      )
     return manifestToMcpTools(release.manifest, release).flatMap((tool) => {
       const target = wireNames.get(tool.name)!
       const allowed =
@@ -129,7 +161,7 @@ export async function listMcpToolsForWorkspace(
           accessPrincipal,
           hasTrustedToolActionHandler
         ).reason === null
-      return allowed ? [{ tool, target }] : []
+      return allowed ? [{ tool, target, releaseSupportsShortNames }] : []
     })
   })
 
@@ -146,7 +178,14 @@ export async function listMcpToolsForWorkspace(
     .filter(({ target }) =>
       isCompactMcpAction(target.toolKey, target.actionKey, accessibleActions)
     )
-    .map(({ tool }) => tool)
+    .map(({ tool, target, releaseSupportsShortNames }) => {
+      if (!releaseSupportsShortNames) return tool
+      const shortName = formatCompactMcpToolName(
+        target.toolKey,
+        target.actionKey
+      )
+      return shortName === tool.name ? tool : { ...tool, name: shortName }
+    })
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
@@ -339,9 +378,19 @@ export async function processMcpJsonRpcRequest(
           result: {
             protocolVersion,
             capabilities: { tools: { listChanged: false } },
-            serverInfo: { name: "character-arc-mcp-server", version: "1.1.0" },
+            serverInfo: {
+              name: "character-arc-mcp-server",
+              version: "1.1.0",
+              icons: [
+                {
+                  src: "https://www.characterarc.xyz/icons/icon-192.png?v=2",
+                  mimeType: "image/png",
+                  sizes: ["192x192"],
+                },
+              ],
+            },
             instructions:
-              "Use tools/list and follow nextCursor for available actions. Start with core_exam_prep__exam_list, core_mock_tests__assessment_list, or core_mock_tests__attempt_list to find accessible IDs. Read the structuredContent result and follow data.nextCursor for more inventory. Review mutations with the user. Each change requires a unique _idempotencyKey; keep it and the arguments unchanged on retries. Study and assessment data are subject to workspace grants and agent-access settings.",
+              'Use tools/list and follow nextCursor for available actions. Start with exam_query (view: "exam_list"), mock_query (view: "assessment_list"), or mock_attempt_query (view: "attempt_list") to find accessible IDs. Read the structuredContent result and follow data.nextCursor for more inventory. Review mutations with the user. Each change requires a unique _idempotencyKey; keep it and the arguments unchanged on retries. Study and assessment data are subject to workspace grants and agent-access settings.',
           },
         }
       }

@@ -17,6 +17,18 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-18 — Short Compact MCP Wire Names, Metadata & Query Ergonomics (`main`)
+
+- **Context & Motivation**: Fixed MCP client tool-name length compatibility (`<= 22` chars on compact discovery), stale `initialize` startup `instructions`, missing `serverInfo.icons`, view-specific `limit`/`cursor` rejection on non-paginated consolidated query views, missing-`stage` error messaging on `exam_weak_topics`, and inflated raw action counts in Settings tool inventory—without modifying any immutable tool manifest, capability map, or `trusted-release-fingerprints.json`.
+- **Compact Wire Names & Server Metadata ([`contracts.ts`](../../lib/mcp/contracts.ts), [`server.ts`](../../lib/mcp/server.ts))**:
+  - Added `COMPACT_MCP_WIRE_NAMES` (`23` short `exam_*` / `mock_*` names `<= 22` chars), `formatCompactMcpToolName`, and `resolveMcpToolWireNames` in [`contracts.ts`](../../lib/mcp/contracts.ts).
+  - Updated `wireNames` in [`server.ts`](../../lib/mcp/server.ts) to register both short compact names and canonical `formatMcpToolName` identifiers with collision checks so `tools/call` accepts either form seamlessly. Updated `listMcpToolsForWorkspace` to emit short compact wire names on `surface: "compact"` for `CAPABILITY_GRANTS` calls on consolidated releases (`1.15.0` / `1.7.0`), while falling back to canonical `formatMcpToolName` for `?surface=full`, older releases, and `LEGACY_COMPAT` credentials.
+  - Updated `initialize` `serverInfo.icons` (`https://www.characterarc.xyz/icons/icon-192.png?v=2`) and `instructions` to guide clients toward `exam_query` (`view: "exam_list"`), `mock_query` (`view: "assessment_list"`), and `mock_attempt_query` (`view: "attempt_list"`).
+- **Consolidated Query & Settings Inventory Fixes ([`execute-tool-action.ts`](../../lib/tools/execute-tool-action.ts), [`settings-actions.ts`](../../lib/workspaces/settings-actions.ts))**:
+  - Updated `resolveConsolidatedDispatch` to ignore optional `limit` / `cursor` on `study.query` (`view: "subject_progress"`) and `attempt.query` (`view: "analysis"`), and raise an explicit `INVALID_INPUT` error (`stage is required when view is "exam_weak_topics".`) when `stage` is omitted on `exam_weak_topics`.
+  - Updated `getSettingsToolInventory` to count compact actions via `isCompactMcpAction` (`9` Exam Prep · `14` Mock Tests).
+- **Verification**: Added regression assertions in [`server.test.ts`](../../lib/mcp/server.test.ts), [`phase-4-mcp-consolidation.test.ts`](../../tests/tools/phase-4-mcp-consolidation.test.ts), [`oauth-lifecycle.test.ts`](../../lib/mcp/oauth/oauth-lifecycle.test.ts), and [`verify-tool-release-fixture.ts`](../../scripts/verify-tool-release-fixture.ts); passed targeted ESLint, `npm run tools:validate` (`10` releases validated), `npm run verify` (`836` passing / `0` failing tests across `123` files), `npm run build`, and `git diff --check`.
+
 ### 2026-12-18 — Consolidated MCP Workbench Release (`core.exam-prep@1.15.0` & `core.mock-tests@1.7.0`, `main`)
 
 - **Context & Motivation**: Some external MCP clients cap or degrade around ~40+ registered tools, which could leave a `51`-tool compact workbench truncated in client UIs. Shipped a strictly additive, backward-compatible tool consolidation release (`core.exam-prep@1.15.0` and `core.mock-tests@1.7.0`) that shrinks the default compact `full_workbench` MCP surface from `51` tools to **`23` tools** (`9` Exam Prep + `14` Mock Tests, fitting on a single `40`-item `tools/list` page) while keeping all prior release manifests, fingerprints, `prisma/schema.prisma`, `LEGACY_COMPAT` behavior, capability boundaries, and direct `tools/call` support 100% intact.

@@ -282,6 +282,16 @@ const txMock = {
     },
   },
   toolInstallation: {
+    findMany: async () => [
+      {
+        status: "ACTIVE",
+        toolDefinition: { key: "core.exam-prep", name: "Exam Prep" },
+      },
+      {
+        status: "ACTIVE",
+        toolDefinition: { key: "core.mock-tests", name: "Mock Tests" },
+      },
+    ],
     findUnique: async ({ where }: { where: { id: string } }) => {
       const release =
         where.id === EXAM_INST_ID ? examRelease115 : mockRelease170
@@ -460,6 +470,9 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
     }
     expect(result.nextCursor).toBeUndefined()
     expect(result.tools).toHaveLength(23)
+    for (const tool of result.tools) {
+      expect(tool.name).toMatch(/^[a-zA-Z0-9_-]{1,24}$/)
+    }
 
     const nonDestructive = await listMcpToolsForWorkspace(
       {
@@ -1036,6 +1049,91 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
       ).rejects.toMatchObject({ code: "FORBIDDEN" })
     }
 
+    // View-specific limit / cursor on subject_progress and analysis are ignored cleanly.
+    await executeToolActionForPrincipal(
+      {
+        workspaceId: WORKSPACE_ID,
+        installationId: EXAM_INST_ID,
+        toolKey: "core.exam-prep",
+        actionKey: "study.query",
+        idempotencyKey: randomUUID(),
+        input: {
+          view: "subject_progress",
+          subjectId: SUBJECT_ID,
+          limit: 25,
+          cursor: "opaque-cursor-1",
+        },
+      },
+      devPrincipal
+    )
+    expect(recordedDispatches.at(-1)?.route).toBe("read:subject.get-progress")
+    expect(recordedDispatches.at(-1)?.input).toEqual({ subjectId: SUBJECT_ID })
+
+    await executeToolActionForPrincipal(
+      {
+        workspaceId: WORKSPACE_ID,
+        installationId: MOCK_INST_ID,
+        toolKey: "core.mock-tests",
+        actionKey: "attempt.query",
+        idempotencyKey: randomUUID(),
+        input: {
+          view: "analysis",
+          attemptId: ATTEMPT_ID,
+          limit: 10,
+          cursor: "opaque-cursor-2",
+        },
+      },
+      devPrincipal
+    )
+    expect(recordedDispatches.at(-1)?.route).toBe("attempt.get-analysis")
+    expect(recordedDispatches.at(-1)?.input).toEqual({ attemptId: ATTEMPT_ID })
+
+    // exam_weak_topics without stage gives a clear INVALID_INPUT message.
+    await expect(
+      executeToolActionForPrincipal(
+        {
+          workspaceId: WORKSPACE_ID,
+          installationId: EXAM_INST_ID,
+          toolKey: "core.exam-prep",
+          actionKey: "study.query",
+          idempotencyKey: randomUUID(),
+          input: {
+            view: "exam_weak_topics",
+            examId: EXAM_ID,
+          },
+        },
+        devPrincipal
+      )
+    ).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      message: 'stage is required when view is "exam_weak_topics".',
+    })
+
+    // tools/call accepts both short compact names and canonical full names.
+    for (const wireName of [
+      "exam_query",
+      "core_exam_prep__study_query",
+      "core_exam_prep__exam_list",
+    ]) {
+      const rpcRead = await processMcpJsonRpcRequest(
+        {
+          jsonrpc: "2.0",
+          id: `call-${wireName}`,
+          method: "tools/call",
+          params: {
+            name: wireName,
+            arguments: wireName.endsWith("study_query") || wireName === "exam_query"
+              ? { view: "exam_list" }
+              : {},
+          },
+        },
+        mcpDevPrincipal,
+        deps
+      )
+      expect((rpcRead?.result as { isError?: boolean }).isError).toBe(false)
+      expect(recordedDispatches.at(-1)?.route).toBe("read:exam.list")
+    }
+
     // Fine-grained hidden legacy tools remain callable directly via tools/call.
     const legacyCall = await processMcpJsonRpcRequest(
       {
@@ -1057,5 +1155,25 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
     )
     expect((legacyCall?.result as { isError?: boolean }).isError).toBe(false)
     expect(recordedDispatches.at(-1)?.route).toBe("chapter.create")
+  })
+
+  test("getSettingsToolInventory reports compact tool counts (9 Exam Prep · 14 Mock Tests)", async () => {
+    mock.module("next/headers", () => ({
+      headers: async () => new Headers(),
+    }))
+    mock.module("@/lib/auth/session", () => ({
+      requireVerifiedClaims: async () => ({ sub: USER_ID }),
+    }))
+    mock.module("@/lib/workspaces/workspace-access", () => ({
+      getWorkspaceIdentity: async () => ({ id: WORKSPACE_ID }),
+    }))
+    const { getSettingsToolInventory } = await import(
+      "@/lib/workspaces/settings-actions"
+    )
+    const inventory = await getSettingsToolInventory("test-workspace")
+    expect(inventory).toEqual([
+      { key: "core.exam-prep", name: "Exam Prep", status: "active", actionCount: 9 },
+      { key: "core.mock-tests", name: "Mock Tests", status: "active", actionCount: 14 },
+    ])
   })
 })
