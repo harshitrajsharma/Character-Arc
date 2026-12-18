@@ -6,6 +6,7 @@ import {
   formatIsoLocalDate,
   parseIsoLocalDate,
 } from "@/lib/dates/local-date"
+import { resolveAppTimeZone } from "@/lib/dates/timezone"
 import { prisma } from "@/lib/prisma"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { getExamsDashboardSubjectsBatch } from "@/lib/tools/definitions/exam-prep/dashboard-queries"
@@ -56,7 +57,8 @@ export async function getWorkspaceHome(workspaceSlug: string) {
   const canEdit = workspace.role !== "VIEWER"
 
   const now = new Date()
-  const today = formatDateInTimeZone(now, workspace.timezone)
+  const timeZone = resolveAppTimeZone(workspace.timezone)
+  const today = formatDateInTimeZone(now, timeZone)
   const todayUtcDate = parseIsoLocalDate(today)
 
   const [
@@ -342,7 +344,7 @@ export async function getWorkspaceHome(workspaceSlug: string) {
       },
       rawSubjects,
       hasExamTestActivity,
-      timeZone: workspace.timezone,
+      timeZone,
       referenceDateIso: today,
       now,
     })

@@ -6,6 +6,11 @@ import {
   formatIsoLocalDate,
   parseIsoLocalDate,
 } from "../../lib/dates/local-date"
+import {
+  DEFAULT_APP_TIMEZONE,
+  parseIsoDateInTimeZone,
+  resolveAppTimeZone,
+} from "../../lib/dates/timezone"
 
 describe("local date helpers", () => {
   test("parses an ISO date without converting through UTC", () => {
@@ -63,5 +68,25 @@ describe("local date helpers", () => {
     expect(date).toBeDefined()
     const formatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" })
     expect(formatter.format(date!)).toBe("Oct 15, 2026")
+  })
+
+  test("resolves app timezone defaults to Asia/Kolkata and parses date-only strings in IST", () => {
+    expect(DEFAULT_APP_TIMEZONE).toBe("Asia/Kolkata")
+    expect(resolveAppTimeZone(null)).toBe("Asia/Kolkata")
+    expect(resolveAppTimeZone("")).toBe("Asia/Kolkata")
+    expect(resolveAppTimeZone("   ")).toBe("Asia/Kolkata")
+    expect(resolveAppTimeZone("Not/A_Zone")).toBe("Asia/Kolkata")
+    expect(resolveAppTimeZone("America/New_York")).toBe("America/New_York")
+
+    expect(
+      formatDateInTimeZone(
+        new Date("2026-12-18T19:13:00.000Z"),
+        "Not/A_Zone"
+      )
+    ).toBe("2026-12-19")
+
+    const target = parseIsoDateInTimeZone("2027-02-06", "Asia/Kolkata")
+    expect(target?.toISOString()).toBe("2027-02-05T18:30:00.000Z")
+    expect(parseIsoDateInTimeZone("2027-02-29", "Asia/Kolkata")).toBeNull()
   })
 })

@@ -17,6 +17,37 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-19 — Canonical IST Timezone (`Asia/Kolkata`), Home Stage Copy, Trajectory Labels & Rail Fade (`main`)
+
+- **Canonical Timezone (`Asia/Kolkata`)**:
+  - Added `lib/dates/timezone.ts` exporting `DEFAULT_APP_TIMEZONE` (`"Asia/Kolkata"`), `resolveAppTimeZone` (validating via `Intl.DateTimeFormat`), and `parseIsoDateInTimeZone` (DST-safe two-pass midnight instant resolution).
+  - Updated `Profile.timezone` in `prisma/schema.prisma` (`@@map("profiles")`, not `"User"`) to `@default("Asia/Kolkata")` and added migration `prisma/migrations/20261219000000_default_timezone_asia_kolkata/migration.sql` setting the column default and backfilling existing `'UTC'` rows.
+  - Replaced hardcoded `"Asia/Kolkata"` and `"UTC"` defaults across `lib/dates/attempt-date.ts`, `lib/dates/local-date.ts`, `lib/workspaces/workspace-access.ts`, `lib/workspaces/workspace-home.ts`, `lib/workspaces/workspace-home-cockpit.ts`, `lib/tools/exam-prep/overview.ts`, `app/(app)/workspace/[workspaceSlug]/exam-prep/(overview)/page.tsx`, `app/(app)/workspace/[workspaceSlug]/exam-prep/[id]/page.tsx`, `components/tools/exam-prep/exam-countdown.tsx`, `components/tools/exam-prep/exam-detail-header.tsx`, `components/tools/exam-prep/subjects/exam-recommendations/exam-subject-recommendations.tsx`, `components/settings/mcp-settings-panel.tsx`, `components/tools/mock-tests/dashboard/assessment-card.tsx`, `components/tools/mock-tests/detail/score-trend-chart.tsx`, `components/tools/mock-tests/submission-status.tsx`, and `components/workspace/test-trajectory-card.tsx`.
+- **Home & Exam Page Polish**:
+  - Updated `buildExamHorizonSummary` (`lib/workspaces/workspace-home-cockpit.ts`) to emit `"In progress"` when `completedCount === 0 && percentage > 0` instead of `"0/N topics"`.
+  - Updated `formatTrajectoryAxisLabels` (`lib/workspaces/workspace-home-cockpit.ts`) to include both date and time (`Dec 17, 10:15`) whenever multiple tests share the same calendar day.
+  - Added semantic `bg-gradient-to-r/l from-background via-background/85 to-transparent` fade backdrops behind the left/right chevrons in `components/tools/exam-prep/subjects/exam-recommendations/recommendation-rail.tsx`.
+- **Verification**:
+  - Updated `tests/dates/local-date.test.ts` and `tests/tools/workspace-home-cockpit-ui.test.tsx`, and added `tests/dates/timezone-ist.test.tsx`.
+  - `npm run db:validate`, targeted ESLint (0 errors), `npx tsc --noEmit`, `npm test` (`852 pass, 0 fail`, `5811 expect() calls` across `128` files), `npm run build` (`18/18` static pages), and `git diff --check` all passed cleanly. (Migration SQL was added but not deployed against any remote database.)
+
+### 2026-12-19 — Hover Variant Fix, Share Dialog Overflow, Navbar Bell Hidden & Mobile Bottom Bar Option B (`main`)
+
+- **Windows Chrome + Tailwind v4 Hover Fix**:
+  - Added `@custom-variant hover (&:hover);` in `app/globals.css` directly below `@custom-variant dark` so `hover:*` and `group-hover/*:` (`DayPulse`, cards) compile to plain `:hover` without `@media (hover: hover)`.
+  - Replaced `any-hover` media wrappers with `md:group-focus-within/subject:opacity-0 md:group-hover/subject:opacity-0 md:[@media(not_(any-pointer:fine))]:mr-28` in `components/tools/exam-prep/subjects/subject-card.tsx` and `[@media(not_(any-pointer:fine))]:pointer-events-auto [@media(not_(any-pointer:fine))]:opacity-100` in `subject-management-actions.tsx` and `assessment-management-actions.tsx`.
+- **Share Assessment Dialog Overflow Fix**:
+  - Added `overflow-x-hidden` to `OverlayBody` (`components/ui/overlay-viewport.tsx`), `min-w-0` to `<form>`, `<FieldGroup>`, and `<FieldSet>`, and `overflow-x-hidden px-0.5` to `<DialogBody>` in `components/tools/mock-tests/share-assessment-dialog.tsx`.
+- **Top Navbar & Global Search Event**:
+  - Commented out `<NavbarNotifications />` in `components/navigation/navbar.tsx` while leaving all other top-bar elements intact.
+  - Added a `"character-arc:open-search"` window listener in `components/navigation/navbar-search.tsx` calling `setSearchOpen(true)`.
+- **Mobile Bottom Bar Rewrite (Option B)**:
+  - Split the mobile navigation into `components/navigation/mobile-bottom-bar.tsx` (`Home`, `Exams`, `Tests`, `Menu` pill with pure-CSS sliding active indicator and `relative overflow-hidden` clipped `<NavigationLinkFeedback />` links + detached `size-14` circular Search FAB) and `components/navigation/mobile-nav-sheet.tsx` (grabber handle, profile header, workspaces with `Active` badge, 2-column Quick Tools / Assessment Library grid keeping `React.Suspense`, segmented Light/Dark switcher, Settings, and Sign out).
+  - Auto-hid the mobile bottom bar on `/workspace/*/assessments/new` and `/workspace/*/assessments/*/edit` (`isFocusedMobileEditorRoute`) and scoped `--mobile-nav-clearance` inside `html:has(.mobile-nav-glass)` in `app/globals.css` (defaulting to `env(safe-area-inset-bottom)` when hidden).
+- **Verification**:
+  - Added `tests/navigation/mobile-bottom-bar.test.tsx` and updated `tests/tools/subject-management-ui.test.tsx` and `tests/tools/assessment-and-header-ui.test.tsx`.
+  - Targeted ESLint (0 errors on all TS/TSX files), `npm run typecheck`, `npm test` (`848 pass, 0 fail`, `5782 expect() calls` across `127` files), `npm run build` (`18/18` static pages), compiled CSS inspection (`@media not all and (any-pointer:fine)`, plain `:hover` on `group-hover/day` & `group-hover/subject`, reactive `:has(.mobile-nav-glass)` clearance), and `git diff --check` all passed cleanly.
+
 ### 2026-12-19 — UI Polish Pass: Subject Card Hover/Badge Alignment, Assessment Detail Header Menu & Compact Exam Header (`main`)
 
 - **Subject Card Hybrid Hover & Mobile Badge Alignment**:

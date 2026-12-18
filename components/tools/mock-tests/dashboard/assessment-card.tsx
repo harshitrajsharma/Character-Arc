@@ -2,6 +2,7 @@
 
 import { useId } from "react"
 import Link from "next/link"
+import { DEFAULT_APP_TIMEZONE } from "@/lib/dates/timezone"
 import { BreadcrumbLink } from "@/components/navigation/breadcrumb-link"
 import {
   ArchiveIcon,
@@ -51,7 +52,7 @@ function formatUpdated(iso: string) {
     day: "numeric",
     month: "short",
     year: "numeric",
-    timeZone: "Asia/Kolkata",
+    timeZone: DEFAULT_APP_TIMEZONE,
   }).format(date)
 }
 

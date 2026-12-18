@@ -1,6 +1,10 @@
 "use client"
 
 import {
+  DEFAULT_APP_TIMEZONE,
+  resolveAppTimeZone,
+} from "@/lib/dates/timezone"
+import {
   useCallback,
   useEffect,
   useRef,
@@ -114,48 +118,34 @@ export function computeNextReceiptPollDelay({
 
 export function formatReceiptTimestamp(
   iso: string | null | undefined,
-  timeZone = "Asia/Kolkata"
+  timeZone = DEFAULT_APP_TIMEZONE
 ): string {
   if (!iso) return ""
   const parsed = new Date(iso)
   if (Number.isNaN(parsed.getTime())) return ""
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      timeZone,
-      timeZoneName: "short",
-    }).format(parsed)
-  } catch {
-    return new Intl.DateTimeFormat("en-IN", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      timeZone: "Asia/Kolkata",
-      timeZoneName: "short",
-    }).format(parsed)
-  }
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: resolveAppTimeZone(timeZone),
+    timeZoneName: "short",
+  }).format(parsed)
 }
 
 const subscribeNoop = () => () => {}
 
 function getClientTimeZone(): string {
   try {
-    return (
-      Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata"
-    )
+    return resolveAppTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone)
   } catch {
-    return "Asia/Kolkata"
+    return DEFAULT_APP_TIMEZONE
   }
 }
 
 function getServerTimeZone(): string {
-  return "Asia/Kolkata"
+  return DEFAULT_APP_TIMEZONE
 }
 
 export function useReceiptTimeZone(): string {

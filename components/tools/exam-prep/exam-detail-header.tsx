@@ -1,8 +1,10 @@
 "use client"
+import { parseTimestamp as getOfficialStart } from "@/lib/dates/local-date"
 import {
-  parseIsoLocalDate as getExamStart,
-  parseTimestamp as getOfficialStart,
-} from "@/lib/dates/local-date"
+  DEFAULT_APP_TIMEZONE,
+  parseIsoDateInTimeZone,
+  resolveAppTimeZone,
+} from "@/lib/dates/timezone"
 
 import { useMemo, useRef, useState } from "react"
 import { CalendarDaysIcon, GraduationCapIcon, InfoIcon } from "lucide-react"
@@ -19,24 +21,26 @@ export type { ExamDetailHeaderData } from "./exam-detail-types"
 type ExamDetailHeaderProps = {
   workspaceSlug: string
   exam: ExamDetailHeaderData
+  timeZone?: string
   settingsHref?: string
 }
 
-const targetDateFormatter = new Intl.DateTimeFormat("en-US", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-})
-
-function formatTargetDate(target: Date) {
-  return targetDateFormatter.format(target)
+function formatTargetDate(target: Date, timeZone: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone,
+  }).format(target)
 }
 
 export function ExamDetailHeader({
   workspaceSlug,
   exam,
+  timeZone = DEFAULT_APP_TIMEZONE,
   settingsHref: _settingsHref,
 }: ExamDetailHeaderProps) {
+  const resolvedTimeZone = resolveAppTimeZone(timeZone)
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
   const { openSettings } = useSettings()
   const detailsTrigger = useRef<HTMLButtonElement>(null)
@@ -48,12 +52,19 @@ export function ExamDetailHeader({
     return {
       date:
         officialTarget ??
-        (exam.expectedStartDate ? getExamStart(exam.expectedStartDate) : null),
+        (exam.expectedStartDate
+          ? parseIsoDateInTimeZone(exam.expectedStartDate, resolvedTimeZone)
+          : null),
       hasActualDate:
         exam.scheduleStatus === "confirmed" || Boolean(officialTarget),
       dateTime: officialTarget ? exam.officialStartAt : exam.expectedStartDate,
     }
-  }, [exam.expectedStartDate, exam.officialStartAt, exam.scheduleStatus])
+  }, [
+    exam.expectedStartDate,
+    exam.officialStartAt,
+    exam.scheduleStatus,
+    resolvedTimeZone,
+  ])
 
   return (
     <>
@@ -86,7 +97,7 @@ export function ExamDetailHeader({
                     className="font-medium whitespace-nowrap text-foreground"
                   >
                     <span className="sr-only">Target date </span>
-                    {formatTargetDate(target.date)}
+                    {formatTargetDate(target.date, resolvedTimeZone)}
                   </time>
                   {!target.hasActualDate &&
                   exam.scheduleStatus !== "cancelled" ? (
@@ -120,6 +131,7 @@ export function ExamDetailHeader({
             expectedStartDate={exam.expectedStartDate}
             officialStartAt={exam.officialStartAt}
             scheduleStatus={exam.scheduleStatus}
+            timeZone={resolvedTimeZone}
             onOpenSettings={openExamSettings}
           />
         </div>

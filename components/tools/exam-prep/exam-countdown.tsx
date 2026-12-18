@@ -1,7 +1,9 @@
+import { parseTimestamp as getOfficialStart } from "@/lib/dates/local-date"
 import {
-  parseIsoLocalDate as getExamStart,
-  parseTimestamp as getOfficialStart,
-} from "@/lib/dates/local-date"
+  DEFAULT_APP_TIMEZONE,
+  parseIsoDateInTimeZone,
+  resolveAppTimeZone,
+} from "@/lib/dates/timezone"
 import {
   Fragment,
   type ReactNode,
@@ -31,6 +33,7 @@ type ExamCountdownProps = {
   officialStartAt: string | null
   scheduleStatus:
     "expected" | "announced" | "confirmed" | "postponed" | "cancelled"
+  timeZone?: string
   onOpenSettings?: () => void
   settingsHref?: string
 }
@@ -266,20 +269,24 @@ export function ExamCountdown({
   expectedStartDate,
   officialStartAt,
   scheduleStatus,
+  timeZone = DEFAULT_APP_TIMEZONE,
   onOpenSettings,
   settingsHref,
 }: ExamCountdownProps) {
+  const resolvedTimeZone = resolveAppTimeZone(timeZone)
   const target = useMemo(() => {
     const officialTarget = getOfficialStart(officialStartAt)
 
     return {
       date:
         officialTarget ??
-        (expectedStartDate ? getExamStart(expectedStartDate) : null),
+        (expectedStartDate
+          ? parseIsoDateInTimeZone(expectedStartDate, resolvedTimeZone)
+          : null),
       hasActualDate: scheduleStatus === "confirmed" || Boolean(officialTarget),
       dateTime: officialTarget ? officialStartAt : expectedStartDate,
     }
-  }, [expectedStartDate, officialStartAt, scheduleStatus])
+  }, [expectedStartDate, officialStartAt, scheduleStatus, resolvedTimeZone])
   const [timeLeft, setTimeLeft] = useState<TimeLeft | null>(null)
   const view = useSyncExternalStore(
     subscribeToCountdownView,

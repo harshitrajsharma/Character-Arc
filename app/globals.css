@@ -7,6 +7,7 @@
 @source "../node_modules/@blocknote/shadcn";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant hover (&:hover);
 
 :root {
   --background: oklch(0.962 0.004 286.3);
@@ -878,11 +879,12 @@
 }
 
 :root {
-  --mobile-nav-clearance: calc(4.5rem + env(safe-area-inset-bottom));
+  --mobile-nav-clearance: env(safe-area-inset-bottom);
 }
 
 @media (max-width: 47.999rem) {
   html:has(.mobile-nav-glass) {
+    --mobile-nav-clearance: calc(4.5rem + env(safe-area-inset-bottom));
     scroll-padding-block-end: var(--mobile-nav-clearance);
   }
 }

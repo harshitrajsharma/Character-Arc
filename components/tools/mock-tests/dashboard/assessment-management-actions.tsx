@@ -170,7 +170,7 @@ export function AssessmentManagementActions({
               data-assessment-actions
               role="group"
               aria-label="Assessment actions"
-              className="absolute top-2 right-2 z-20 hidden items-center rounded-full border border-border bg-card/40 p-0.5 opacity-100 shadow-xs backdrop-blur-xl transition-opacity motion-reduce:transition-none md:pointer-events-none md:flex md:opacity-0 md:group-focus-within/assessment:pointer-events-auto md:group-focus-within/assessment:opacity-100 md:group-hover/assessment:pointer-events-auto md:group-hover/assessment:opacity-100 [@media(any-hover:none)]:pointer-events-auto [@media(any-hover:none)]:opacity-100"
+              className="absolute top-2 right-2 z-20 hidden items-center rounded-full border border-border bg-card/40 p-0.5 opacity-100 shadow-xs backdrop-blur-xl transition-opacity motion-reduce:transition-none md:pointer-events-none md:flex md:opacity-0 md:group-focus-within/assessment:pointer-events-auto md:group-focus-within/assessment:opacity-100 md:group-hover/assessment:pointer-events-auto md:group-hover/assessment:opacity-100 [@media(not_(any-pointer:fine))]:pointer-events-auto [@media(not_(any-pointer:fine))]:opacity-100"
             >
               <Tooltip
                 open={activeTip === "rename"}

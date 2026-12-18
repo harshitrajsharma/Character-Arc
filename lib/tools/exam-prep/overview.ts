@@ -1,9 +1,9 @@
 import {
   formatDateInTimeZone,
-  formatIsoLocalDate,
   parseIsoLocalDate,
   parseTimestamp,
 } from "@/lib/dates/local-date"
+import { resolveAppTimeZone } from "@/lib/dates/timezone"
 
 export type ExamLifecycleStatus =
   | "not_started"
@@ -443,7 +443,7 @@ export function formatExamDateAndCountdown(
     timeZone?: string
   }
 ): ExamDateSummary {
-  const timeZone = options?.timeZone ?? "UTC"
+  const timeZone = resolveAppTimeZone(options?.timeZone)
   const targetIsoDate = resolveTargetIsoDate(exam, timeZone)
   const parsedTarget = parseIsoLocalDate(targetIsoDate)
   const dateLabel = parsedTarget ? EXAM_DATE_FORMATTER.format(parsedTarget) : null
@@ -476,9 +476,7 @@ export function formatExamDateAndCountdown(
   const todayIso =
     options?.referenceDateIso && parseIsoLocalDate(options.referenceDateIso)
       ? options.referenceDateIso
-      : options?.timeZone
-        ? formatDateInTimeZone(now, options.timeZone)
-        : formatIsoLocalDate(now)
+      : formatDateInTimeZone(now, timeZone)
 
   const targetDay = toUtcDayNumber(targetIsoDate)
   const todayDay = toUtcDayNumber(todayIso)

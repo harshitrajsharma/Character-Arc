@@ -174,15 +174,15 @@ function SharingForm({
         </DialogDescription>
       </DialogHeader>
       <form
-        className="flex min-h-0 flex-col"
+        className="flex min-h-0 min-w-0 flex-col"
         onSubmit={(event) => {
           event.preventDefault()
           if (changed && !pending) save()
         }}
       >
-        <DialogBody className="py-5">
-          <FieldGroup>
-            <FieldSet disabled={pending}>
+        <DialogBody className="overflow-x-hidden px-0.5 py-5">
+          <FieldGroup className="min-w-0">
+            <FieldSet className="min-w-0" disabled={pending}>
               <FieldLegend variant="label">Visibility</FieldLegend>
               <div className="flex flex-col gap-2">
                 {audiences.map((audience) => (

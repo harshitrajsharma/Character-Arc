@@ -1,5 +1,6 @@
 "use client"
 
+import { DEFAULT_APP_TIMEZONE } from "@/lib/dates/timezone"
 import {
   createContext,
   memo,
@@ -39,13 +40,13 @@ const chartConfig = {
 const dayFormatter = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
   month: "short",
-  timeZone: "Asia/Kolkata",
+  timeZone: DEFAULT_APP_TIMEZONE,
 })
 const timeFormatter = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
   minute: "2-digit",
   hourCycle: "h23",
-  timeZone: "Asia/Kolkata",
+  timeZone: DEFAULT_APP_TIMEZONE,
 })
 const plotFormatter = new Intl.NumberFormat("en", {
   maximumFractionDigits: 1,

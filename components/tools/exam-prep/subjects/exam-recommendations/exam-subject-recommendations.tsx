@@ -9,6 +9,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import {
+  DEFAULT_APP_TIMEZONE,
+  resolveAppTimeZone,
+} from "@/lib/dates/timezone"
 import type {
   ExamSubjectRecommendationLane,
   ExamSubjectRecommendationsOutput,
@@ -20,24 +24,27 @@ import { RecommendationRail } from "./recommendation-rail"
 export interface ExamSubjectRecommendationsProps {
   workspaceSlug: string
   examId: string
+  timeZone?: string
   output: ExamSubjectRecommendationsOutput & {
     asOf?: string | number | Date
     totalVisible?: number
   }
 }
 
-const asOfFormatter = new Intl.DateTimeFormat("en-US", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-})
-
-function formatAsOf(value: string | number | Date) {
+export function formatAsOf(
+  value: string | number | Date,
+  timeZone: string = DEFAULT_APP_TIMEZONE
+) {
   const date = value instanceof Date ? value : new Date(value)
-  return Number.isNaN(date.getTime())
-    ? "Latest progress"
-    : `As of ${asOfFormatter.format(date)}`
+  if (Number.isNaN(date.getTime())) return "Latest progress"
+  const resolvedTimeZone = resolveAppTimeZone(timeZone)
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: resolvedTimeZone,
+  })
+  return `As of ${formatter.format(date)}`
 }
 
 function CompletedRecommendations() {
@@ -69,6 +76,7 @@ function CompletedRecommendations() {
 export function ExamSubjectRecommendations({
   workspaceSlug,
   examId,
+  timeZone = DEFAULT_APP_TIMEZONE,
   output,
 }: ExamSubjectRecommendationsProps) {
   const hasRecommendations =
@@ -120,7 +128,7 @@ export function ExamSubjectRecommendations({
             suppressHydrationWarning
           >
             <Clock3Icon data-icon="inline-start" aria-hidden="true" />
-            {formatAsOf(output.asOf)}
+            {formatAsOf(output.asOf, timeZone)}
           </Badge>
         ) : null}
       </div>

@@ -3,6 +3,7 @@ import { cache } from "react"
 import { notFound, redirect } from "next/navigation"
 
 import { requireVerifiedClaims } from "@/lib/auth/session"
+import { resolveAppTimeZone } from "@/lib/dates/timezone"
 import { prisma } from "@/lib/prisma"
 import { pausedToolKeys } from "@/lib/tools/availability"
 import {
@@ -52,7 +53,7 @@ export const getWorkspaceIdentity = cache(async (slug: string) => {
     slug: workspace.slug,
     kind: workspace.kind,
     role: workspace.members[0].role,
-    timezone: workspace.members[0].user.timezone,
+    timezone: resolveAppTimeZone(workspace.members[0].user.timezone),
   }
 })
 

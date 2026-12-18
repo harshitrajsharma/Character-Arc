@@ -109,8 +109,9 @@ describe("Assessment detail actions & ExamDetailHeader layout", () => {
     expect(cardHtml).toContain("data-assessment-mobile-actions")
     expect(cardHtml).toContain("data-assessment-actions")
     expect(cardHtml).toContain(
-      "[@media(any-hover:none)]:pointer-events-auto [@media(any-hover:none)]:opacity-100"
+      "[@media(not_(any-pointer:fine))]:pointer-events-auto [@media(not_(any-pointer:fine))]:opacity-100"
     )
+    expect(cardHtml).not.toContain("any-hover:none")
     expect(cardHtml).not.toContain("[@media(hover:none)]")
     expect(cardHtml).not.toContain("data-assessment-header-actions")
 

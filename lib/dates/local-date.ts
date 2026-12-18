@@ -1,3 +1,5 @@
+import { DEFAULT_APP_TIMEZONE } from "@/lib/dates/timezone"
+
 const ISO_LOCAL_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
 
 export function parseIsoLocalDate(value?: string | null) {
@@ -43,7 +45,7 @@ export function formatIsoLocalDate(date: Date) {
 export function formatDateInTimeZone(
   date: Date,
   timeZone: string,
-  fallbackTimeZone = "UTC"
+  fallbackTimeZone = DEFAULT_APP_TIMEZONE
 ) {
   const format = (zone: string) => {
     const parts = new Intl.DateTimeFormat("en", {

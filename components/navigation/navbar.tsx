@@ -12,7 +12,8 @@ import {
   type NavbarDestinationKey,
   type NavbarUser,
 } from "./navbar-data"
-import { NavbarNotifications } from "./navbar-notifications"
+// Notification bell hidden in top navbar while keeping component intact.
+// import { NavbarNotifications } from "./navbar-notifications"
 import { NavbarPrimaryLinks } from "./navbar-primary-links"
 import { NavbarBreadcrumbs } from "./navbar-breadcrumbs"
 import { useBreadcrumb } from "./breadcrumb-context"
@@ -80,7 +81,7 @@ export function Navbar({ user, memberships }: NavbarProps) {
           {user ? (
             <>
               <NavbarSearch memberships={memberships} />
-              <NavbarNotifications />
+              {/* <NavbarNotifications /> */}
               <NavbarAccountMenu
                 user={user}
                 workspaceSlug={primaryWorkspaceSlug}

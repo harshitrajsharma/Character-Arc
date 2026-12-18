@@ -1,5 +1,6 @@
 "use client"
 
+import { DEFAULT_APP_TIMEZONE } from "@/lib/dates/timezone"
 import { useMcpOAuthConnections } from "./mcp-oauth-connections"
 import {
   CopyIcon,
@@ -294,16 +295,16 @@ export function McpSettingsPanel({
                       <p className="text-xs text-muted-foreground">
                         Created{" "}
                         {new Date(token.createdAt).toLocaleDateString("en-GB", {
-                          timeZone: "Asia/Kolkata",
+                          timeZone: DEFAULT_APP_TIMEZONE,
                           day: "numeric",
                           month: "short",
                           year: "numeric",
                         })}
                         {token.lastUsedAt
-                          ? ` · Last used ${new Date(token.lastUsedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}`
+                          ? ` · Last used ${new Date(token.lastUsedAt).toLocaleDateString("en-GB", { timeZone: DEFAULT_APP_TIMEZONE, day: "numeric", month: "short" })}`
                           : " · Not used yet"}
                         {token.expiresAt
-                          ? ` · ${token.isExpired ? "Expired" : "Expires"} ${new Date(token.expiresAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })}`
+                          ? ` · ${token.isExpired ? "Expired" : "Expires"} ${new Date(token.expiresAt).toLocaleDateString("en-GB", { timeZone: DEFAULT_APP_TIMEZONE, day: "numeric", month: "short", year: "numeric" })}`
                           : " · No expiry"}
                       </p>
                       {grants.length > 0 ? (

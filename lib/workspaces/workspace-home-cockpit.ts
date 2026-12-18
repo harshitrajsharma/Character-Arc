@@ -1,4 +1,8 @@
 import { formatDateInTimeZone, parseTimestamp } from "@/lib/dates/local-date"
+import {
+  DEFAULT_APP_TIMEZONE,
+  resolveAppTimeZone,
+} from "@/lib/dates/timezone"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { calculateSubjectProgress } from "@/lib/tools/exam-prep/calculations/progress"
 import {
@@ -218,21 +222,15 @@ export function computeTrajectoryStats(
 }
 
 /**
- * Formats compact X-axis labels across visible points: uses time (HH:mm)
- * when multiple visible tests share the same calendar day, else short date.
+ * Formats compact X-axis labels across visible points: includes the short date
+ * and time (`MMM d, HH:mm`) when multiple visible tests share the same calendar
+ * day, otherwise shows the short date (`MMM d`).
  */
 export function formatTrajectoryAxisLabels(
   points: readonly UnifiedTestTrajectoryPoint[],
-  timeZone = "Asia/Kolkata"
+  timeZone = DEFAULT_APP_TIMEZONE
 ): string[] {
-  const safeZone = (() => {
-    try {
-      new Intl.DateTimeFormat("en-US", { timeZone }).format(new Date(0))
-      return timeZone
-    } catch {
-      return "Asia/Kolkata"
-    }
-  })()
+  const safeZone = resolveAppTimeZone(timeZone)
 
   const dayFormatter = new Intl.DateTimeFormat("en-US", {
     month: "short",
@@ -259,7 +257,7 @@ export function formatTrajectoryAxisLabels(
   return parsedDates.map(({ parsed, dayKey }) => {
     if (!parsed || !dayKey) return "—"
     return (dayCounts.get(dayKey) ?? 0) > 1
-      ? timeFormatter.format(parsed)
+      ? `${dayFormatter.format(parsed)}, ${timeFormatter.format(parsed)}`
       : dayFormatter.format(parsed)
   })
 }
@@ -284,9 +282,11 @@ function formatFractionCaption(
   completed: number,
   total: number,
   unit: string,
-  emptyFallback: string
+  emptyFallback: string,
+  percentage = 0
 ): string {
   if (total <= 0) return emptyFallback
+  if (completed === 0 && percentage > 0) return "In progress"
   return `${completed}/${total} ${unit}`
 }
 
@@ -372,7 +372,8 @@ export function buildExamHorizonSummary(input: {
         stageCounts.learnDone,
         stageCounts.learnTotal,
         "topics",
-        "No topics"
+        "No topics",
+        rollup.stageProgress.learning
       ),
     },
     {
@@ -385,7 +386,8 @@ export function buildExamHorizonSummary(input: {
         stageCounts.reviseDone,
         stageCounts.reviseTotal,
         "topics",
-        "No topics"
+        "No topics",
+        rollup.stageProgress.revision
       ),
     },
     {
@@ -398,7 +400,8 @@ export function buildExamHorizonSummary(input: {
         stageCounts.practiceDone,
         stageCounts.practiceTotal,
         "topics",
-        "No topics"
+        "No topics",
+        rollup.stageProgress.practice
       ),
     },
     {
@@ -411,7 +414,8 @@ export function buildExamHorizonSummary(input: {
         stageCounts.testDone,
         stageCounts.testTotal,
         "targets",
-        rollup.subjectCount > 0 ? "No targets" : "No subjects"
+        rollup.subjectCount > 0 ? "No targets" : "No subjects",
+        rollup.stageProgress.test
       ),
     },
   ]
@@ -425,7 +429,7 @@ export function buildExamHorizonSummary(input: {
     {
       now: input.now,
       referenceDateIso: input.referenceDateIso,
-      timeZone: input.timeZone,
+      timeZone: resolveAppTimeZone(input.timeZone),
     }
   )
 

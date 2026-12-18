@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { formatAttemptDate, formatAttemptTime } from "@/lib/dates/attempt-date"
+import { DEFAULT_APP_TIMEZONE } from "@/lib/dates/timezone"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { cn } from "@/lib/utils"
 import {
@@ -93,7 +94,7 @@ export function TestTrajectoryCard({
   points,
   examOptions,
   nowIso,
-  timeZone = "Asia/Kolkata",
+  timeZone = DEFAULT_APP_TIMEZONE,
   pendingSubmission,
   hasAssessments,
   hasExamPrep,

@@ -124,7 +124,11 @@ export function RecommendationRail({
         </div>
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 top-1/2 z-0 hidden -translate-y-1/2 items-center justify-between px-2 md:flex lg:px-3">
+      <div
+        className={`pointer-events-none absolute inset-y-0 left-0 z-10 hidden w-16 items-center justify-start bg-gradient-to-r from-background via-background/85 to-transparent pb-3 pl-2 transition-opacity motion-reduce:transition-none md:flex lg:pl-3 ${
+          canScrollBackward ? "opacity-100" : "invisible opacity-0"
+        }`}
+      >
         <Tooltip>
           <TooltipTrigger
             render={
@@ -144,7 +148,13 @@ export function RecommendationRail({
           </TooltipTrigger>
           <TooltipContent side="right">Previous group</TooltipContent>
         </Tooltip>
+      </div>
 
+      <div
+        className={`pointer-events-none absolute inset-y-0 right-0 z-10 hidden w-16 items-center justify-end bg-gradient-to-l from-background via-background/85 to-transparent pr-2 pb-3 transition-opacity motion-reduce:transition-none md:flex lg:pr-3 ${
+          canScrollForward ? "opacity-100" : "invisible opacity-0"
+        }`}
+      >
         <Tooltip>
           <TooltipTrigger
             render={

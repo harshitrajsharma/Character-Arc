@@ -24,6 +24,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { formatDateInTimeZone } from "@/lib/dates/local-date"
+import { resolveAppTimeZone } from "@/lib/dates/timezone"
 import {
   getWorkspaceIdentity,
   requireActiveToolInstallation,
@@ -88,13 +89,14 @@ export default async function ExamPrepPage({
     installation.id
   )
   const now = new Date()
-  const todayIso = formatDateInTimeZone(now, workspace.timezone)
+  const timeZone = resolveAppTimeZone(workspace.timezone)
+  const todayIso = formatDateInTimeZone(now, timeZone)
   const focusSummary =
     !overview.issue && overview.exams.length > 0
       ? buildStudyFocusSummary(overview.exams, overview.quickFocusSubject, {
           now,
           referenceDateIso: todayIso,
-          timeZone: workspace.timezone,
+          timeZone,
         })
       : null
 
@@ -211,7 +213,7 @@ export default async function ExamPrepPage({
                             exam={exam}
                             now={now}
                             referenceDateIso={todayIso}
-                            timeZone={workspace.timezone}
+                            timeZone={timeZone}
                           />
                         ))}
                       </div>

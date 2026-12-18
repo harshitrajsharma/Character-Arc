@@ -338,7 +338,48 @@ describe("Unified Test Trajectory calculations & client filters", () => {
       ],
       "Asia/Kolkata"
     )
-    expect(sameDayLabels).toEqual(["10:15", "14:20", "Dec 15"])
+    expect(sameDayLabels).toEqual([
+      "Dec 17, 10:15",
+      "Dec 17, 14:20",
+      "Dec 15",
+    ])
+  })
+
+  test("buildExamHorizonSummary shows 'In progress' instead of '0/N topics' for partial stage progress", () => {
+    const partialExam = buildExamHorizonSummary({
+      exam: {
+        id: "exam-partial",
+        title: "Partial Stage Exam",
+        examCode: null,
+        expectedStartDate: "2027-02-06",
+        officialStartAt: null,
+        scheduleStatus: "expected",
+      },
+      rawSubjects: [
+        makeSubject("subj-partial", "Systems", 100, [
+          makeTopic("tp-1", "Scheduling", true, 1, 1),
+          makeTopic("tp-2", "Memory", false, 0, 0),
+        ]),
+      ],
+      timeZone: "Asia/Kolkata",
+      referenceDateIso: "2026-12-19",
+      now: new Date("2026-12-18T19:13:00.000Z"),
+    })
+
+    const learn = partialExam.stageMetrics.find((m) => m.key === "Learn")!
+    const revise = partialExam.stageMetrics.find((m) => m.key === "Revise")!
+    const practice = partialExam.stageMetrics.find((m) => m.key === "Practice")!
+
+    expect(learn.completedCount).toBe(1)
+    expect(learn.caption).toBe("1/2 topics")
+    expect(revise.percentage).toBeGreaterThan(0)
+    expect(revise.completedCount).toBe(0)
+    expect(revise.caption).toBe("In progress")
+    expect(revise.caption).not.toContain("0/2")
+    expect(practice.percentage).toBeGreaterThan(0)
+    expect(practice.completedCount).toBe(0)
+    expect(practice.caption).toBe("In progress")
+    expect(practice.caption).not.toContain("0/2")
   })
 })
 
@@ -488,8 +529,8 @@ describe("Minimal Workspace Home UI composition & big segmented cards", () => {
         hasExamPrep={true}
       />
     )
-    expect(sameDayDisambiguationHtml).toContain(">10:15<")
-    expect(sameDayDisambiguationHtml).toContain(">17:00<")
+    expect(sameDayDisambiguationHtml).toContain(">Dec 17, 10:15<")
+    expect(sameDayDisambiguationHtml).toContain(">Dec 17, 17:00<")
     expect(sameDayDisambiguationHtml).toContain("height:5%") // minimum visible bar height for 2% score
     expect(sameDayDisambiguationHtml).toContain("trajectory-avg-line")
 

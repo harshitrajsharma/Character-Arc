@@ -76,7 +76,11 @@ export default async function ExamDetailPage({
       />
 
       <div className="mx-auto w-full max-w-6xl px-4 md:px-6 xl:px-10">
-        <ExamDetailHeader workspaceSlug={workspaceSlug} exam={exam} />
+        <ExamDetailHeader
+          workspaceSlug={workspaceSlug}
+          exam={exam}
+          timeZone={workspace.timezone}
+        />
       </div>
 
       <Suspense
@@ -94,6 +98,7 @@ export default async function ExamDetailPage({
           installationId={installation.id}
           userId={workspace.userId}
           canWrite={workspace.role !== "VIEWER"}
+          timeZone={workspace.timezone}
         />
       </Suspense>
     </main>
@@ -107,6 +112,7 @@ async function ExamStudySection({
   installationId,
   userId,
   canWrite,
+  timeZone,
 }: {
   workspaceSlug: string
   examId: string
@@ -114,6 +120,7 @@ async function ExamStudySection({
   installationId: string
   userId: string
   canWrite: boolean
+  timeZone: string
 }) {
   const subjects = await getExamDashboardData(
     examId,
@@ -130,6 +137,7 @@ async function ExamStudySection({
         <ExamSubjectRecommendations
           workspaceSlug={workspaceSlug}
           examId={examId}
+          timeZone={timeZone}
           output={{
             ...recommendations,
             asOf: now.toISOString(),

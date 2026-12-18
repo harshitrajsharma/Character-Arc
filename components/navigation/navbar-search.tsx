@@ -112,6 +112,13 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
     return () => window.removeEventListener("keydown", toggleSearch)
   }, [open, setSearchOpen])
 
+  useEffect(() => {
+    const handleOpenSearch = () => setSearchOpen(true)
+    window.addEventListener("character-arc:open-search", handleOpenSearch)
+    return () =>
+      window.removeEventListener("character-arc:open-search", handleOpenSearch)
+  }, [setSearchOpen])
+
   const allDestinations = useMemo<SearchResult[]>(() => {
     if (!open) return []
     const items: SearchResult[] = []
