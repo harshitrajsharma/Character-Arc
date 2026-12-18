@@ -4,7 +4,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto"
 import type { Prisma } from "@/generated/prisma/client"
 import { canonicalJson } from "@/lib/tools/manifest-identity"
 import type { ToolExecutionPrincipal } from "@/lib/tools/contracts"
-import type { McpToolCallResult } from "@/lib/mcp/contracts"
+import type { McpToolCallResult, McpToolSurface } from "@/lib/mcp/contracts"
 
 const database = new URL(process.env.DATABASE_URL ?? "")
 const origin = new URL(process.env.E2E_BASE_URL ?? "")
@@ -63,8 +63,15 @@ const credential = `mcp_sec_${randomBytes(32).toString("hex")}`
 const userId = randomUUID()
 const workspaceId = randomUUID()
 
-async function rpc(method: string, params: object, token = credential) {
-  const response = await fetch(new URL("/api/mcp", origin), {
+async function rpc(
+  method: string,
+  params: object,
+  token = credential,
+  surface?: McpToolSurface
+) {
+  const endpoint = new URL("/api/mcp", origin)
+  if (surface === "full") endpoint.searchParams.set("surface", "full")
+  const response = await fetch(endpoint, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -87,11 +94,16 @@ async function rpc(method: string, params: object, token = credential) {
   return body.result
 }
 
-async function list() {
+async function list(surface?: McpToolSurface, token = credential) {
   let cursor: string | undefined
   const names: string[] = []
   do {
-    const result = await rpc("tools/list", cursor ? { cursor } : {})
+    const result = await rpc(
+      "tools/list",
+      cursor ? { cursor } : {},
+      token,
+      surface
+    )
     assert.ok(result.tools.length && result.tools.length <= 40)
     names.push(...result.tools.map(({ name }: { name: string }) => name))
     cursor = result.nextCursor
@@ -246,7 +258,9 @@ try {
     initial
   )
   const tools = await list()
-  assert.equal(tools.length, 63)
+  assert.equal(tools.length, 62)
+  assert.ok(!tools.includes("core_mock_tests__attempt_record_answer"))
+  assert.equal((await list("full")).length, 63)
   await assert.rejects(
     transaction(async (tx) => {
       const block = staged.blockTypes[0]
@@ -1225,11 +1239,8 @@ try {
     return names
   })()
   for (const expectedTool of [
-    "core_mock_tests__question_create",
     "core_mock_tests__question_update",
     "core_mock_tests__question_create_batch",
-    "core_mock_tests__assessment_add_questions",
-    "core_mock_tests__assessment_reorder_questions",
     "core_mock_tests__assessment_update",
     "core_mock_tests__assessment_create_with_questions",
     "core_mock_tests__assessment_apply_paper_changes",
@@ -1238,6 +1249,9 @@ try {
     assert.ok(listed2b.includes(expectedTool), `Missing ${expectedTool}`)
   }
   for (const excludedTool of [
+    "core_mock_tests__question_create",
+    "core_mock_tests__assessment_add_questions",
+    "core_mock_tests__assessment_reorder_questions",
     "core_mock_tests__assessment_publish",
     "core_mock_tests__assessment_delete",
     "core_mock_tests__question_delete",
@@ -1541,9 +1555,9 @@ try {
     /reviewed controlled cutover/
   )
 
-  // Verify 1.12.0 preserves LEGACY_COMPAT 12/20/63 and denies Phase 2C opt-in OAuth calls.
-  const legacyOAuthReadCount112 = (
-    await listMcpToolsForWorkspace({
+  // Verify 1.12.0 preserves compact LEGACY_COMPAT 12/19/62 (and full 12/20/63) and denies Phase 2C opt-in OAuth calls.
+  const legacyPrincipals112: Parameters<typeof listMcpToolsForWorkspace>[0][] = [
+    {
       userId,
       workspaceId,
       role: "OWNER",
@@ -1552,10 +1566,8 @@ try {
       oauthGrantVersion: epoch,
       credentialGrantModel: "LEGACY_COMPAT",
       capabilityGrants: getLegacyOAuthReadGrants(),
-    })
-  ).length
-  const legacyOAuthWriteCount112 = (
-    await listMcpToolsForWorkspace({
+    },
+    {
       userId,
       workspaceId,
       role: "OWNER",
@@ -1564,21 +1576,39 @@ try {
       oauthGrantVersion: epoch,
       credentialGrantModel: "LEGACY_COMPAT",
       capabilityGrants: getLegacyOAuthWriteGrants(),
-    })
-  ).length
-  const legacyDevCount112 = (
-    await listMcpToolsForWorkspace({
+    },
+    {
       userId,
       workspaceId,
       role: "OWNER",
       credential: { id: developerToken.id, source: "developer-key" },
       credentialGrantModel: "LEGACY_COMPAT",
       capabilityGrants: getLegacyDeveloperKeyGrants(),
-    })
-  ).length
+    },
+  ]
+  const [legacyOAuthReadCount112, legacyOAuthWriteCount112, legacyDevCount112] =
+    await Promise.all(
+      legacyPrincipals112.map(
+        async (principal) => (await listMcpToolsForWorkspace(principal)).length
+      )
+    )
+  const [legacyOAuthReadFull112, legacyOAuthWriteFull112, legacyDevFull112] =
+    await Promise.all(
+      legacyPrincipals112.map(
+        async (principal) =>
+          (
+            await listMcpToolsForWorkspace(principal, undefined, {
+              surface: "full",
+            })
+          ).length
+      )
+    )
   assert.equal(legacyOAuthReadCount112, 12)
-  assert.equal(legacyOAuthWriteCount112, 20)
-  assert.equal(legacyDevCount112, 63)
+  assert.equal(legacyOAuthWriteCount112, 19)
+  assert.equal(legacyDevCount112, 62)
+  assert.equal(legacyOAuthReadFull112, 12)
+  assert.equal(legacyOAuthWriteFull112, 20)
+  assert.equal(legacyDevFull112, 63)
 
   const phase2cOptInGrants = [
     ...getLegacyOAuthWriteGrants().map(({ id, major }) => ({ id, major })),
@@ -1788,24 +1818,12 @@ try {
     },
   })
 
-  // Verify LEGACY_COMPAT remains 12/20/63 even on 1.13.0.
-  const ws2cLegacyDevTools = await (async () => {
-    let cursor: string | undefined
-    const names: string[] = []
-    do {
-      const result = await rpc(
-        "tools/list",
-        cursor ? { cursor } : {},
-        ws2cLegacyDevSecret
-      )
-      names.push(...result.tools.map(({ name }: { name: string }) => name))
-      cursor = result.nextCursor
-    } while (cursor)
-    return names
-  })()
-  assert.equal(ws2cLegacyDevTools.length, 63)
+  // Verify LEGACY_COMPAT exposes compact 12/19/62 (and full 12/20/63) even on 1.13.0.
+  const ws2cLegacyDevTools = await list("compact", ws2cLegacyDevSecret)
+  assert.equal(ws2cLegacyDevTools.length, 62)
   assert.ok(!ws2cLegacyDevTools.includes("core_exam_prep__syllabus_apply"))
   assert.ok(!ws2cLegacyDevTools.includes("core_exam_prep__progress_apply"))
+  assert.equal((await list("full", ws2cLegacyDevSecret)).length, 63)
 
   const ws2cLegacyOAuthRead = await listMcpToolsForWorkspace({
     userId,
@@ -1817,7 +1835,9 @@ try {
     credentialGrantModel: "LEGACY_COMPAT",
     capabilityGrants: getLegacyOAuthReadGrants(),
   })
-  const ws2cLegacyOAuthWrite = await listMcpToolsForWorkspace({
+  const ws2cLegacyOAuthWritePrincipal: Parameters<
+    typeof listMcpToolsForWorkspace
+  >[0] = {
     userId,
     workspaceId: ws2cId,
     role: "OWNER",
@@ -1826,27 +1846,40 @@ try {
     oauthGrantVersion: ws2cOAuthEpoch,
     credentialGrantModel: "LEGACY_COMPAT",
     capabilityGrants: getLegacyOAuthWriteGrants(),
-  })
+  }
+  const ws2cLegacyOAuthWrite = await listMcpToolsForWorkspace(
+    ws2cLegacyOAuthWritePrincipal
+  )
+  const ws2cLegacyOAuthWriteFull = await listMcpToolsForWorkspace(
+    ws2cLegacyOAuthWritePrincipal,
+    undefined,
+    { surface: "full" }
+  )
   assert.equal(ws2cLegacyOAuthRead.length, 12)
-  assert.equal(ws2cLegacyOAuthWrite.length, 20)
+  assert.equal(ws2cLegacyOAuthWrite.length, 19)
+  assert.equal(ws2cLegacyOAuthWriteFull.length, 20)
 
-  // Verify opt-in OAuth discovery on 1.13.0 exposes Phase 2C tools and excludes deletions.
+  // Verify opt-in OAuth discovery on 1.13.0 exposes Phase 2C tools while hiding superseded legacy tools in compact mode and preserving them in full mode.
+  const ws2cOptInPrincipal: Parameters<typeof listMcpToolsForWorkspace>[0] = {
+    userId,
+    workspaceId: ws2cId,
+    role: "OWNER",
+    credential: { id: ws2cOptInConn.id, source: "oauth" },
+    oauthCanWrite: true,
+    oauthGrantVersion: ws2cOAuthEpoch,
+    credentialGrantModel: "CAPABILITY_GRANTS",
+    credentialRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+    capabilityGrants: phase2cOptInGrants,
+  }
   const ws2cOptInOAuthTools = (
-    await listMcpToolsForWorkspace({
-      userId,
-      workspaceId: ws2cId,
-      role: "OWNER",
-      credential: { id: ws2cOptInConn.id, source: "oauth" },
-      oauthCanWrite: true,
-      oauthGrantVersion: ws2cOAuthEpoch,
-      credentialGrantModel: "CAPABILITY_GRANTS",
-      credentialRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
-      capabilityGrants: phase2cOptInGrants,
+    await listMcpToolsForWorkspace(ws2cOptInPrincipal)
+  ).map((t) => t.name)
+  const ws2cOptInOAuthToolsFull = (
+    await listMcpToolsForWorkspace(ws2cOptInPrincipal, undefined, {
+      surface: "full",
     })
   ).map((t) => t.name)
   for (const expectedTool of [
-    "core_exam_prep__chapter_create",
-    "core_exam_prep__topic_create",
     "core_exam_prep__syllabus_apply",
     "core_exam_prep__progress_apply",
     "core_exam_prep__scheduled_test_create",
@@ -1857,6 +1890,13 @@ try {
     "core_exam_prep__scheduled_test_reopen",
   ]) {
     assert.ok(ws2cOptInOAuthTools.includes(expectedTool), expectedTool)
+  }
+  for (const supersededTool of [
+    "core_exam_prep__chapter_create",
+    "core_exam_prep__topic_create",
+  ]) {
+    assert.ok(!ws2cOptInOAuthTools.includes(supersededTool), supersededTool)
+    assert.ok(ws2cOptInOAuthToolsFull.includes(supersededTool), supersededTool)
   }
   assert.ok(!ws2cOptInOAuthTools.includes("core_exam_prep__scheduled_test_delete"))
   assert.ok(!ws2cOptInOAuthTools.includes("core_exam_prep__exam_delete"))
