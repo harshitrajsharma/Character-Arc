@@ -698,7 +698,7 @@ describe("Phase 2A consent flows, scoped developer keys, and UI", () => {
       expiresInDays: 90,
     })
     expect(rotated.rotatedFromId).toBe(legacyId)
-    expect(rotated.effectiveToolCount).toBe(64)
+    expect(rotated.effectiveToolCount).toBe(43)
     expect(keyStore.get(legacyId)?.revokedAt).toBeInstanceOf(Date)
     expect(rotated.rawSecret).not.toContain("legacy-hash")
 

@@ -17,9 +17,9 @@ changing them.
   They may select an active membership through `x-workspace-id`; an invalid
   explicit selection never falls back to another workspace.
 - Personal agent keys are bound to one workspace and their creator's current
-  membership. Phase 2A supports scoped capability profiles (`read_only` [`13` tools],
-  `oauth_workspace` [`20` tools], `non_destructive_authoring` [`56` tools],
-  `full_workbench` [`63` tools], or explicit `custom` selection) alongside frozen
+  membership. Phase 2A supports scoped capability profiles (`read_only` [`14` compact tools],
+  `oauth_workspace` [`18` compact tools], `non_destructive_authoring` [`36` compact tools],
+  `full_workbench` [`43` compact tools], or explicit `custom` selection) alongside frozen
   `LEGACY_COMPAT` compatibility keys, optional `purpose`, optional `expiresAt`,
   atomic rotation (`rotatedFromId`), and deployment floor enforcement
   (`SUPPORTED_CAPABILITY_RUNTIME_FLOOR = 2`). Removed members, archived

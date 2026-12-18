@@ -5,6 +5,7 @@ mock.module("server-only", () => ({}))
 import {
   MCP_IDEMPOTENCY_FIELD,
   formatMcpToolName,
+  isCompactMcpAction,
   parseMcpToolName,
 } from "./contracts"
 import { manifestsToMcpTools } from "./schema-adapter"
@@ -17,7 +18,10 @@ const {
 } = await import("./server")
 import {
   SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+  countToolsForCapabilityGrants,
   listDeveloperKeyCapabilities,
+  listDeveloperKeyProfiles,
+  listOAuthConsentCapabilities,
 } from "@/lib/tools/capability-catalog"
 import { listFirstPartyToolManifests } from "@/lib/tools/registry"
 
@@ -322,5 +326,78 @@ describe("Compact Default MCP Tool Surface", () => {
     expect(viewerDenied.isError).toBe(true)
     expect(viewerDenied.structuredContent?.code).toBe("FORBIDDEN")
     expect(executedCalls).toHaveLength(2)
+  })
+
+  test("capability catalog UI toolCounts match compact tools/list counts across Developer Key profiles and OAuth Consent", async () => {
+    const deps = makeDeps()
+    for (const actionId of REDUNDANT_MCP_ACTIONS) {
+      const [toolKey, actionKey] = actionId.split(":")
+      expect(isCompactMcpAction(toolKey!, actionKey!)).toBe(false)
+    }
+    expect(isCompactMcpAction("core.exam-prep", "syllabus.apply")).toBe(true)
+
+    for (const profile of listDeveloperKeyProfiles()) {
+      const discovered = await listMcpToolsForWorkspace(
+        {
+          userId,
+          workspaceId,
+          role: "OWNER",
+          credential: { id: `dev-${profile.key}`, source: "developer-key" },
+          credentialGrantModel: "CAPABILITY_GRANTS",
+          credentialRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+          capabilityGrants: profile.grants,
+        },
+        deps
+      )
+      expect(profile.toolCount).toBe(discovered.length)
+    }
+
+    const oauthGroups = listOAuthConsentCapabilities()
+    const readGrants = oauthGroups
+      .filter((entry) => entry.defaultSelectedForRead)
+      .map(({ id, major }) => ({ id, major }))
+    const writeGrants = oauthGroups
+      .filter((entry) => entry.defaultSelectedForWrite)
+      .map(({ id, major }) => ({ id, major }))
+
+    const oauthReadDiscovered = await listMcpToolsForWorkspace(
+      {
+        userId,
+        workspaceId,
+        role: "OWNER",
+        credential: { id: "oauth-read", source: "oauth" },
+        oauthCanWrite: false,
+        credentialGrantModel: "CAPABILITY_GRANTS",
+        credentialRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+        capabilityGrants: readGrants,
+      },
+      deps
+    )
+    expect(
+      countToolsForCapabilityGrants(readGrants, {
+        surface: "oauth",
+        role: "OWNER",
+      })
+    ).toBe(oauthReadDiscovered.length)
+
+    const oauthWriteDiscovered = await listMcpToolsForWorkspace(
+      {
+        userId,
+        workspaceId,
+        role: "OWNER",
+        credential: { id: "oauth-write", source: "oauth" },
+        oauthCanWrite: true,
+        credentialGrantModel: "CAPABILITY_GRANTS",
+        credentialRuntimeFloor: SUPPORTED_CAPABILITY_RUNTIME_FLOOR,
+        capabilityGrants: writeGrants,
+      },
+      deps
+    )
+    expect(
+      countToolsForCapabilityGrants(writeGrants, {
+        surface: "oauth",
+        role: "OWNER",
+      })
+    ).toBe(oauthWriteDiscovered.length)
   })
 })

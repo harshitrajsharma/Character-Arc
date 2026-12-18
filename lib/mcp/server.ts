@@ -20,7 +20,9 @@ import type {
 } from "./contracts"
 import {
   MCP_ERROR_CODES,
+  REDUNDANT_MCP_ACTIONS,
   formatMcpToolName,
+  isCompactMcpAction,
   MCP_IDEMPOTENCY_FIELD,
   MCP_PROTOCOL_VERSION,
   MCP_PROTOCOL_VERSIONS,
@@ -28,50 +30,12 @@ import {
 } from "./contracts"
 import { manifestToMcpTools } from "./schema-adapter"
 
+export { REDUNDANT_MCP_ACTIONS, isCompactMcpAction }
 export type { McpToolSurface }
 
 export type McpServerOptions = {
   surface?: McpToolSurface
 }
-
-/**
- * Strictly superseded single-item / legacy actions omitted from default `"compact"`
- * `tools/list` discovery to reduce model tool-catalog bloat without sacrificing any
- * app capability or destructive operation.
- *
- * Keys follow `${toolKey}:${actionKey}`. All 21 actions remain 100% callable via
- * `handleMcpToolCall` for backward compatibility and remain discoverable via
- * `surface: "full"` (`?surface=full` on `/api/mcp`).
- */
-export const REDUNDANT_MCP_ACTIONS: ReadonlySet<string> = new Set([
-  // Exam Prep (13): superseded by `syllabus.apply`
-  "core.exam-prep:chapter.create",
-  "core.exam-prep:chapter.update",
-  "core.exam-prep:chapter.reorder",
-  "core.exam-prep:topic.create",
-  "core.exam-prep:topic.update",
-  "core.exam-prep:topic.reorder",
-  "core.exam-prep:exam.attach-subject",
-  "core.exam-prep:exam.reorder-subjects",
-  // Exam Prep (13): superseded by `progress.apply`
-  "core.exam-prep:topic.set-learning",
-  "core.exam-prep:topic.set-progress",
-  "core.exam-prep:topic.record-revision",
-  "core.exam-prep:topic.record-practice",
-  "core.exam-prep:topic.record-test",
-  // Mock Tests (8): superseded by `assessment.create-with-questions` / `assessment.apply-paper-changes`
-  "core.mock-tests:assessment.create",
-  "core.mock-tests:assessment.create-question",
-  "core.mock-tests:assessment.add-questions",
-  "core.mock-tests:assessment.remove-question",
-  "core.mock-tests:assessment.reorder-questions",
-  // Mock Tests (8): superseded by `question.create-batch`
-  "core.mock-tests:question.create",
-  // Mock Tests (8): superseded by `assessment.publish-private` / `assessment.publish-workspace`
-  "core.mock-tests:assessment.publish",
-  // Mock Tests (8): superseded by `attempt.record-answers`
-  "core.mock-tests:attempt.record-answer",
-])
 
 export type McpServerDependencies = {
   installations: (
@@ -159,7 +123,7 @@ export async function listMcpToolsForWorkspace(
         const target = wireNames.get(tool.name)!
         if (
           surface !== "full" &&
-          REDUNDANT_MCP_ACTIONS.has(`${target.toolKey}:${target.actionKey}`)
+          !isCompactMcpAction(target.toolKey, target.actionKey)
         ) {
           return false
         }

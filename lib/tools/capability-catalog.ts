@@ -1,4 +1,4 @@
-import { formatMcpToolName } from "@/lib/mcp/contracts"
+import { formatMcpToolName, isCompactMcpAction } from "@/lib/mcp/contracts"
 import {
   isCapabilityDeveloperKeyEligible,
   isCapabilityOAuthEligible,
@@ -348,6 +348,12 @@ export function buildActiveCapabilityCatalog(
       if (!capability || !isValidCapabilityMajor(capability.major)) continue
       const key = formatCapabilityKey(capability)
       const wireName = formatMcpToolName(toolKey, action.key)
+      // Exclude redundant legacy actions from default UI wireNames/toolCount so
+      // Settings and OAuth Consent match compact tools/list without dropping
+      // legacy capability keys needed for backward-compatible tools/call.
+      const compactWireNames = isCompactMcpAction(toolKey, action.key)
+        ? [wireName]
+        : []
       const capOAuthEligible = isCapabilityOAuthEligible(capability)
       const capDevKeyEligible = isCapabilityDeveloperKeyEligible(capability)
       const existing = byKey.get(key)
@@ -360,7 +366,7 @@ export function buildActiveCapabilityCatalog(
           minimumRole: capability.minimumRole,
           toolKeys: new Set([toolKey]),
           actionKeys: new Set([action.key]),
-          wireNames: new Set([wireName]),
+          wireNames: new Set(compactWireNames),
           legacyOAuth: capability.legacyOAuth,
           legacyDeveloperKey: capability.legacyDeveloperKey,
           oauthEligible: capOAuthEligible,
@@ -369,7 +375,9 @@ export function buildActiveCapabilityCatalog(
       } else {
         existing.toolKeys.add(toolKey)
         existing.actionKeys.add(action.key)
-        existing.wireNames.add(wireName)
+        for (const compactWireName of compactWireNames) {
+          existing.wireNames.add(compactWireName)
+        }
         if (capability.boundary === "destructive") {
           existing.boundary = "destructive"
         }

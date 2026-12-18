@@ -138,7 +138,7 @@ describe("Standalone MCP OAuth consent UI components", () => {
       })
     ).toBe(15)
 
-    // Write mode selects all 21 OAuth-eligible read + mutate capabilities (59 OWNER tools).
+    // Write mode selects all 21 OAuth-eligible read + mutate capabilities (41 compact OWNER tools).
     const initialWrite = getDefaultConsentCapabilityKeys(caps, "write")
     expect(initialWrite).toEqual(caps.map((c) => c.key))
     expect(initialWrite).toHaveLength(21)
@@ -167,7 +167,7 @@ describe("Standalone MCP OAuth consent UI components", () => {
         surface: "oauth",
         role: "OWNER",
       })
-    ).toBe(59)
+    ).toBe(41)
 
     for (const defaultEnabledKey of [
       "assessment.bank.author@1",
@@ -236,7 +236,7 @@ describe("Standalone MCP OAuth consent UI components", () => {
       "study.create@1",
     ])
 
-    // Fresh ConsentFlow in Write mode pre-selects all 21 OAuth-eligible groups (59 tools)
+    // Fresh ConsentFlow in Write mode pre-selects all 21 OAuth-eligible groups (41 compact tools)
     // and continues excluding legacy/destructive scopes.
     const freshWriteHtml = renderToStaticMarkup(
       <ConsentFlow consent={makeConsent({ availableCapabilities: caps })} />
@@ -251,7 +251,7 @@ describe("Standalone MCP OAuth consent UI components", () => {
     expect(freshSubmitted).not.toContain("assessment.publish.legacy@1")
     expect(freshSubmitted).not.toContain("assessment.remove@1")
     expect(freshSubmitted).not.toContain("study.remove@1")
-    expect(freshWriteHtml).toContain("21 groups · 59 tools")
+    expect(freshWriteHtml).toContain("21 groups · 41 tools")
 
     // Existing read-only connection rendered by ConsentFlow starts with Read defaults only.
     const existingReadConsent = makeConsent({ availableCapabilities: caps })
