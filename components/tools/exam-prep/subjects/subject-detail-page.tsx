@@ -31,6 +31,7 @@ export function SubjectDetailPage({
   subject,
   assessmentData,
   localDate,
+  canWrite = false,
   initialNavigationTarget = null,
 }: {
   workspaceSlug: string
@@ -38,6 +39,7 @@ export function SubjectDetailPage({
   subject: SubjectWithRelations
   assessmentData: Promise<SubjectAssessmentData>
   localDate: string
+  canWrite?: boolean
   initialNavigationTarget?: NavigationTarget | null
 }) {
   return (
@@ -49,6 +51,7 @@ export function SubjectDetailPage({
         workspaceSlug={workspaceSlug}
         examId={examId}
         localDate={localDate}
+        canWrite={canWrite}
         initialNavigationTarget={initialNavigationTarget}
       />
     </SubjectProgressProvider>
@@ -59,11 +62,13 @@ function SubjectDetailContent({
   workspaceSlug,
   examId,
   localDate,
+  canWrite,
   initialNavigationTarget,
 }: {
   workspaceSlug: string
   examId: string
   localDate: string
+  canWrite: boolean
   initialNavigationTarget: NavigationTarget | null
 }) {
   const { subject } = useSubjectProgress()
@@ -125,6 +130,7 @@ function SubjectDetailContent({
         workspaceSlug={workspaceSlug}
         examId={examId}
         subject={subject}
+        canWrite={canWrite}
       />
 
       <div className="grid items-stretch gap-4 md:grid-cols-2 md:gap-6">

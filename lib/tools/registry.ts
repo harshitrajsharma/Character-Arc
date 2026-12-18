@@ -5,6 +5,7 @@ import {
   examPrepCapabilities,
   examPrepCompleteLoopCapabilities,
   examPrepConsolidatedCapabilities,
+  examPrepSubjectManagementCapabilities,
 } from "./definitions/exam-prep/capabilities"
 import { goalsPathsCapabilities } from "./definitions/goals-paths/capabilities"
 import {
@@ -17,7 +18,10 @@ import {
   examPrepAuthoringManifest,
   examPrepCompleteLoopManifest,
 } from "@/lib/tools/definitions/exam-prep/authoring-manifest"
-import { examPrepConsolidatedManifest } from "@/lib/tools/definitions/exam-prep/consolidated-manifest"
+import {
+  examPrepConsolidatedManifest,
+  examPrepSubjectManagementManifest,
+} from "@/lib/tools/definitions/exam-prep/consolidated-manifest"
 import { examPrepManifest } from "@/lib/tools/definitions/exam-prep/manifest"
 import { goalsPathsManifest } from "@/lib/tools/definitions/goals-paths/manifest"
 import {
@@ -30,7 +34,10 @@ import { isToolPaused } from "@/lib/tools/availability"
 
 const firstPartyManifests = new Map([
   [goalsPathsManifest.tool.key, goalsPathsManifest],
-  [examPrepConsolidatedManifest.tool.key, examPrepConsolidatedManifest],
+  [
+    examPrepSubjectManagementManifest.tool.key,
+    examPrepSubjectManagementManifest,
+  ],
   [mockTestsConsolidatedManifest.tool.key, mockTestsConsolidatedManifest],
 ])
 
@@ -81,6 +88,11 @@ const releaseArtifacts = [
     manifest: examPrepConsolidatedManifest,
     capabilities: examPrepConsolidatedCapabilities,
     handlerVersion: "1.15.0",
+  },
+  {
+    manifest: examPrepSubjectManagementManifest,
+    capabilities: examPrepSubjectManagementCapabilities,
+    handlerVersion: "1.16.0",
   },
   {
     manifest: mockTestsManifest,
@@ -149,6 +161,10 @@ const REVIEWED_RELEASE_TRANSITIONS: Readonly<
     ["1.12.0", "1.15.0"],
     ["1.13.0", "1.15.0"],
     ["1.14.0", "1.15.0"],
+    ["1.12.0", "1.16.0"],
+    ["1.13.0", "1.16.0"],
+    ["1.14.0", "1.16.0"],
+    ["1.15.0", "1.16.0"],
   ],
 }
 

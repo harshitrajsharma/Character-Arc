@@ -200,6 +200,7 @@ export default async function SubjectPage({
         subject={subjectWithRelations}
         assessmentData={assessmentData}
         localDate={localDate}
+        canWrite={workspace.role !== "VIEWER"}
         initialNavigationTarget={initialNavigationTarget}
       />
     </main>

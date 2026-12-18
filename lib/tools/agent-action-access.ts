@@ -563,6 +563,7 @@ export async function assertAgentActionAccess(
   // Cascading syllabus removal must not be a way around a descendant's flag.
   if (
     scope.actionKey === "exam.delete" ||
+    scope.actionKey === "subject.delete" ||
     scope.actionKey === "chapter.delete"
   ) {
     const parentEdge = (
@@ -585,13 +586,23 @@ export async function assertAgentActionAccess(
       workspaceId,
       ...chapter,
     })
+    const subjectChapter = parentEdge("exam-prep.subject-has-chapter", {
+      id: String(values.subjectId),
+      workspaceId,
+    })
+    const subjectTopic = parentEdge("exam-prep.chapter-has-topic", {
+      workspaceId,
+      ...subjectChapter,
+    })
     const descendant =
       scope.actionKey === "exam.delete"
         ? { OR: [subject, chapter, topic] }
-        : parentEdge("exam-prep.chapter-has-topic", {
-            id: String(values.chapterId),
-            workspaceId,
-          })
+        : scope.actionKey === "subject.delete"
+          ? { OR: [subjectChapter, subjectTopic] }
+          : parentEdge("exam-prep.chapter-has-topic", {
+              id: String(values.chapterId),
+              workspaceId,
+            })
     const hiddenDescendant = await db.block.findFirst({
       where: { workspaceId, allowAgentAccess: false, ...descendant },
       select: { id: true },

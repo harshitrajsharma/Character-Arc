@@ -271,6 +271,8 @@ async function getExamDashboardChapters(
 type SubjectBlockRow = {
   id: string
   title: string
+  summary?: string | null
+  revision?: number | bigint
   properties: unknown
   status: string
   archivedAt: Date | null
@@ -385,6 +387,8 @@ function buildSubjectWithRelationsBase({
   return {
     id: subj.id,
     name: subj.title,
+    summary: subj.summary ?? null,
+    ...(subj.revision !== undefined ? { revision: Number(subj.revision) } : {}),
     weightage: Number(examSubjectConfig?.weightage ?? 0),
     isRequired: examSubjectConfig?.isRequired ?? true,
     expectedMarks: null,
@@ -565,6 +569,8 @@ export async function getExamsDashboardSubjectsBatch(
       select: {
         id: true,
         title: true,
+        summary: true,
+        revision: true,
         properties: true,
         status: true,
         archivedAt: true,
@@ -700,6 +706,8 @@ export const getExamDashboardData = cache(
           select: {
             id: true,
             title: true,
+            summary: true,
+            revision: true,
             properties: true,
             status: true,
             archivedAt: true,
@@ -887,6 +895,8 @@ export const getExamDashboardData = cache(
       return withCalculatedSubjectProgress({
         id: subj.id,
         name: subj.title,
+        summary: subj.summary ?? null,
+        revision: Number(subj.revision),
         weightage: Number(subjectRel.examSubject?.weightage ?? 0),
         isRequired: subjectRel.examSubject?.isRequired ?? true,
         expectedMarks: null,
@@ -997,6 +1007,8 @@ export async function getSubjectDashboardData(
     select: {
       id: true,
       title: true,
+      summary: true,
+      revision: true,
       properties: true,
       position: true,
       createdAt: true,
@@ -1096,6 +1108,8 @@ export async function getSubjectDashboardData(
   return withCalculatedSubjectProgress({
     id: subject.id,
     name: subject.title,
+    summary: subject.summary ?? null,
+    revision: Number(subject.revision),
     // This legacy non-exam-scoped query cannot choose a relation-specific
     // weightage. Exam-scoped routes use getExamSubjectDashboardData instead.
     weightage: 0,
@@ -1244,6 +1258,8 @@ export const getExamSubjectDashboardData = cache(
         select: {
           id: true,
           title: true,
+          summary: true,
+          revision: true,
           properties: true,
           position: true,
           workspaceId: true,
@@ -1392,6 +1408,8 @@ export const getExamSubjectDashboardData = cache(
   return withCalculatedSubjectProgress({
     id: subject.id,
     name: subject.title,
+    summary: subject.summary ?? null,
+    revision: Number(subject.revision),
     weightage: relationConfig?.weightage ? Number(relationConfig.weightage) : 0,
     isRequired: relationConfig?.isRequired ?? true,
     expectedMarks: null,
@@ -1556,6 +1574,8 @@ export async function getSubjectForSettings(
     select: {
       id: true,
       title: true,
+      summary: true,
+      revision: true,
       properties: true,
       position: true,
       createdAt: true,
@@ -1593,6 +1613,8 @@ export async function getSubjectForSettings(
   return {
     id: subject.id,
     name: subject.title,
+    summary: subject.summary ?? null,
+    revision: Number(subject.revision),
     // Subject settings are shared across exams, so they deliberately do not
     // expose a relation-specific weightage.
     weightage: 0,

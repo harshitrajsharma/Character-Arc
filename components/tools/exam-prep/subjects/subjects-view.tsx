@@ -54,6 +54,7 @@ interface SubjectsViewProps {
   workspaceSlug: string
   examId: string
   subjects: SubjectOverview[]
+  canWrite?: boolean
 }
 
 type SubjectFilter = SubjectCategory | "all"
@@ -62,6 +63,7 @@ export function SubjectsView({
   workspaceSlug,
   examId,
   subjects,
+  canWrite = false,
 }: SubjectsViewProps) {
   const [searchQuery, setSearchQuery] = useState("")
   const [activeTab, setActiveTab] = useState<SubjectFilter>("all")
@@ -248,6 +250,7 @@ export function SubjectsView({
               workspaceSlug={workspaceSlug}
               examId={examId}
               subject={subject}
+              canWrite={canWrite}
               disabled={isSavingOrder || sectionSubjects.length < 2}
               shouldSuppressNavigation={shouldSuppressSubjectNavigation}
             />

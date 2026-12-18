@@ -294,3 +294,124 @@ export const examPrepConsolidatedManifest = parseToolManifest({
     },
   ],
 })
+
+export const examPrepSubjectManagementManifest = parseToolManifest({
+  ...examPrepConsolidatedManifest,
+  release: {
+    version: "1.16.0",
+    schemaVersion: 1,
+  },
+  actions: [
+    ...examPrepConsolidatedManifest.actions.map((action) => {
+      if (action.key === "study.update") {
+        const schema = action.inputSchema as {
+          properties: Record<string, unknown>
+        }
+        return {
+          ...action,
+          description:
+            "Update exam details, exam settings, shared subject metadata or per-exam weightage, subject progress targets, or detach a subject using target.",
+          inputSchema: {
+            ...action.inputSchema,
+            properties: {
+              ...schema.properties,
+              target: {
+                type: "string",
+                enum: [
+                  "exam",
+                  "exam_settings",
+                  "subject",
+                  "subject_settings",
+                  "detach_subject",
+                ],
+              },
+              weightage: { type: "number", minimum: 0, maximum: 100 },
+              expectedRevision: { type: "integer", minimum: 1 },
+            },
+          },
+        }
+      }
+      if (action.key === "study.delete") {
+        const schema = action.inputSchema as {
+          properties: Record<string, unknown>
+        }
+        return {
+          ...action,
+          description:
+            "Archive or delete an exam, subject, chapter, topic, uncompleted scheduled test, or manual test record using entity.",
+          inputSchema: {
+            ...action.inputSchema,
+            properties: {
+              ...schema.properties,
+              entity: {
+                type: "string",
+                enum: [
+                  "exam",
+                  "subject",
+                  "chapter",
+                  "topic",
+                  "scheduled_test",
+                  "test_record",
+                ],
+              },
+              subjectId: { type: "string", format: "uuid" },
+            },
+          },
+        }
+      }
+      return action
+    }),
+    {
+      key: "subject.update",
+      name: "Update subject",
+      description:
+        "Update a shared subject's title or summary, or update its weightage within a specific exam.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["subjectId"],
+        properties: {
+          subjectId: { type: "string", format: "uuid" },
+          title: { type: "string", minLength: 1, maxLength: 120 },
+          summary: { type: ["string", "null"], maxLength: 4000 },
+          examId: { type: "string", format: "uuid" },
+          weightage: { type: "number", minimum: 0, maximum: 100 },
+          expectedRevision: { type: "integer", minimum: 1 },
+        },
+      },
+      output: {
+        rootBlockTypeKey: "exam-prep.subject",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: ["exam-prep.subject"],
+      },
+    },
+    {
+      key: "subject.delete",
+      name: "Delete subject",
+      description:
+        "Archive a workspace subject, archive its exclusive syllabus tree, and unlink it from attached exams.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["subjectId"],
+        properties: {
+          subjectId: { type: "string", format: "uuid" },
+          expectedRevision: { type: "integer", minimum: 1 },
+        },
+      },
+      output: {
+        rootBlockTypeKey: "exam-prep.subject",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: [
+          "exam-prep.subject",
+          "exam-prep.chapter",
+          "exam-prep.topic",
+        ],
+      },
+    },
+  ],
+})

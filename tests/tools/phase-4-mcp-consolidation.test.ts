@@ -55,6 +55,8 @@ mock.module("@/lib/tools/exam-prep-handlers", () => ({
   executeExamPrepExamUpdateSettings: fakeHandler("exam.update-settings"),
   executeExamPrepDeleteExam: fakeHandler("exam.delete"),
   executeExamPrepCreateSubject: fakeHandler("subject.create"),
+  executeExamPrepUpdateSubject: fakeHandler("subject.update"),
+  executeExamPrepDeleteSubject: fakeHandler("subject.delete"),
   createExamPrepExamSubjectExecutor: (op: string) =>
     fakeHandler(`exam.${op}-subject`),
   executeExamPrepCreateChapter: fakeHandler("chapter.create"),
@@ -241,7 +243,7 @@ const ASSESSMENT_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 const ATTEMPT_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 const QUESTION_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 
-const examRelease115 = getTrustedToolRelease("core.exam-prep", "1.15.0")!
+const examRelease116 = getTrustedToolRelease("core.exam-prep", "1.16.0")!
 const mockRelease170 = getTrustedToolRelease("core.mock-tests", "1.7.0")!
 
 let allowAccessBlocks = new Set<string>()
@@ -294,7 +296,7 @@ const txMock = {
     ],
     findUnique: async ({ where }: { where: { id: string } }) => {
       const release =
-        where.id === EXAM_INST_ID ? examRelease115 : mockRelease170
+        where.id === EXAM_INST_ID ? examRelease116 : mockRelease170
       const toolKey = release.manifest.tool.key
       return {
         id: where.id,
@@ -585,6 +587,18 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
         "exam.update-settings",
       ],
       [
+        "subject",
+        {
+          subjectId: SUBJECT_ID,
+          title: "Operating Systems",
+          summary: "Processes & scheduling",
+          examId: EXAM_ID,
+          weightage: 25,
+          expectedRevision: 2,
+        },
+        "subject.update",
+      ],
+      [
         "subject_settings",
         {
           subjectId: SUBJECT_ID,
@@ -728,6 +742,11 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
 
     const studyDeleteCases = [
       ["exam", { examId: EXAM_ID }, "exam.delete"],
+      [
+        "subject",
+        { subjectId: SUBJECT_ID, expectedRevision: 3 },
+        "subject.delete",
+      ],
       ["chapter", { chapterId: CHAPTER_ID }, "chapter.delete"],
       ["topic", { topicId: TOPIC_ID }, "topic.delete"],
       [

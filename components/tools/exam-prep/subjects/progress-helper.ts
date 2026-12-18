@@ -15,7 +15,7 @@ export interface CanonicalSubjectProgress {
 
 export type SubjectOverview = Pick<
   SubjectWithRelations,
-  "id" | "name" | "weightage"
+  "id" | "name" | "weightage" | "summary" | "revision"
 > & {
   chapterCount: number
   topicCount: number
@@ -28,6 +28,8 @@ export function getSubjectOverview(
   return {
     id: subject.id,
     name: subject.name,
+    summary: subject.summary ?? null,
+    revision: subject.revision,
     weightage: subject.weightage,
     chapterCount: subject.chapterCount ?? subject.chapters?.length ?? 0,
     topicCount:

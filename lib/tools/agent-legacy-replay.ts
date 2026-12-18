@@ -13,7 +13,9 @@ const legacyActions = new Set([
   "exam.update-settings",
   "exam.delete",
   "subject.create",
+  "subject.update",
   "subject.update-settings",
+  "subject.delete",
   "exam.attach-subject",
   "exam.detach-subject",
   "chapter.create",
@@ -34,6 +36,7 @@ const legacyActions = new Set([
 
 const receiptOnlyActions = new Set([
   "exam.delete",
+  "subject.delete",
   "chapter.delete",
   "topic.delete",
   "exam.detach-subject",

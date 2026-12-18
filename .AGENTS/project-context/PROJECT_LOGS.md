@@ -17,6 +17,20 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-18 — Subject Edit, Detach & Delete Across Web UI + `core.exam-prep@1.16.0` (`main`)
+
+- **Problem & Goal**: Shared subjects lacked first-class Web UI controls and MCP actions to edit subject identity/weightage, detach from a single exam, or delete/archive cleanly across the workspace while keeping all prior release artifacts immutable and keeping compact MCP discovery at 23 tools (`9` Exam Prep + `14` Mock Tests).
+- **Backend & `core.exam-prep@1.16.0`**:
+  - Added transactional handlers `executeExamPrepUpdateSubject` (`subject.update`) and `executeExamPrepDeleteSubject` (`subject.delete`) in `lib/tools/exam-prep-handlers.ts`, preserving `expectedRevision` optimistic locking (`Number(subject.revision)`), shared `Block.title`/`summary` updates + per-exam `ExamSubjectConfig.weightage` upserts, cascading soft-archive (`ARCHIVED` + `archivedAt`) of exclusive chapter/topic subtrees, cleanup of uncompleted `ScheduledTest`s, and `allowAgentAccess: false` descendant guards in `lib/tools/agent-action-access.ts` plus receipt-only replay registration in `lib/tools/agent-legacy-replay.ts`.
+  - Appended `examPrepSubjectManagementCapabilities` and `examPrepSubjectManagementManifest` (`core.exam-prep@1.16.0`, `49` actions) with zero edits to prior manifests/capabilities (`1.12.0`–`1.15.0`, `1.4.0`–`1.7.0`), registered `1.16.0` with `1.12.0/1.13.0/1.14.0/1.15.0 <-> 1.16.0` transitions in `lib/tools/registry.ts`, appended its SHA-256 fingerprint to `lib/tools/trusted-release-fingerprints.json`, extended `study.update` (`target: "subject"`) and `study.delete` (`entity: "subject"`) dispatch in `lib/tools/execute-tool-action.ts`, and mapped `subject.update`/`subject.delete` in `MCP_ACTION_REPLACEMENTS` (`lib/mcp/contracts.ts`, `62` entries) so compact discovery stays at `23` tools (`LEGACY_COMPAT` unchanged at `legacyOAuth: null`, `legacyDeveloperKey: false`).
+- **Web Server Actions & UI**:
+  - Added `updateSubjectAction`, `detachSubjectAction`, and `deleteSubjectAction` in `lib/tools/exam-prep/actions/subject-actions.ts` with `requireWritableSubjectContext` (`VIEWER` blocked) and path revalidation across home, exam-prep home, exam detail, and subject detail routes.
+  - Added `SubjectManagementActions` (`components/tools/exam-prep/subjects/subject-management-actions.tsx`) with hover/focus desktop icon pill + `md:hidden` mobile menu, Edit `Dialog`, and `Remove from exam` / `Delete subject` `AlertDialog` confirmations; wired `summary`, `revision`, and `canWrite` (`workspace.role !== "VIEWER"`) through `dashboard-queries.ts`, `SubjectCard` (sibling outside `<BreadcrumbLink className="relative block h-full overflow-hidden ...">`, non-overlapping `{overall}%` badge), `SortableSubjectCard`, `SubjectsView`, `SubjectHeader`, `SubjectDetailPage`, and exam/subject App Router pages.
+- **Verification**:
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 11 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `841 pass, 0 fail`, `5714 expect() calls` across `125` files, including new `tests/tools/subject-management.test.ts` and `tests/tools/subject-management-ui.test.tsx`).
+  - Targeted ESLint on touched `scripts/` and `tests/` files: passed with exit code `0`.
+  - `npm run build`: succeeded (`18/18` static pages generated, TypeScript clean).
+
 ### 2026-12-18 — Short Compact MCP Wire Names, Metadata & Query Ergonomics (`main`)
 
 - **Context & Motivation**: Fixed MCP client tool-name length compatibility (`<= 22` chars on compact discovery), stale `initialize` startup `instructions`, missing `serverInfo.icons`, view-specific `limit`/`cursor` rejection on non-paginated consolidated query views, missing-`stage` error messaging on `exam_weak_topics`, and inflated raw action counts in Settings tool inventory—without modifying any immutable tool manifest, capability map, or `trusted-release-fingerprints.json`.

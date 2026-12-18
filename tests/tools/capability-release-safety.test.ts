@@ -47,6 +47,7 @@ describe("Phase 1 capability and release integrity", () => {
       ["1.13.0", 41],
       ["1.14.0", 41],
       ["1.15.0", 47],
+      ["1.16.0", 49],
       ["1.4.0", 24],
       ["1.4.1", 24],
       ["1.5.0", 28],
@@ -55,18 +56,48 @@ describe("Phase 1 capability and release integrity", () => {
     ])
     const consolidatedCaps = artifacts
       .filter(({ manifest }) =>
-        ["1.15.0", "1.7.0"].includes(manifest.release.version)
+        ["1.15.0", "1.16.0", "1.7.0"].includes(manifest.release.version)
       )
       .flatMap(({ capabilities }) => Object.values(capabilities))
     expect(
       consolidatedCaps.filter((action) => action.legacyOAuth === "read")
-    ).toHaveLength(13)
+    ).toHaveLength(19)
     expect(
       consolidatedCaps.filter((action) => action.legacyOAuth === "write")
-    ).toHaveLength(8)
+    ).toHaveLength(11)
     expect(
       consolidatedCaps.filter((action) => action.legacyDeveloperKey)
-    ).toHaveLength(64)
+    ).toHaveLength(103)
+    const release116 = artifacts.find(
+      ({ manifest }) =>
+        manifest.tool.key === "core.exam-prep" &&
+        manifest.release.version === "1.16.0"
+    )!
+    const release116Caps = Object.values(release116.capabilities)
+    expect(
+      release116Caps.filter((action) => action.legacyOAuth === "read")
+    ).toHaveLength(6)
+    expect(
+      release116Caps.filter((action) => action.legacyOAuth === "write")
+    ).toHaveLength(3)
+    expect(
+      release116Caps.filter((action) => action.legacyDeveloperKey)
+    ).toHaveLength(39)
+    expect(release116.capabilities["subject.update"]).toMatchObject({
+      id: "study.syllabus.edit",
+      legacyOAuth: null,
+      legacyDeveloperKey: false,
+      oauthEligible: true,
+      developerKeyEligible: true,
+    })
+    expect(release116.capabilities["subject.delete"]).toMatchObject({
+      id: "study.remove",
+      boundary: "destructive",
+      legacyOAuth: null,
+      legacyDeveloperKey: false,
+      oauthEligible: false,
+      developerKeyEligible: true,
+    })
     const caps = artifacts
       .filter(({ manifest }) =>
         ["1.12.0", "1.4.0"].includes(manifest.release.version)

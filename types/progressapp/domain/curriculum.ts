@@ -73,6 +73,8 @@ export interface ChapterWithRelations extends BaseChapter {
 export interface Subject {
   id: string
   name: string
+  summary?: string | null
+  revision?: number
   weightage: number
   /** Whether this subject is required in its current exam relation. */
   isRequired?: boolean

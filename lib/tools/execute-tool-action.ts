@@ -38,6 +38,8 @@ import {
   executeExamPrepExamUpdateSettings,
   executeExamPrepDeleteExam,
   executeExamPrepCreateSubject,
+  executeExamPrepUpdateSubject,
+  executeExamPrepDeleteSubject,
   createExamPrepExamSubjectExecutor,
   executeExamPrepCreateChapter,
   executeExamPrepCreateTopic,
@@ -586,6 +588,20 @@ for (const [actionKey, prefix] of [
     },
   })
 }
+for (const [key, binding] of [...handlers.entries()]) {
+  if (key.startsWith("core.exam-prep@1.15.0:")) {
+    const actionKey = key.slice("core.exam-prep@1.15.0:".length)
+    handlers.set(`core.exam-prep@1.16.0:${actionKey}`, binding)
+  }
+}
+handlers.set("core.exam-prep@1.16.0:subject.update", {
+  handlerVersion: "exam-prep.subject.update.v1",
+  execute: executeExamPrepUpdateSubject,
+})
+handlers.set("core.exam-prep@1.16.0:subject.delete", {
+  handlerVersion: "exam-prep.subject.delete.v1",
+  execute: executeExamPrepDeleteSubject,
+})
 for (const actionKey of [
   "assessment.list",
   "question.list",
@@ -713,6 +729,7 @@ const CONSOLIDATED_DISPATCH: Readonly<
     targets: {
       exam: "exam.update",
       exam_settings: "exam.update-settings",
+      subject: "subject.update",
       subject_settings: "subject.update-settings",
       detach_subject: "exam.detach-subject",
     },
@@ -740,6 +757,7 @@ const CONSOLIDATED_DISPATCH: Readonly<
     discriminator: "entity",
     targets: {
       exam: "exam.delete",
+      subject: "subject.delete",
       chapter: "chapter.delete",
       topic: "topic.delete",
       scheduled_test: "scheduled-test.delete",

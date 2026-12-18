@@ -649,6 +649,495 @@ export async function executeExamPrepCreateSubject(
   }
 }
 
+export async function executeExamPrepUpdateSubject(
+  input: ExecuteToolActionInput,
+  principal: ToolExecutionPrincipal,
+  handlerVersion: string
+): Promise<ToolActionResult> {
+  const actorId = principal.actorId
+  if (!actorId) {
+    throw new ToolActionExecutionError(
+      "Workspace write access is required.",
+      "FORBIDDEN"
+    )
+  }
+
+  const actionInput = input.input as {
+    subjectId: string
+    title?: string
+    summary?: string | null
+    examId?: string
+    weightage?: number
+    expectedRevision?: number
+  }
+  const hasUpdatableField =
+    actionInput.title !== undefined ||
+    actionInput.summary !== undefined ||
+    actionInput.weightage !== undefined
+  if (!hasUpdatableField) {
+    throw new ToolActionExecutionError(
+      "Provide at least one field (title, summary, or weightage) to update.",
+      "INVALID_INPUT"
+    )
+  }
+  if (actionInput.weightage !== undefined && !actionInput.examId) {
+    throw new ToolActionExecutionError(
+      "examId is required when updating weightage.",
+      "INVALID_INPUT"
+    )
+  }
+  const nextTitleInput =
+    actionInput.title !== undefined ? actionInput.title.trim() : undefined
+  if (
+    nextTitleInput !== undefined &&
+    (!nextTitleInput || nextTitleInput.length > 120)
+  ) {
+    throw new ToolActionExecutionError(
+      "Subject title must be between 1 and 120 characters.",
+      "INVALID_INPUT"
+    )
+  }
+
+  const runId = crypto.randomUUID()
+
+  try {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
+      const installation = await tx.toolInstallation.findFirstOrThrow({
+        where: {
+          id: input.installationId,
+          workspaceId: input.workspaceId,
+          status: "ACTIVE",
+        },
+        include: { toolRelease: true },
+      })
+
+      const subject = await tx.block.findFirst({
+        where: {
+          id: actionInput.subjectId,
+          workspaceId: input.workspaceId,
+          originToolInstallationId: input.installationId,
+          status: BlockStatus.ACTIVE,
+          archivedAt: null,
+          blockType: { key: "exam-prep.subject" },
+        },
+        select: { id: true, title: true, summary: true, revision: true },
+      })
+      if (!subject) {
+        throw new ToolActionExecutionError(
+          "The selected subject is unavailable.",
+          "NOT_AVAILABLE"
+        )
+      }
+      if (
+        actionInput.expectedRevision !== undefined &&
+        Number(subject.revision) !== actionInput.expectedRevision
+      ) {
+        throw new ToolActionExecutionError(
+          "This subject changed before your update. Reload and try again.",
+          "REVISION_CONFLICT"
+        )
+      }
+
+      let examSubjectRelationId: string | null = null
+      if (actionInput.weightage !== undefined && actionInput.examId) {
+        const relationType = await tx.blockRelationType.findUniqueOrThrow({
+          where: { key: "exam-prep.exam-has-subject" },
+        })
+        const relation = await tx.blockRelation.findFirst({
+          where: {
+            workspaceId: input.workspaceId,
+            relationTypeId: relationType.id,
+            fromBlockId: actionInput.examId,
+            toBlockId: subject.id,
+            fromBlock: {
+              workspaceId: input.workspaceId,
+              originToolInstallationId: input.installationId,
+              status: BlockStatus.ACTIVE,
+              archivedAt: null,
+              blockType: { key: "exam-prep.exam" },
+            },
+          },
+          select: { id: true },
+        })
+        if (!relation) {
+          throw new ToolActionExecutionError(
+            "This subject is not attached to the selected exam.",
+            "NOT_AVAILABLE"
+          )
+        }
+        examSubjectRelationId = relation.id
+      }
+
+      const run = await tx.toolRun.create({
+        data: {
+          id: runId,
+          workspaceId: input.workspaceId,
+          installationId: input.installationId,
+          toolReleaseId: installation.toolReleaseId,
+          actorId,
+          actionKey: "subject.update",
+          handlerVersion,
+          invocationSource: principal.invocationSource,
+          credentialId: principal.credential?.id,
+          credentialSource: principal.credential?.source,
+          status: ToolRunStatus.RUNNING,
+          idempotencyKey: input.idempotencyKey,
+          inputHash: hashInput(actionInput),
+          manifestHash: hashInput(installation.toolRelease.manifest),
+          startedAt: new Date(),
+          payload: {
+            create: {
+              input: actionInput as Prisma.InputJsonValue,
+            },
+          },
+        },
+      })
+
+      const resolvedTitle = nextTitleInput ?? subject.title
+      const resolvedSummary =
+        actionInput.summary !== undefined
+          ? typeof actionInput.summary === "string"
+            ? actionInput.summary.trim() || null
+            : null
+          : subject.summary
+
+      await tx.block.update({
+        where: { id: subject.id },
+        data: {
+          title: resolvedTitle,
+          summary: resolvedSummary,
+          revision: { increment: 1 },
+        },
+      })
+
+      if (actionInput.weightage !== undefined && examSubjectRelationId) {
+        await tx.examSubjectConfig.upsert({
+          where: { relationId: examSubjectRelationId },
+          update: { weightage: actionInput.weightage },
+          create: {
+            relationId: examSubjectRelationId,
+            workspaceId: input.workspaceId,
+            weightage: actionInput.weightage,
+          },
+        })
+      }
+
+      const nextRevision = Number(subject.revision) + 1
+      const output = {
+        rootBlockId: subject.id,
+        createdBlockIds: [],
+        evidenceIds: [],
+        data: {
+          subjectId: subject.id,
+          title: resolvedTitle,
+          summary: resolvedSummary,
+          revision: nextRevision,
+          ...(actionInput.weightage !== undefined
+            ? { weightage: actionInput.weightage }
+            : {}),
+        },
+      }
+      const completed = await tx.toolRun.update({
+        where: { id: run.id },
+        data: {
+          status: ToolRunStatus.SUCCEEDED,
+          completedAt: new Date(),
+          payload: {
+            update: {
+              output,
+            },
+          },
+        },
+      })
+      return { run: completed, data: output.data }
+    })
+
+    return {
+      runId: result.run.id,
+      status: "succeeded",
+      rootBlockId: actionInput.subjectId,
+      createdBlockIds: [],
+      evidenceIds: [],
+      data: result.data,
+    }
+  } catch (error: any) {
+    if (error instanceof ToolActionExecutionError) throw error
+    throw new ToolActionExecutionError(
+      error?.message || "Failed to update subject.",
+      "RUN_FAILED"
+    )
+  }
+}
+
+export async function executeExamPrepDeleteSubject(
+  input: ExecuteToolActionInput,
+  principal: ToolExecutionPrincipal,
+  handlerVersion: string
+): Promise<ToolActionResult> {
+  const actorId = principal.actorId
+  if (!actorId) {
+    throw new ToolActionExecutionError(
+      "Workspace write access is required.",
+      "FORBIDDEN"
+    )
+  }
+
+  const actionInput = input.input as {
+    subjectId: string
+    expectedRevision?: number
+  }
+  const runId = crypto.randomUUID()
+
+  try {
+    const result = await withExamPrepSerializableTransaction(input, async (tx) => {
+      const installation = await tx.toolInstallation.findFirstOrThrow({
+        where: {
+          id: input.installationId,
+          workspaceId: input.workspaceId,
+          status: "ACTIVE",
+        },
+        include: { toolRelease: true },
+      })
+      const [examSubjectType, subjectChapterType, chapterTopicType] =
+        await Promise.all([
+          tx.blockRelationType.findUniqueOrThrow({
+            where: { key: "exam-prep.exam-has-subject" },
+          }),
+          tx.blockRelationType.findUniqueOrThrow({
+            where: { key: "exam-prep.subject-has-chapter" },
+          }),
+          tx.blockRelationType.findUniqueOrThrow({
+            where: { key: "exam-prep.chapter-has-topic" },
+          }),
+        ])
+
+      const subject = await tx.block.findFirst({
+        where: {
+          id: actionInput.subjectId,
+          workspaceId: input.workspaceId,
+          originToolInstallationId: input.installationId,
+          status: BlockStatus.ACTIVE,
+          archivedAt: null,
+          blockType: { key: "exam-prep.subject" },
+        },
+        select: { id: true, revision: true },
+      })
+      if (!subject) {
+        throw new ToolActionExecutionError(
+          "The selected subject is unavailable.",
+          "NOT_AVAILABLE"
+        )
+      }
+      if (
+        actionInput.expectedRevision !== undefined &&
+        Number(subject.revision) !== actionInput.expectedRevision
+      ) {
+        throw new ToolActionExecutionError(
+          "This subject changed before your update. Reload and try again.",
+          "REVISION_CONFLICT"
+        )
+      }
+
+      const run = await tx.toolRun.create({
+        data: {
+          id: runId,
+          workspaceId: input.workspaceId,
+          installationId: input.installationId,
+          toolReleaseId: installation.toolReleaseId,
+          actorId,
+          actionKey: "subject.delete",
+          handlerVersion,
+          invocationSource: principal.invocationSource,
+          credentialId: principal.credential?.id,
+          credentialSource: principal.credential?.source,
+          status: ToolRunStatus.RUNNING,
+          idempotencyKey: input.idempotencyKey,
+          inputHash: hashInput(actionInput),
+          manifestHash: hashInput(installation.toolRelease.manifest),
+          startedAt: new Date(),
+          payload: {
+            create: {
+              input: actionInput as Prisma.InputJsonValue,
+            },
+          },
+        },
+      })
+
+      const archivedAt = new Date()
+
+      await tx.scheduledTest.updateMany({
+        where: {
+          workspaceId: input.workspaceId,
+          installationId: input.installationId,
+          subjectId: subject.id,
+          status: { in: ["PLANNED", "SCHEDULED"] },
+        },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: archivedAt,
+          cancellationReason: "Subject archived",
+          revision: { increment: 1 },
+        },
+      })
+      await tx.scheduledTest.deleteMany({
+        where: {
+          workspaceId: input.workspaceId,
+          installationId: input.installationId,
+          subjectId: subject.id,
+          status: { in: ["PLANNED", "SCHEDULED", "CANCELLED"] },
+        },
+      })
+
+      await tx.blockRelation.deleteMany({
+        where: {
+          workspaceId: input.workspaceId,
+          relationTypeId: examSubjectType.id,
+          toBlockId: subject.id,
+        },
+      })
+
+      const chapterRelations = await tx.blockRelation.findMany({
+        where: {
+          workspaceId: input.workspaceId,
+          relationTypeId: subjectChapterType.id,
+          fromBlockId: subject.id,
+        },
+        select: { toBlockId: true },
+      })
+      const candidateChapterIds = chapterRelations.map((r) => r.toBlockId)
+      const sharedChapterRelations = candidateChapterIds.length
+        ? await tx.blockRelation.findMany({
+            where: {
+              workspaceId: input.workspaceId,
+              relationTypeId: subjectChapterType.id,
+              toBlockId: { in: candidateChapterIds },
+              fromBlockId: { not: subject.id },
+              fromBlock: {
+                workspaceId: input.workspaceId,
+                originToolInstallationId: input.installationId,
+                status: BlockStatus.ACTIVE,
+                archivedAt: null,
+                blockType: { key: "exam-prep.subject" },
+              },
+            },
+            select: { toBlockId: true },
+          })
+        : []
+      const sharedChapterIds = new Set(
+        sharedChapterRelations.map((r) => r.toBlockId)
+      )
+      const deletableChapterIds = candidateChapterIds.filter(
+        (id) => !sharedChapterIds.has(id)
+      )
+
+      const topicRelations = deletableChapterIds.length
+        ? await tx.blockRelation.findMany({
+            where: {
+              workspaceId: input.workspaceId,
+              relationTypeId: chapterTopicType.id,
+              fromBlockId: { in: deletableChapterIds },
+            },
+            select: { toBlockId: true },
+          })
+        : []
+      const candidateTopicIds = topicRelations.map((r) => r.toBlockId)
+      const sharedTopicRelations = candidateTopicIds.length
+        ? await tx.blockRelation.findMany({
+            where: {
+              workspaceId: input.workspaceId,
+              relationTypeId: chapterTopicType.id,
+              toBlockId: { in: candidateTopicIds },
+              fromBlockId: { notIn: deletableChapterIds },
+              fromBlock: {
+                workspaceId: input.workspaceId,
+                originToolInstallationId: input.installationId,
+                status: BlockStatus.ACTIVE,
+                archivedAt: null,
+                blockType: { key: "exam-prep.chapter" },
+              },
+            },
+            select: { toBlockId: true },
+          })
+        : []
+      const sharedTopicIds = new Set(
+        sharedTopicRelations.map((r) => r.toBlockId)
+      )
+      const deletableTopicIds = candidateTopicIds.filter(
+        (id) => !sharedTopicIds.has(id)
+      )
+
+      if (deletableTopicIds.length) {
+        await tx.block.updateMany({
+          where: {
+            id: { in: deletableTopicIds },
+            workspaceId: input.workspaceId,
+            originToolInstallationId: input.installationId,
+            archivedAt: null,
+          },
+          data: { status: BlockStatus.ARCHIVED, archivedAt },
+        })
+      }
+      if (deletableChapterIds.length) {
+        await tx.block.updateMany({
+          where: {
+            id: { in: deletableChapterIds },
+            workspaceId: input.workspaceId,
+            originToolInstallationId: input.installationId,
+            archivedAt: null,
+          },
+          data: { status: BlockStatus.ARCHIVED, archivedAt },
+        })
+      }
+
+      await tx.block.update({
+        where: { id: subject.id },
+        data: {
+          status: BlockStatus.ARCHIVED,
+          archivedAt,
+          revision: { increment: 1 },
+        },
+      })
+
+      const deletedBlockIds = [
+        subject.id,
+        ...deletableChapterIds,
+        ...deletableTopicIds,
+      ]
+      return tx.toolRun.update({
+        where: { id: run.id },
+        data: {
+          status: ToolRunStatus.SUCCEEDED,
+          completedAt: new Date(),
+          payload: {
+            update: {
+              output: {
+                rootBlockId: subject.id,
+                createdBlockIds: [],
+                evidenceIds: [],
+                data: { deletedBlockIds },
+              },
+            },
+          },
+        },
+      })
+    })
+
+    return {
+      runId: result.id,
+      status: "succeeded",
+      rootBlockId: actionInput.subjectId,
+      createdBlockIds: [],
+      evidenceIds: [],
+    }
+  } catch (error: any) {
+    if (error instanceof ToolActionExecutionError) throw error
+    throw new ToolActionExecutionError(
+      error?.message || "Failed to delete subject.",
+      "RUN_FAILED"
+    )
+  }
+}
+
 export async function executeExamPrepUpdateExam(
   input: ExecuteToolActionInput,
   principal: ToolExecutionPrincipal,

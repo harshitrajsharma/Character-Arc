@@ -10,6 +10,8 @@ import {
   getExamPrepActionContext,
 } from "@/lib/tools/definitions/exam-prep/action-context"
 import { executeToolAction } from "@/lib/tools/execute-tool-action"
+import { ToolActionExecutionError } from "@/lib/tools/errors"
+import { ToolInstallationUnavailableError } from "@/lib/workspaces/tool-installation-access"
 import { subjectProgressPolicyUpdateSchema } from "@/lib/tools/exam-prep/progress/policy"
 import { prisma } from "@/lib/prisma"
 
@@ -378,4 +380,220 @@ function readRequiredNumber(formData: FormData, name: string) {
 
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : value
+}
+
+const subjectIdempotencyKeySchema = z
+  .string()
+  .min(8)
+  .max(128)
+  .regex(/^[!-~]+$/)
+  .optional()
+
+const updateSubjectInputSchema = z.object({
+  workspaceSlug: workspaceSlugSchema,
+  examId: z.string().uuid(),
+  subjectId: z.string().uuid(),
+  title: z.string().trim().min(1, "Subject title is required.").max(120),
+  summary: z.string().trim().max(4000).nullable().optional(),
+  weightage: z.number().min(0).max(100),
+  expectedRevision: z.number().int().min(1).optional(),
+  idempotencyKey: subjectIdempotencyKeySchema,
+})
+
+const detachSubjectInputSchema = z.object({
+  workspaceSlug: workspaceSlugSchema,
+  examId: z.string().uuid(),
+  subjectId: z.string().uuid(),
+  idempotencyKey: subjectIdempotencyKeySchema,
+})
+
+const deleteSubjectInputSchema = z.object({
+  workspaceSlug: workspaceSlugSchema,
+  examId: z.string().uuid(),
+  subjectId: z.string().uuid(),
+  expectedRevision: z.number().int().min(1).optional(),
+  idempotencyKey: subjectIdempotencyKeySchema,
+})
+
+export type SubjectMutationActionResult =
+  | { ok: true; revision?: number }
+  | { ok: false; error: string }
+
+function toActionFailure(
+  error: unknown,
+  fallback: string
+): SubjectMutationActionResult {
+  if (
+    error instanceof ToolActionExecutionError ||
+    error instanceof ExamPrepActionContextError ||
+    error instanceof ToolInstallationUnavailableError
+  ) {
+    return { ok: false, error: error.message }
+  }
+  if (error instanceof z.ZodError) {
+    return {
+      ok: false,
+      error: error.issues[0]?.message ?? fallback,
+    }
+  }
+  return { ok: false, error: fallback }
+}
+
+async function requireWritableSubjectContext(workspaceSlug: string) {
+  const context = await getExamPrepActionContext(workspaceSlug)
+  if (context.role === "VIEWER") {
+    throw new ExamPrepActionContextError(
+      "You do not have permission to modify Exam Prep data in this workspace."
+    )
+  }
+  return context
+}
+
+/**
+ * Updates a subject's shared identity (`title`, `summary`) and per-exam
+ * `weightage` through the transactional `subject.update` tool action.
+ */
+export async function updateSubjectAction(
+  input: z.input<typeof updateSubjectInputSchema>
+): Promise<SubjectMutationActionResult> {
+  const parsedResult = updateSubjectInputSchema.safeParse(input)
+  if (!parsedResult.success) {
+    return toActionFailure(parsedResult.error, "Invalid subject details.")
+  }
+  const parsed = parsedResult.data
+
+  try {
+    const context = await requireWritableSubjectContext(parsed.workspaceSlug)
+    const result = await executeToolAction({
+      workspaceId: context.workspaceId,
+      installationId: context.installationId,
+      toolKey: "core.exam-prep",
+      actionKey: "subject.update",
+      idempotencyKey: parsed.idempotencyKey ?? createIdempotencyKey(),
+      input: {
+        subjectId: parsed.subjectId,
+        examId: parsed.examId,
+        title: parsed.title,
+        summary: parsed.summary ? parsed.summary : null,
+        weightage: parsed.weightage,
+        ...(parsed.expectedRevision !== undefined
+          ? { expectedRevision: parsed.expectedRevision }
+          : {}),
+      },
+    })
+
+    revalidatePath(workspaceRoutes.home(parsed.workspaceSlug))
+    revalidatePath(workspaceRoutes.examPrep.home(parsed.workspaceSlug), "layout")
+    revalidatePath(
+      workspaceRoutes.examPrep.exam(parsed.workspaceSlug, parsed.examId)
+    )
+    revalidatePath(
+      workspaceRoutes.examPrep.subject(
+        parsed.workspaceSlug,
+        parsed.examId,
+        parsed.subjectId
+      )
+    )
+
+    const nextRevision =
+      result.data &&
+      typeof result.data === "object" &&
+      "revision" in result.data &&
+      typeof (result.data as { revision?: unknown }).revision === "number"
+        ? (result.data as { revision: number }).revision
+        : undefined
+    return {
+      ok: true,
+      ...(nextRevision !== undefined ? { revision: nextRevision } : {}),
+    }
+  } catch (error) {
+    return toActionFailure(
+      error,
+      "The subject could not be updated. Please try again."
+    )
+  }
+}
+
+/**
+ * Unlinks a subject from the current exam only while keeping the shared subject
+ * and its syllabus available for other exams or future attachment.
+ */
+export async function detachSubjectAction(
+  input: z.input<typeof detachSubjectInputSchema>
+): Promise<SubjectMutationActionResult> {
+  const parsedResult = detachSubjectInputSchema.safeParse(input)
+  if (!parsedResult.success) {
+    return toActionFailure(parsedResult.error, "Invalid exam or subject.")
+  }
+  const parsed = parsedResult.data
+
+  try {
+    const context = await requireWritableSubjectContext(parsed.workspaceSlug)
+    await executeToolAction({
+      workspaceId: context.workspaceId,
+      installationId: context.installationId,
+      toolKey: "core.exam-prep",
+      actionKey: "exam.detach-subject",
+      idempotencyKey: parsed.idempotencyKey ?? createIdempotencyKey(),
+      input: {
+        examId: parsed.examId,
+        subjectId: parsed.subjectId,
+      },
+    })
+
+    revalidatePath(workspaceRoutes.home(parsed.workspaceSlug))
+    revalidatePath(workspaceRoutes.examPrep.home(parsed.workspaceSlug))
+    revalidatePath(
+      workspaceRoutes.examPrep.exam(parsed.workspaceSlug, parsed.examId)
+    )
+    return { ok: true }
+  } catch (error) {
+    return toActionFailure(
+      error,
+      "Could not remove this subject from the exam. Please try again."
+    )
+  }
+}
+
+/**
+ * Archives a subject and its exclusive syllabus across the workspace and
+ * unlinks it from all exams sharing it.
+ */
+export async function deleteSubjectAction(
+  input: z.input<typeof deleteSubjectInputSchema>
+): Promise<SubjectMutationActionResult> {
+  const parsedResult = deleteSubjectInputSchema.safeParse(input)
+  if (!parsedResult.success) {
+    return toActionFailure(parsedResult.error, "Invalid subject.")
+  }
+  const parsed = parsedResult.data
+
+  try {
+    const context = await requireWritableSubjectContext(parsed.workspaceSlug)
+    await executeToolAction({
+      workspaceId: context.workspaceId,
+      installationId: context.installationId,
+      toolKey: "core.exam-prep",
+      actionKey: "subject.delete",
+      idempotencyKey: parsed.idempotencyKey ?? createIdempotencyKey(),
+      input: {
+        subjectId: parsed.subjectId,
+        ...(parsed.expectedRevision !== undefined
+          ? { expectedRevision: parsed.expectedRevision }
+          : {}),
+      },
+    })
+
+    revalidatePath(workspaceRoutes.home(parsed.workspaceSlug))
+    revalidatePath(workspaceRoutes.examPrep.home(parsed.workspaceSlug), "layout")
+    revalidatePath(
+      workspaceRoutes.examPrep.exam(parsed.workspaceSlug, parsed.examId)
+    )
+    return { ok: true }
+  } catch (error) {
+    return toActionFailure(
+      error,
+      "The subject could not be deleted. Please try again."
+    )
+  }
 }

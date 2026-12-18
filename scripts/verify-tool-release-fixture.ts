@@ -140,7 +140,7 @@ try {
       data: {
         id: defaultWorkspaceId,
         slug: `defaults-${defaultWorkspaceId}`,
-        name: "Default 1.15.0 / 1.7.0 fixture",
+        name: "Default 1.16.0 / 1.7.0 fixture",
         kind: "PERSONAL",
         createdById: userId,
         members: { create: { userId, role: "OWNER" } },
@@ -160,7 +160,7 @@ try {
         item.toolRelease.version,
       ])
     )
-    assert.equal(defaultVersions["core.exam-prep"], "1.15.0")
+    assert.equal(defaultVersions["core.exam-prep"], "1.16.0")
     assert.equal(defaultVersions["core.mock-tests"], "1.7.0")
 
     await tx.workspace.create({
@@ -216,7 +216,7 @@ try {
       },
     })
   })
-  assert.equal(examPrepLatest.release.version, "1.15.0")
+  assert.equal(examPrepLatest.release.version, "1.16.0")
   assert.equal(mockTestsLatest.release.version, "1.7.0")
   const installed = await prisma.toolInstallation.findFirstOrThrow({
     where: { workspaceId, toolDefinition: { key: staged.tool.key } },
@@ -2401,7 +2401,7 @@ try {
   assert.ok(
     defaultCompactPage.tools.some(({ name }: { name: string }) => name === "mock_query")
   )
-  assert.equal((await list("full", defaultFullDevSecret)).length, 83)
+  assert.equal((await list("full", defaultFullDevSecret)).length, 85)
 
   const createdViaStudyCreate = await rpc(
     "tools/call",
@@ -2466,11 +2466,11 @@ try {
       workspaceId,
       installationId: examPrep.id,
       expectedVersion: "1.12.0",
-      version: "1.15.0",
+      version: "1.16.0",
     })
   )
   assert.equal(m4bExamUpgrade.previousVersion, "1.12.0")
-  assert.equal(m4bExamUpgrade.version, "1.15.0")
+  assert.equal(m4bExamUpgrade.version, "1.16.0")
 
   const m4bMockUpgrade = await transaction((tx) =>
     changeInstalledRelease(tx, {
@@ -2502,7 +2502,7 @@ try {
   assert.equal(m4bExamRollback.version, "1.12.0")
 
   console.log(
-    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, Phase 2A capability/parity, Phase 2B mock-tests@1.5.0, Phase 2C exam-prep@1.13.0 authoring, and Milestone 4B 1.15.0/1.7.0 consolidated defaults + cross-handler-version cutover checks."
+    "PASS live MCP, immutable staging, metadata rejection, concurrent CAS activation, inactive recovery, community and cross-credential replay, transactional revocation, idempotency contention, timed attempts, grading, receipt rollback, Phase 2A capability/parity, Phase 2B mock-tests@1.5.0, Phase 2C exam-prep@1.13.0 authoring, and Milestone 4B 1.16.0/1.7.0 consolidated defaults + cross-handler-version cutover checks."
   )
 } finally {
   await prisma.$disconnect()

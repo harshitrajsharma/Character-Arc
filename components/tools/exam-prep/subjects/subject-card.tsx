@@ -16,6 +16,7 @@ import {
   progressVariants,
 } from "./shared-styles"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+import { SubjectManagementActions } from "./subject-management-actions"
 
 export type SubjectCategory = "not-started" | "in-progress" | "completed"
 
@@ -23,6 +24,7 @@ interface SubjectCardProps {
   workspaceSlug: string
   subject: SubjectOverview
   examId: string
+  canWrite?: boolean
   dragActivatorProps?: React.HTMLAttributes<HTMLAnchorElement>
   shouldSuppressNavigation?: () => boolean
   isDragging?: boolean
@@ -32,6 +34,7 @@ export function SubjectCard({
   workspaceSlug,
   subject,
   examId,
+  canWrite = false,
   dragActivatorProps,
   shouldSuppressNavigation,
   isDragging = false,
@@ -47,7 +50,7 @@ export function SubjectCard({
   } = subject.progress
 
   return (
-    <div className="group relative h-full transform-gpu hover:z-10">
+    <div className="group group/subject relative h-full transform-gpu hover:z-10">
       <BreadcrumbLink
         breadcrumb={{ label: subject.name }}
         href={workspaceRoutes.examPrep.subject(
@@ -63,7 +66,7 @@ export function SubjectCard({
           event.stopPropagation()
         }}
         className={cn(
-          "block h-full rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-hidden",
+          "relative block h-full overflow-hidden rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-hidden",
           dragActivatorProps && "cursor-pointer touch-manipulation select-none",
           isDragging && "cursor-grabbing"
         )}
@@ -88,7 +91,13 @@ export function SubjectCard({
                 <h2 className="wrap-break-words line-clamp-2 min-h-12 text-xl leading-tight font-bold text-foreground">
                   {subject.name}
                 </h2>
-                <div className="flex items-center gap-2">
+                <div
+                  className={cn(
+                    "flex items-center gap-2 transition-opacity motion-reduce:transition-none",
+                    canWrite &&
+                      "mr-11 md:mr-0 [@media(hover:hover)]:md:group-focus-within/subject:opacity-0 [@media(hover:hover)]:md:group-hover/subject:opacity-0 [@media(hover:none)]:mr-28"
+                  )}
+                >
                   <Badge
                     className={cn(
                       "shrink-0 rounded-md px-2 py-1 text-xs font-medium backdrop-blur-sm",
@@ -212,6 +221,13 @@ export function SubjectCard({
         </Card>
         <NavigationLinkFeedback />
       </BreadcrumbLink>
+      {canWrite ? (
+        <SubjectManagementActions
+          workspaceSlug={workspaceSlug}
+          examId={examId}
+          subject={subject}
+        />
+      ) : null}
     </div>
   )
 }

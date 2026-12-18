@@ -90,6 +90,7 @@ export const MCP_ACTION_REPLACEMENTS: Readonly<
   "core.exam-prep:subject.create": ["core.exam-prep:study.create"],
   "core.exam-prep:exam.update": ["core.exam-prep:study.update"],
   "core.exam-prep:exam.update-settings": ["core.exam-prep:study.update"],
+  "core.exam-prep:subject.update": ["core.exam-prep:study.update"],
   "core.exam-prep:subject.update-settings": ["core.exam-prep:study.update"],
   "core.exam-prep:exam.detach-subject": ["core.exam-prep:study.update"],
   "core.exam-prep:scheduled-test.create": [
@@ -113,6 +114,7 @@ export const MCP_ACTION_REPLACEMENTS: Readonly<
   "core.exam-prep:test-record.create": ["core.exam-prep:test-record.manage"],
   "core.exam-prep:test-record.update": ["core.exam-prep:test-record.manage"],
   "core.exam-prep:exam.delete": ["core.exam-prep:study.delete"],
+  "core.exam-prep:subject.delete": ["core.exam-prep:study.delete"],
   "core.exam-prep:chapter.delete": ["core.exam-prep:study.delete"],
   "core.exam-prep:topic.delete": ["core.exam-prep:study.delete"],
   "core.exam-prep:scheduled-test.delete": ["core.exam-prep:study.delete"],

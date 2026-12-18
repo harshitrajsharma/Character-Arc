@@ -11,6 +11,7 @@ type SortableSubjectCardProps = {
   workspaceSlug: string
   examId: string
   subject: SubjectOverview
+  canWrite?: boolean
   disabled?: boolean
   shouldSuppressNavigation: (subjectId: string) => boolean
 }
@@ -19,6 +20,7 @@ export function SortableSubjectCard({
   workspaceSlug,
   examId,
   subject,
+  canWrite = false,
   disabled = false,
   shouldSuppressNavigation,
 }: SortableSubjectCardProps) {
@@ -60,6 +62,7 @@ export function SortableSubjectCard({
         workspaceSlug={workspaceSlug}
         examId={examId}
         subject={subject}
+        canWrite={canWrite}
         dragActivatorProps={
           disabled
             ? undefined

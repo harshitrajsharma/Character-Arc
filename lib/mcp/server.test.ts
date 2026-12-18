@@ -136,8 +136,8 @@ describe("MCP Tool Formatting & Translation", () => {
 })
 
 describe("Compact Default MCP Tool Surface", () => {
-  test("REDUNDANT_MCP_ACTIONS enumerates the exact 60 superseded actions in active manifests", () => {
-    expect(REDUNDANT_MCP_ACTIONS.size).toBe(60)
+  test("REDUNDANT_MCP_ACTIONS enumerates the exact 62 superseded actions in active manifests", () => {
+    expect(REDUNDANT_MCP_ACTIONS.size).toBe(62)
 
     const activeActionIds = new Set(
       manifests.flatMap((manifest) =>
@@ -152,10 +152,10 @@ describe("Compact Default MCP Tool Surface", () => {
       const [toolKey, actionKey] = entry.split(":")
       return formatMcpToolName(toolKey!, actionKey!)
     })
-    expect(new Set(redundantWireNames).size).toBe(60)
+    expect(new Set(redundantWireNames).size).toBe(62)
   })
 
-  test("default tools/list exposes the 23 consolidated workbench tools on a single page and excludes all 60 redundant actions", async () => {
+  test("default tools/list exposes the 23 consolidated workbench tools on a single page and excludes all 62 redundant actions", async () => {
     const deps = makeDeps()
     const compactDirect = await listMcpToolsForWorkspace(
       fullScopedDevPrincipal,
@@ -291,9 +291,9 @@ describe("Compact Default MCP Tool Surface", () => {
     )
     const fullRpc = await listAllViaRpc(fullScopedDevPrincipal, deps, "full")
 
-    expect(fullDirect).toHaveLength(83)
+    expect(fullDirect).toHaveLength(85)
     expect(fullRpc.names).toEqual(fullDirect.map((t) => t.name))
-    expect(fullRpc.pageSizes).toEqual([40, 40, 3])
+    expect(fullRpc.pageSizes).toEqual([40, 40, 5])
     expect([...fullRpc.names].sort((a, b) => a.localeCompare(b))).toEqual(
       fullRpc.names
     )
@@ -587,7 +587,7 @@ describe("Compact Default MCP Tool Surface", () => {
       listDeveloperKeyProfiles().map((profile) => [profile.key, profile])
     )
 
-    // 1. full_workbench includes all reviewed consolidated, batch, and delete tools while hiding all 60 redundant duplicates.
+    // 1. full_workbench includes all reviewed consolidated, batch, and delete tools while hiding all 62 redundant duplicates.
     const fullWorkbench = profiles.get("full_workbench")!
     const fullWorkbenchTools = (
       await listMcpToolsForWorkspace(

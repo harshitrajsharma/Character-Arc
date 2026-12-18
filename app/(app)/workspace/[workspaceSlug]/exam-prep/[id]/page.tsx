@@ -93,6 +93,7 @@ export default async function ExamDetailPage({
           workspaceId={workspace.id}
           installationId={installation.id}
           userId={workspace.userId}
+          canWrite={workspace.role !== "VIEWER"}
         />
       </Suspense>
     </main>
@@ -105,12 +106,14 @@ async function ExamStudySection({
   workspaceId,
   installationId,
   userId,
+  canWrite,
 }: {
   workspaceSlug: string
   examId: string
   workspaceId: string
   installationId: string
   userId: string
+  canWrite: boolean
 }) {
   const subjects = await getExamDashboardData(
     examId,
@@ -139,6 +142,7 @@ async function ExamStudySection({
           workspaceSlug={workspaceSlug}
           examId={examId}
           subjects={subjects.map(getSubjectOverview)}
+          canWrite={canWrite}
         />
       </div>
     </>

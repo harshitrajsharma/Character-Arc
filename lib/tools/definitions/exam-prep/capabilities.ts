@@ -468,3 +468,29 @@ export const examPrepConsolidatedCapabilities = {
     },
   ]),
 }
+
+export const examPrepSubjectManagementCapabilities = {
+  ...examPrepConsolidatedCapabilities,
+  ...defineCapabilities([
+    {
+      id: "study.syllabus.edit",
+      effect: "mutate",
+      boundary: "ordinary",
+      legacyOAuth: null,
+      legacyDeveloperKey: false,
+      oauthEligible: true,
+      developerKeyEligible: true,
+      actions: ["subject.update"],
+    },
+    {
+      id: "study.remove",
+      effect: "mutate",
+      boundary: "destructive",
+      legacyOAuth: null,
+      legacyDeveloperKey: false,
+      oauthEligible: false,
+      developerKeyEligible: true,
+      actions: ["subject.delete"],
+    },
+  ]),
+}
