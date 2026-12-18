@@ -232,7 +232,7 @@ describe("Subject management server actions & UI parity", () => {
     expect(badWeightage.ok).toBe(false)
   })
 
-  test("SubjectCard mounts SubjectManagementActions as a sibling outside relative overflow-hidden BreadcrumbLink when canWrite is true", () => {
+  test("SubjectCard keeps BreadcrumbLink unclipped and mounts SubjectManagementActions outside it when canWrite is true", () => {
     const writableHtml = renderToStaticMarkup(
       <SubjectCard
         workspaceSlug="demo-ws"
@@ -268,7 +268,13 @@ describe("Subject management server actions & UI parity", () => {
 
     const anchorTag = writableHtml.slice(0, writableHtml.indexOf(">", writableHtml.indexOf("<a ")) + 1)
     expect(anchorTag).toContain("relative")
-    expect(anchorTag).toContain("overflow-hidden")
+    expect(anchorTag).not.toContain("overflow-hidden")
+    const cardTagStart = writableHtml.indexOf('data-slot="card"')
+    const cardTag = writableHtml.slice(
+      cardTagStart,
+      writableHtml.indexOf(">", cardTagStart) + 1
+    )
+    expect(cardTag).toContain("overflow-hidden")
 
     const readonlyHtml = renderToStaticMarkup(
       <SubjectCard

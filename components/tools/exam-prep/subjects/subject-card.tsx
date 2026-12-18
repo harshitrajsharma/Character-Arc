@@ -66,7 +66,7 @@ export function SubjectCard({
           event.stopPropagation()
         }}
         className={cn(
-          "relative block h-full overflow-hidden rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-hidden",
+          "relative block h-full rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-hidden",
           dragActivatorProps && "cursor-pointer touch-manipulation select-none",
           isDragging && "cursor-grabbing"
         )}
@@ -74,7 +74,7 @@ export function SubjectCard({
       >
         <Card
           className={cn(
-            "relative h-full border border-white/10 p-4 duration-300 motion-safe:transition-[scale,box-shadow,border-color,background-color]",
+            "relative h-full overflow-hidden border border-white/10 p-4 duration-300 motion-safe:transition-[scale,box-shadow,border-color,background-color]",
             categoryVariants[category].cardHover,
             "group-hover:border-white/30 group-hover:shadow-xl motion-safe:group-hover:scale-[1.02] dark:group-hover:border-white/20",
             "before:absolute before:inset-0 before:rounded-lg before:bg-linear-to-b before:from-white/5 before:to-black/5 before:dark:from-white/5 before:dark:to-black/20",
@@ -218,8 +218,8 @@ export function SubjectCard({
               </div>
             </div>
           </div>
+          <NavigationLinkFeedback />
         </Card>
-        <NavigationLinkFeedback />
       </BreadcrumbLink>
       {canWrite ? (
         <SubjectManagementActions
