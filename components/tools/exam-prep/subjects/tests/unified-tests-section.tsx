@@ -402,23 +402,25 @@ function ResolvedTestsSection({
           </p>
         </div>
         {canWrite ? (
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="grid w-full grid-cols-[1fr_auto] items-center gap-2 sm:flex sm:w-auto sm:shrink-0">
             {toolAvailable ? (
               <Button
                 size="sm"
-                className="min-h-11"
+                className="min-h-11 w-full sm:w-auto"
                 render={
                   <Link
                     href={subjectAssessmentCreationHref(workspaceSlug, scope)}
                   />
                 }
               >
-                <PlusIcon data-icon="inline-start" /> Create assessment
+                <PlusIcon data-icon="inline-start" aria-hidden="true" />
+                <span className="sm:hidden">New test</span>
+                <span className="hidden sm:inline">Create assessment</span>
               </Button>
             ) : !toolAvailable && !issue ? (
               <Button
                 variant="outline"
-                className="min-h-11"
+                className="min-h-11 w-full sm:w-auto"
                 render={
                   <Link href={workspaceRoutes.tools.detail("mock-tests")} />
                 }
@@ -426,7 +428,11 @@ function ResolvedTestsSection({
                 Enable assessments
               </Button>
             ) : (
-              <Button variant="outline" className="min-h-11" disabled>
+              <Button
+                variant="outline"
+                className="min-h-11 w-full sm:w-auto"
+                disabled
+              >
                 Assessments unavailable
               </Button>
             )}
@@ -515,7 +521,10 @@ function ResolvedTestsSection({
         </div>
       ) : (
         <div className="min-w-0">
-          {linkedAssessments.length > 0 ? (
+          {linkedAssessments.length >= 4 ||
+          assessmentSearch.trim().length > 0 ||
+          assessmentFilter !== "all" ||
+          assessmentStatus !== "all" ? (
             <div className="grid min-w-0 grid-cols-2 items-end gap-3 border-b border-border pb-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
               <Field className="col-span-2 min-w-0 gap-1.5 lg:col-span-1">
                 <FieldLabel

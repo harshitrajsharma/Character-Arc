@@ -4,13 +4,23 @@ import Link from "next/link"
 import { Badge } from "@/components/ui/badge"
 import {
   ArrowRightIcon,
+  Clock3Icon,
+  EllipsisVerticalIcon,
+  FileQuestionIcon,
+  InfoIcon,
   LinkIcon,
   TargetIcon,
-  Clock3Icon,
-  FileQuestionIcon,
   TrophyIcon,
+  UnlinkIcon,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { StartAttemptButton } from "@/components/tools/mock-tests/start-attempt-button"
 import {
   AttemptScoreValue,
@@ -58,12 +68,15 @@ export function LinkedAssessmentRow({
   const direct = assessment.linkage === "context"
   const SourceIcon = direct ? LinkIcon : TargetIcon
   const source = direct ? "Linked" : "Syllabus match"
+  const showDetailsAction =
+    canWrite && (active || (!draft && (assessment.questionCount ?? 0) > 0))
+  const hasUnlinkAction = Boolean(onUnlink && canWrite)
   return (
     <article
-      className="flex min-w-0 flex-col gap-3 py-5"
+      className="flex min-w-0 flex-col gap-2.5 py-3.5 sm:gap-3 sm:py-5"
       aria-label={assessment.title}
     >
-      <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
         <div className="min-w-0 flex-1">
           <Link
             href={detail}
@@ -125,10 +138,10 @@ export function LinkedAssessmentRow({
             </span>
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:self-center">
+        <div className="flex min-w-0 shrink-0 items-center gap-2 sm:self-center">
           {active && canWrite ? (
             <Button
-              className="min-h-11"
+              className="min-h-11 flex-1 sm:flex-none"
               render={
                 <Link
                   href={withSubjectReturn(
@@ -147,64 +160,109 @@ export function LinkedAssessmentRow({
               returnTo={returnHref}
               label="Take test"
               size="sm"
-              className="min-h-11"
+              className="min-h-11 flex-1 sm:flex-none"
             />
           ) : (
             <Button
               variant={draft && canWrite ? "default" : "outline"}
-              className="min-h-11"
+              className="min-h-11 flex-1 sm:flex-none"
               render={<Link href={detail} />}
             >
               {draft && canWrite ? "Edit test" : "View assessment"}
             </Button>
           )}
-          {canWrite &&
-          (active || (!draft && (assessment.questionCount ?? 0) > 0)) ? (
+          {showDetailsAction ? (
             <Button
               variant="ghost"
-              className="min-h-11"
+              className="hidden min-h-11 sm:inline-flex"
               render={<Link href={detail} />}
             >
               Details
             </Button>
           ) : null}
-          {onUnlink && canWrite ? (
-            <Button
-              variant="ghost"
-              className="min-h-11 text-muted-foreground"
-              onClick={onUnlink}
-            >
-              Unlink
-            </Button>
+          {showDetailsAction || hasUnlinkAction ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className={
+                      hasUnlinkAction
+                        ? "size-11 shrink-0 sm:size-9"
+                        : "size-11 shrink-0 sm:hidden"
+                    }
+                    aria-label={`More actions for ${assessment.title}`}
+                  />
+                }
+              >
+                <EllipsisVerticalIcon aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuGroup>
+                  {showDetailsAction ? (
+                    <DropdownMenuItem
+                      className="min-h-11 sm:hidden"
+                      render={<Link href={detail} />}
+                    >
+                      <InfoIcon aria-hidden="true" />
+                      Details
+                    </DropdownMenuItem>
+                  ) : null}
+                  {hasUnlinkAction ? (
+                    <DropdownMenuItem
+                      className="min-h-11"
+                      variant="destructive"
+                      onClick={onUnlink}
+                    >
+                      <UnlinkIcon aria-hidden="true" />
+                      Unlink
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : null}
         </div>
       </div>
       {latest ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="font-medium">Latest result</span>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             {latest.status !== "EVALUATED" ? (
               <AttemptStatusBadge
                 status={latest.status.toLowerCase() as AttemptStatus}
               />
             ) : null}
             {latest.score !== null && latest.maxScore !== null ? (
-              <span className="text-foreground">
+              <span className="font-medium whitespace-nowrap text-foreground tabular-nums">
                 <AttemptScoreValue
                   score={latest.score}
                   maxScore={latest.maxScore}
-                />{" "}
-                marks
+                />
               </span>
-            ) : null}
-            <span>
+            ) : (
+              <span className="font-medium whitespace-nowrap">
+                Latest result
+              </span>
+            )}
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">
               {formatAttemptDate(latest.submittedAt ?? latest.startedAt)}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3">
+            {(assessment.attemptCount ?? assessment.attempts.length) > 1 ? (
+              <Link
+                className="-my-1 inline-flex min-h-11 items-center whitespace-nowrap underline-offset-4 hover:underline sm:my-0 sm:min-h-9"
+                href={detail}
+              >
+                {assessment.attemptCount ?? assessment.attempts.length} attempts
+              </Link>
+            ) : null}
             {latest.status === "EVALUATED" ? (
               <Link
-                className="inline-flex min-h-11 items-center rounded-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                className="-my-1 inline-flex min-h-11 items-center rounded-sm font-medium whitespace-nowrap text-foreground underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring sm:my-0 sm:min-h-9"
                 href={withSubjectReturn(
                   workspaceRoutes.mockTests.analysis(workspaceSlug, latest.id),
                   returnHref
@@ -214,16 +272,8 @@ export function LinkedAssessmentRow({
                 <ArrowRightIcon className="ml-1 size-3.5" aria-hidden="true" />
               </Link>
             ) : (
-              <span>Awaiting evaluation</span>
+              <span className="whitespace-nowrap">Awaiting evaluation</span>
             )}
-            {(assessment.attemptCount ?? assessment.attempts.length) > 1 ? (
-              <Link
-                className="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
-                href={detail}
-              >
-                {assessment.attemptCount ?? assessment.attempts.length} attempts
-              </Link>
-            ) : null}
           </div>
         </div>
       ) : active ? (
