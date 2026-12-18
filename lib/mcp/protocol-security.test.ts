@@ -14,6 +14,7 @@ import { listFirstPartyToolManifests } from "@/lib/tools/registry"
 import { manifestToMcpTools } from "./schema-adapter"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import {
+  getMcpToolSurface,
   isAllowedMcpOrigin,
   readMcpJsonBody,
   validateMcpHttpRequest,
@@ -598,6 +599,10 @@ describe("MCP bounded HTTP adapter", () => {
       validateMcpHttpRequest(request({ "mcp-protocol-version": "unknown" }))
         ?.status
     ).toBe(400)
+    expect(getMcpToolSurface(request())).toBe("compact")
+    expect(getMcpToolSurface(request({}, "?surface=compact"))).toBe("compact")
+    expect(getMcpToolSurface(request({}, "?surface=full"))).toBe("full")
+    expect(getMcpToolSurface(request({}, "?surface=invalid"))).toBe("compact")
   })
   test("valid UTF-8 JSON is read and oversized/invalid/media payloads are bounded", async () => {
     const req = (body: string, extra: Record<string, string> = {}) =>

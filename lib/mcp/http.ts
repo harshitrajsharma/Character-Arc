@@ -1,5 +1,9 @@
 import { getMcpOAuthConfig } from "./oauth/config"
-import { MCP_ERROR_CODES, MCP_PROTOCOL_VERSIONS } from "./contracts"
+import {
+  MCP_ERROR_CODES,
+  MCP_PROTOCOL_VERSIONS,
+  type McpToolSurface,
+} from "./contracts"
 
 export const MCP_MAX_BODY_BYTES = 1024 * 1024
 const loopback = new Set(["localhost", "127.0.0.1", "[::1]"])
@@ -100,6 +104,21 @@ export function validateMcpHttpRequest(req: Request) {
     )
   }
   return null
+}
+
+/**
+ * Resolves the requested MCP discovery surface from the request URL.
+ * Defaults to `"compact"`; only an explicit `?surface=full` query parameter
+ * returns the unfiltered legacy + batch tool surface.
+ */
+export function getMcpToolSurface(req: Request): McpToolSurface {
+  try {
+    return new URL(req.url).searchParams.get("surface") === "full"
+      ? "full"
+      : "compact"
+  } catch {
+    return "compact"
+  }
 }
 
 export async function readMcpJsonBody(

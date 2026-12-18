@@ -612,10 +612,11 @@ function createFakeOAuthServer(
 
 async function mcpRpc(
   token: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  query = ""
 ): Promise<Response> {
   return mcpPost(
-    new Request(RESOURCE, {
+    new Request(`${RESOURCE}${query}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -627,16 +628,22 @@ async function mcpRpc(
   )
 }
 
-async function listEveryTool(token: string) {
+async function listEveryTool(token: string, query = "") {
   const names = new Set<string>()
   const sizes: number[] = []
   let cursor: string | undefined
   do {
     expect(sizes.length).toBeLessThan(5)
-    const response = await mcpRpc(token, {
-      jsonrpc: "2.0", id: `list-${sizes.length}`, method: "tools/list",
-      params: cursor ? { cursor } : {},
-    })
+    const response = await mcpRpc(
+      token,
+      {
+        jsonrpc: "2.0",
+        id: `list-${sizes.length}`,
+        method: "tools/list",
+        params: cursor ? { cursor } : {},
+      },
+      query
+    )
     expect(response.status).toBe(200)
     const { result } = await response.json() as {
       result: { tools: Array<{ name: string }>; nextCursor?: string }
@@ -928,14 +935,23 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
       })
 
       const writeList = await listEveryTool(writeTokens.access_token)
-      expect(writeList.sizes).toEqual([21])
+      expect(writeList.sizes).toEqual([18])
       expect(writeList.names).toContain("core_exam_prep__exam_create")
-      expect(writeList.names).toContain("core_mock_tests__assessment_create")
+      expect(writeList.names).toContain("core_mock_tests__attempt_record_answers")
+      expect(writeList.names).not.toContain("core_mock_tests__assessment_create")
+      expect(writeList.names).not.toContain("core_mock_tests__attempt_record_answer")
+      expect(writeList.names).not.toContain("core_exam_prep__topic_set_progress")
       expect(writeList.names).not.toContain("core_mock_tests__question_create")
+      const fullWriteList = await listEveryTool(
+        writeTokens.access_token,
+        "?surface=full"
+      )
+      expect(fullWriteList.sizes).toEqual([21])
+      expect(fullWriteList.names).toContain("core_mock_tests__assessment_create")
       try {
         mockTestsVersionOverride = "1.3.0"
         const stale = await listEveryTool(writeTokens.access_token)
-        expect(stale.sizes).toEqual([9])
+        expect(stale.sizes).toEqual([8])
         expect(stale.names).toEqual(writeList.names.filter((name) => name.startsWith("core_exam_prep__")))
       } finally {
         mockTestsVersionOverride = undefined
@@ -993,8 +1009,13 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
 
       // 7. Existing developer API key continues working independently of OAuth.
       const developerTools = await listEveryTool(apiKeyRaw)
-      expect(developerTools.sizes).toEqual([40, 24])
-      expect(developerTools.names).toContain("core_mock_tests__question_create")
+      expect(developerTools.sizes).toEqual([40, 3])
+      expect(developerTools.names).not.toContain("core_mock_tests__question_create")
+      expect(developerTools.names).toContain("core_mock_tests__question_update")
+      expect(developerTools.names).toContain("core_mock_tests__question_delete")
+      const fullDeveloperTools = await listEveryTool(apiKeyRaw, "?surface=full")
+      expect(fullDeveloperTools.sizes).toEqual([40, 24])
+      expect(fullDeveloperTools.names).toContain("core_mock_tests__question_create")
       const devKeyResp = await mcpRpc(apiKeyRaw, {
         jsonrpc: "2.0",
         id: "dev-key-call",

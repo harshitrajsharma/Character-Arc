@@ -13,7 +13,11 @@ import {
   type AccessInstallation,
 } from "@/lib/tools/effective-access"
 import { mcpAccessPrincipal } from "./discovery-access"
-import type { McpJsonRpcResponse, McpToolCallResult } from "./contracts"
+import type {
+  McpJsonRpcResponse,
+  McpToolCallResult,
+  McpToolSurface,
+} from "./contracts"
 import {
   MCP_ERROR_CODES,
   formatMcpToolName,
@@ -23,6 +27,51 @@ import {
   McpProtocolError,
 } from "./contracts"
 import { manifestToMcpTools } from "./schema-adapter"
+
+export type { McpToolSurface }
+
+export type McpServerOptions = {
+  surface?: McpToolSurface
+}
+
+/**
+ * Strictly superseded single-item / legacy actions omitted from default `"compact"`
+ * `tools/list` discovery to reduce model tool-catalog bloat without sacrificing any
+ * app capability or destructive operation.
+ *
+ * Keys follow `${toolKey}:${actionKey}`. All 21 actions remain 100% callable via
+ * `handleMcpToolCall` for backward compatibility and remain discoverable via
+ * `surface: "full"` (`?surface=full` on `/api/mcp`).
+ */
+export const REDUNDANT_MCP_ACTIONS: ReadonlySet<string> = new Set([
+  // Exam Prep (13): superseded by `syllabus.apply`
+  "core.exam-prep:chapter.create",
+  "core.exam-prep:chapter.update",
+  "core.exam-prep:chapter.reorder",
+  "core.exam-prep:topic.create",
+  "core.exam-prep:topic.update",
+  "core.exam-prep:topic.reorder",
+  "core.exam-prep:exam.attach-subject",
+  "core.exam-prep:exam.reorder-subjects",
+  // Exam Prep (13): superseded by `progress.apply`
+  "core.exam-prep:topic.set-learning",
+  "core.exam-prep:topic.set-progress",
+  "core.exam-prep:topic.record-revision",
+  "core.exam-prep:topic.record-practice",
+  "core.exam-prep:topic.record-test",
+  // Mock Tests (8): superseded by `assessment.create-with-questions` / `assessment.apply-paper-changes`
+  "core.mock-tests:assessment.create",
+  "core.mock-tests:assessment.create-question",
+  "core.mock-tests:assessment.add-questions",
+  "core.mock-tests:assessment.remove-question",
+  "core.mock-tests:assessment.reorder-questions",
+  // Mock Tests (8): superseded by `question.create-batch`
+  "core.mock-tests:question.create",
+  // Mock Tests (8): superseded by `assessment.publish-private` / `assessment.publish-workspace`
+  "core.mock-tests:assessment.publish",
+  // Mock Tests (8): superseded by `attempt.record-answers`
+  "core.mock-tests:attempt.record-answer",
+])
 
 export type McpServerDependencies = {
   installations: (
@@ -93,8 +142,10 @@ for (const { manifest } of listTrustedToolReleases()) {
 
 export async function listMcpToolsForWorkspace(
   principal: AuthenticatedMcpPrincipal,
-  deps = dependencies
+  deps: McpServerDependencies = dependencies,
+  options?: McpServerOptions
 ) {
+  const surface = options?.surface ?? "compact"
   const installed = await deps.installations(principal.workspaceId)
   return installed
     .flatMap((installation) => {
@@ -106,6 +157,12 @@ export async function listMcpToolsForWorkspace(
       const { release } = resolved
       return manifestToMcpTools(release.manifest, release).filter((tool) => {
         const target = wireNames.get(tool.name)!
+        if (
+          surface !== "full" &&
+          REDUNDANT_MCP_ACTIONS.has(`${target.toolKey}:${target.actionKey}`)
+        ) {
+          return false
+        }
         return (
           evaluateToolAccess(
             resolved,
@@ -255,7 +312,8 @@ function toolError(code: string, message: string): McpToolCallResult {
 export async function processMcpJsonRpcRequest(
   body: unknown,
   principal: AuthenticatedMcpPrincipal,
-  deps: McpServerDependencies = dependencies
+  deps: McpServerDependencies = dependencies,
+  options?: McpServerOptions
 ): Promise<McpJsonRpcResponse | null> {
   const id =
     isRecord(body) &&
@@ -316,7 +374,7 @@ export async function processMcpJsonRpcRequest(
       case "ping":
         return { jsonrpc: "2.0", id, result: {} }
       case "tools/list": {
-        const tools = await listMcpToolsForWorkspace(principal, deps)
+        const tools = await listMcpToolsForWorkspace(principal, deps, options)
         let start = 0
         if (params.cursor !== undefined) {
           try {

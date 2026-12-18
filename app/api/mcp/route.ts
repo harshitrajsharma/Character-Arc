@@ -2,6 +2,7 @@ import { authenticateMcpRequest } from "@/lib/mcp/auth"
 import { processMcpJsonRpcRequest } from "@/lib/mcp/server"
 import { MCP_ERROR_CODES, MCP_PROTOCOL_VERSION } from "@/lib/mcp/contracts"
 import {
+  getMcpToolSurface,
   isAllowedMcpOrigin,
   mcpHeaders,
   mcpHttpError,
@@ -32,7 +33,13 @@ export async function POST(req: Request) {
     return mcpHttpError(req, auth.status, auth.errorCode, auth.errorMessage)
   const parsed = await readMcpJsonBody(req)
   if (!parsed.ok) return parsed.response
-  const result = await processMcpJsonRpcRequest(parsed.body, auth.principal)
+  const surface = getMcpToolSurface(req)
+  const result = await processMcpJsonRpcRequest(
+    parsed.body,
+    auth.principal,
+    undefined,
+    { surface }
+  )
   const headers = mcpHeaders(req)
   const initializedVersion =
     result?.result &&

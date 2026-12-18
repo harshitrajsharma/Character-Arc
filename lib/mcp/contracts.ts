@@ -51,6 +51,8 @@ export const MCP_PROTOCOL_VERSIONS = [
 export const MCP_PROTOCOL_VERSION = MCP_PROTOCOL_VERSIONS[0]
 export const MCP_IDEMPOTENCY_FIELD = "_idempotencyKey"
 
+export type McpToolSurface = "compact" | "full"
+
 export class McpProtocolError extends Error {
   constructor(
     readonly code: number,

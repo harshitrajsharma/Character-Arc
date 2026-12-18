@@ -8,7 +8,7 @@ changing them.
 
 ## Supported connection
 
-- Endpoint: `/api/mcp`, stateless Streamable HTTP with JSON responses.
+- Endpoint: `/api/mcp`, stateless Streamable HTTP with JSON responses. Default `tools/list` uses `surface: "compact"` (hiding 21 strictly superseded single-item/legacy actions in `REDUNDANT_MCP_ACTIONS` while preserving all batch replacements, destructive `*.delete` tools, and unique actions); pass `?surface=full` for unfiltered raw discovery. `handleMcpToolCall` keeps all 21 hidden actions callable directly for backward compatibility.
 - Protocol negotiation: 2025-11-25, 2025-06-18 and 2025-03-26. Missing subsequent
   protocol header uses 2025-03-26 compatibility behavior.
 - Send `Authorization: Bearer <agent-key>` (or `x-api-key`), `Content-Type:

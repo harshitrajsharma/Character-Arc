@@ -162,7 +162,8 @@ async function probeProtocol(
         params: cursor === undefined ? {} : { cursor },
       },
       principal,
-      deps
+      deps,
+      { surface: "full" }
     )
     assert.ok(reply && "result" in reply, "Discovery returned a JSON-RPC error")
     const page = reply.result as {

@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test"
 let authenticated = true
 let processed = 0
+let lastOptions: { surface?: string } | undefined
 mock.module("@/lib/mcp/auth", () => ({
   authenticateMcpRequest: async () =>
     authenticated
@@ -21,8 +22,14 @@ mock.module("@/lib/mcp/auth", () => ({
         },
 }))
 mock.module("@/lib/mcp/server", () => ({
-  processMcpJsonRpcRequest: async (body: { id?: string; method?: string }) => {
+  processMcpJsonRpcRequest: async (
+    body: { id?: string; method?: string },
+    _principal: unknown,
+    _deps: unknown,
+    options?: { surface?: string }
+  ) => {
     processed++
+    lastOptions = options
     if (!body.id) return null
     return {
       jsonrpc: "2.0",
@@ -35,9 +42,10 @@ mock.module("@/lib/mcp/server", () => ({
 const { POST, GET, OPTIONS } = await import("@/app/api/mcp/route")
 const request = (
   body = '{"jsonrpc":"2.0","id":"1","method":"ping"}',
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
+  query = ""
 ) =>
-  new Request("https://app.example/api/mcp", {
+  new Request(`https://app.example/api/mcp${query}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -49,6 +57,7 @@ const request = (
 beforeEach(() => {
   authenticated = true
   processed = 0
+  lastOptions = undefined
 })
 
 describe("stateless MCP route boundary", () => {
@@ -106,5 +115,19 @@ describe("stateless MCP route boundary", () => {
         )
       ).status
     ).toBe(403)
+  })
+  test("routes default compact surface and ?surface=full escape hatch into processMcpJsonRpcRequest", async () => {
+    expect((await POST(request())).status).toBe(200)
+    expect(lastOptions).toEqual({ surface: "compact" })
+
+    expect((await POST(request(undefined, {}, "?surface=full"))).status).toBe(
+      200
+    )
+    expect(lastOptions).toEqual({ surface: "full" })
+
+    expect(
+      (await POST(request(undefined, {}, "?surface=unknown"))).status
+    ).toBe(200)
+    expect(lastOptions).toEqual({ surface: "compact" })
   })
 })

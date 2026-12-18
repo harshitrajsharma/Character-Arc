@@ -450,7 +450,7 @@ describe("Minimal Workspace Home UI composition & big segmented cards", () => {
     const singleExamCardHtml = renderToStaticMarkup(
       <TestTrajectoryCard
         workspaceSlug="prep"
-        points={[sampleTrajectoryPoints[0]]}
+        points={[{ ...sampleTrajectoryPoints[0], score: 8, percentage: 20 }]}
         examOptions={[{ id: "exam-csit", title: "GATE CSIT" }]}
         nowIso={NOW_ISO}
         pendingSubmission={null}
@@ -461,7 +461,7 @@ describe("Minimal Workspace Home UI composition & big segmented cards", () => {
     expect(singleExamCardHtml).not.toContain("Filter by exam")
     expect(singleExamCardHtml).not.toContain("trajectory-avg-line")
     expect(singleExamCardHtml).toContain("1 test")
-    expect(singleExamCardHtml).toContain("bg-destructive") // 25% bar uses low-score destructive accent when selected
+    expect(singleExamCardHtml).toContain("bg-destructive") // 20% (< 25%) bar uses low-score destructive accent when selected
 
     const sameDayDisambiguationHtml = renderToStaticMarkup(
       <TestTrajectoryCard
