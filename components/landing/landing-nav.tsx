@@ -17,7 +17,7 @@ export function LandingNav() {
           aria-label="Character Arc home"
         >
           <CharacterArcMark />
-          <CharacterArcLogo className="font-heading text-base font-semibold whitespace-nowrap text-foreground" />
+          <CharacterArcLogo className="h-6 w-auto sm:h-7" />
         </Link>
         <nav
           aria-label="Product"

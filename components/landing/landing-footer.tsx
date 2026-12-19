@@ -12,7 +12,7 @@ export function LandingFooter() {
         <div>
           <div className="flex items-center gap-2">
             <CharacterArcMark />
-            <CharacterArcLogo className="font-heading text-base font-semibold text-foreground" />
+            <CharacterArcLogo className="h-6 w-auto sm:h-7" />
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             Exam preparation and assessments, connected.

@@ -16,6 +16,7 @@ import {
   getAuthorizedActiveToolInstallations,
   getWorkspaceIdentity,
 } from "./workspace-access"
+import { getCandidateGreeting } from "./workspace-greeting"
 import {
   buildExamHorizonSummary,
   mergeAndSortTrajectoryPoints,
@@ -70,6 +71,7 @@ export async function getWorkspaceHome(workspaceSlug: string) {
     readyTestsRaw,
     scheduledTestsRaw,
     activeMcpConnections,
+    profile,
   ] = await Promise.all([
     examPrep
       ? prisma.block.findMany({
@@ -307,6 +309,11 @@ export async function getWorkspaceHome(workspaceSlug: string) {
         providerRevokedAt: null,
       },
     }),
+
+    prisma.profile.findUnique({
+      where: { id: workspace.userId },
+      select: { displayName: true },
+    }),
   ])
 
   const batch =
@@ -482,8 +489,17 @@ export async function getWorkspaceHome(workspaceSlug: string) {
     }),
   }))
 
+  const greeting = getCandidateGreeting({
+    name:
+      profile?.displayName?.trim() ||
+      (workspace.kind === "PERSONAL" ? workspace.name : null),
+    timeZone,
+    now,
+  })
+
   return {
     workspace,
+    greeting,
     installations,
     hasExamPrep,
     hasAssessments,

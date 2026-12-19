@@ -168,6 +168,9 @@ mock.module("@/lib/prisma", () => ({
         ],
       }),
     },
+    profile: {
+      findUnique: async () => ({ displayName: "Harshit Raj sharma" }),
+    },
     toolInstallation: {
       findMany: async () => [
         {

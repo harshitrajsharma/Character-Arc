@@ -7,6 +7,7 @@ import { useOptionalSettings } from "@/components/settings/settings-context"
 import { buttonVariants } from "@/components/ui/button"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { cn } from "@/lib/utils"
+import type { CandidateGreeting } from "@/lib/workspaces/workspace-greeting"
 
 export function OpenAiConnectionsTrigger({
   workspaceSlug,
@@ -62,6 +63,7 @@ export function OpenAiConnectionsTrigger({
 export function WorkspaceCockpitHeader({
   workspaceName,
   workspaceSlug,
+  greeting,
   examCount,
   activeConnections,
   hasExamPrep,
@@ -69,16 +71,25 @@ export function WorkspaceCockpitHeader({
 }: {
   workspaceName: string
   workspaceSlug: string
+  greeting?: CandidateGreeting
   examCount: number
   activeConnections: number
   hasExamPrep: boolean
   canEdit: boolean
 }) {
+  const heading = greeting?.heading ?? workspaceName
+  const subtitle = greeting?.subtitle ?? null
+
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="min-w-0 truncate font-heading text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-        {workspaceName}
-      </h1>
+    <header className="flex flex-wrap items-start justify-between gap-3 sm:items-center">
+      <div className="min-w-0">
+        <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+          {heading}
+        </h1>
+        {subtitle ? (
+          <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
+        ) : null}
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <OpenAiConnectionsTrigger

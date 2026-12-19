@@ -448,8 +448,11 @@ describe("Minimal Workspace Home UI composition & big segmented cards", () => {
       />
     )
 
-    // Minimal compact header & single container
-    expect(html).toContain(">Prep Hub</h1>")
+    // Minimal compact header & single container (10:00Z = 15:30 IST -> Good afternoon)
+    expect(html).toContain(">Good afternoon, Prep</h1>")
+    expect(html).toContain(
+      "Steady momentum beats cramming. Clear a revision or practice set."
+    )
     expect(html).toContain("AI connected · 2")
     expect(html).toContain('href="/workspace/prep/exam-prep"')
     expect(html).not.toContain('aria-label="Exam switcher"')

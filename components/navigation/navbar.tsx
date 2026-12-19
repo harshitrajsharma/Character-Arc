@@ -58,7 +58,7 @@ export function Navbar({ user, memberships }: NavbarProps) {
           className="min-w-0 justify-self-start rounded-md wrap-anywhere outline-none focus-visible:ring-3 focus-visible:ring-brand-neon-line"
           aria-label={user ? "Character Arc workspace" : "Character Arc home"}
         >
-          <CharacterArcLogo />
+          <CharacterArcLogo className="h-5 w-auto sm:h-6" />
         </Link>
 
         {user ? (

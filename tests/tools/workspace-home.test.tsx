@@ -30,6 +30,11 @@ const data: WorkspaceHomeData = {
   hasExamPrep: true,
   hasAssessments: true,
   activeAttempt: null,
+  greeting: {
+    heading: "Good morning, Learning",
+    subtitle:
+      "Fresh mind, best retention. Tackle your highest-priority topic first.",
+  },
   today: "2026-11-12",
   nowIso: "2026-11-12T06:00:00.000Z",
   scheduledTests: [],

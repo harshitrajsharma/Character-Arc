@@ -21,6 +21,7 @@ import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 import { cn } from "@/lib/utils"
 import type { WorkspaceHomeData } from "@/lib/workspaces/workspace-home"
+import { getCandidateGreeting } from "@/lib/workspaces/workspace-greeting"
 import type {
   HomeExamHorizonItem,
   HomeReadyTestItem,
@@ -116,6 +117,7 @@ type LegacyPaperShape = {
 
 export type WorkspaceHomeInput = Omit<
   WorkspaceHomeData,
+  | "greeting"
   | "exams"
   | "trajectoryTests"
   | "readyTests"
@@ -125,6 +127,7 @@ export type WorkspaceHomeInput = Omit<
   | "pendingSubmission"
   | "mcpStatus"
 > & {
+  greeting?: WorkspaceHomeData["greeting"]
   nowIso?: string
   exams: Array<HomeExamHorizonItem | MinimalLegacyExam>
   trajectoryTests?: UnifiedTestTrajectoryPoint[]
@@ -322,6 +325,13 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
   )
 
   const mcpActiveConnections = data.mcpStatus?.activeConnections ?? 0
+  const greeting =
+    data.greeting ??
+    getCandidateGreeting({
+      name: workspace.kind === "PERSONAL" ? workspace.name : null,
+      timeZone: workspace.timezone,
+      now: new Date(nowIso),
+    })
   const showTrajectory =
     hasAssessments || (hasExamPrep && exams.length > 0) || trajectoryTests.length > 0
   const showBottomRow = hasAssessments || (hasExamPrep && exams.length > 0)
@@ -333,6 +343,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
         <WorkspaceCockpitHeader
           workspaceName={workspace.name}
           workspaceSlug={slug}
+          greeting={greeting}
           examCount={exams.length}
           activeConnections={mcpActiveConnections}
           hasExamPrep={hasExamPrep}

@@ -7,15 +7,18 @@ type CharacterArcLogoProps = {
 
 export function CharacterArcLogo({ className }: CharacterArcLogoProps) {
   return (
-    <span
+    <Image
+      src="/ch-arc-horizontal-transparent-svg-fiill-logo.svg"
+      alt="Character Arc"
+      width={250}
+      height={100}
+      priority
+      unoptimized
       className={cn(
-        "inline-flex items-baseline text-sm text-muted-foreground",
+        "h-6 w-auto shrink-0 brightness-0 dark:brightness-100",
         className
       )}
-      aria-label="Character Arc"
-    >
-      <span aria-hidden="true">Ch. Arc</span>
-    </span>
+    />
   )
 }
 

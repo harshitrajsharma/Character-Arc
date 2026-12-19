@@ -10,7 +10,7 @@ export default function NotFound() {
     <main className="flex min-h-svh w-full flex-col items-center justify-center bg-background px-4 py-16">
       <BreadcrumbUnavailable />
       <Link href="/" className="mb-10 inline-flex items-center">
-        <CharacterArcLogo />
+        <CharacterArcLogo className="h-7 w-auto sm:h-8" />
       </Link>
       <div className="w-full max-w-md rounded-3xl border border-border bg-card p-8 text-center shadow-xs">
         <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
