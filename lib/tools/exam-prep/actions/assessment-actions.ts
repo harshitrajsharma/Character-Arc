@@ -8,14 +8,28 @@ import {
   getMockTestsActionContext,
   getMockTestsWriteContext,
 } from "@/lib/tools/definitions/mock-tests/action-context"
-import { getSubjectAssessmentContext } from "../assessment-context"
-import { subjectAssessmentScopeSchema } from "../assessment-study-context"
+import {
+  getExamAssessmentContext,
+  getSubjectAssessmentContext,
+} from "../assessment-context"
+import {
+  examAssessmentScopeSchema,
+  subjectAssessmentScopeSchema,
+} from "../assessment-study-context"
+import { assertAssessmentLinkOperation } from "../exam-test-validation"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 
 const scopeSchema = subjectAssessmentScopeSchema.extend({
   workspaceSlug: z.string().trim().min(1).max(100),
 })
+const examScopeSchema = examAssessmentScopeSchema.extend({
+  workspaceSlug: z.string().trim().min(1).max(100),
+})
 const catalogSchema = scopeSchema.extend({
+  search: z.string().trim().max(200).default(""),
+  page: z.number().int().min(1).max(10000).default(1),
+})
+const examCatalogSchema = examScopeSchema.extend({
   search: z.string().trim().max(200).default(""),
   page: z.number().int().min(1).max(10000).default(1),
 })
@@ -29,13 +43,11 @@ export type SubjectAssessmentCandidate = {
   durationMinutes: number | null
 }
 
-/** Bounded, authorized discovery; only unassigned papers can be linked here. */
-export async function getSubjectAssessmentCatalogAction(
-  input: z.input<typeof catalogSchema>
+async function queryUnassignedAssessmentCatalog(
+  context: { workspaceId: string; installationId: string },
+  search: string,
+  requestedPage: number
 ) {
-  const parsed = catalogSchema.parse(input)
-  await getSubjectAssessmentContext(parsed.workspaceSlug, parsed)
-  const context = await getMockTestsActionContext(parsed.workspaceSlug)
   const where = {
     workspaceId: context.workspaceId,
     examBlockId: null,
@@ -44,14 +56,14 @@ export async function getSubjectAssessmentCatalogAction(
       status: "ACTIVE" as const,
       archivedAt: null,
       originToolInstallationId: context.installationId,
-      ...(parsed.search
-        ? { title: { contains: parsed.search, mode: "insensitive" as const } }
+      ...(search
+        ? { title: { contains: search, mode: "insensitive" as const } }
         : {}),
     },
   }
   const total = await prisma.assessment.count({ where })
   const totalPages = Math.max(1, Math.ceil(total / 20))
-  const page = Math.min(parsed.page, totalPages)
+  const page = Math.min(requestedPage, totalPages)
   const papers = await prisma.assessment.findMany({
     where,
     orderBy: [{ block: { updatedAt: "desc" } }, { blockId: "asc" }],
@@ -84,6 +96,26 @@ export async function getSubjectAssessmentCatalogAction(
   }
 }
 
+/** Bounded, authorized discovery; only unassigned papers can be linked here. */
+export async function getSubjectAssessmentCatalogAction(
+  input: z.input<typeof catalogSchema>
+) {
+  const parsed = catalogSchema.parse(input)
+  await getSubjectAssessmentContext(parsed.workspaceSlug, parsed)
+  const context = await getMockTestsActionContext(parsed.workspaceSlug)
+  return queryUnassignedAssessmentCatalog(context, parsed.search, parsed.page)
+}
+
+/** Bounded, authorized discovery of unassigned papers to link at the exam level. */
+export async function getExamAssessmentCatalogAction(
+  input: z.input<typeof examCatalogSchema>
+) {
+  const parsed = examCatalogSchema.parse(input)
+  await getExamAssessmentContext(parsed.workspaceSlug, parsed.examId)
+  const context = await getMockTestsActionContext(parsed.workspaceSlug)
+  return queryUnassignedAssessmentCatalog(context, parsed.search, parsed.page)
+}
+
 const linkSchema = scopeSchema.extend({
   assessmentId: z.uuid(),
   expectedRevision: z.number().int().positive(),
@@ -91,18 +123,32 @@ const linkSchema = scopeSchema.extend({
   idempotencyKey: z.string().min(1).max(128),
 })
 
-/** Reuse the canonical revision/idempotency-aware metadata action; never copy content/results. */
-export async function setSubjectAssessmentLinkAction(
-  input: z.input<typeof linkSchema>
-) {
-  const parsed = linkSchema.parse(input)
-  const study = await getSubjectAssessmentContext(parsed.workspaceSlug, parsed)
-  if (!study.canWrite)
-    throw new Error("You do not have permission to manage subject assessments.")
-  const context = await getMockTestsWriteContext(parsed.workspaceSlug)
+const examLinkSchema = examScopeSchema.extend({
+  assessmentId: z.uuid(),
+  expectedRevision: z.number().int().positive(),
+  operation: z.enum(["link", "unlink"]),
+  idempotencyKey: z.string().min(1).max(128),
+})
+
+async function applyAssessmentStudyContextLink({
+  workspaceSlug,
+  assessmentId,
+  expectedRevision,
+  operation,
+  idempotencyKey,
+  targetBlockId,
+}: {
+  workspaceSlug: string
+  assessmentId: string
+  expectedRevision: number
+  operation: "link" | "unlink"
+  idempotencyKey: string
+  targetBlockId: string
+}) {
+  const context = await getMockTestsWriteContext(workspaceSlug)
   const current = await prisma.assessment.findFirst({
     where: {
-      blockId: parsed.assessmentId,
+      blockId: assessmentId,
       workspaceId: context.workspaceId,
       status: { not: "ARCHIVED" },
       block: {
@@ -120,41 +166,70 @@ export async function setSubjectAssessmentLinkAction(
     },
   })
   if (!current) throw new Error("This assessment is no longer available.")
-  // The exact current revision is also checked inside the write transaction.
-  // An uncertain retry is allowed to reach the canonical idempotency replay.
-  if (Number(current.block.revision) === parsed.expectedRevision) {
-    if (parsed.operation === "link" && current.examBlockId !== null) {
-      throw new Error(
-        "This assessment already has a study context. Open it to change that context explicitly."
-      )
-    }
-    if (
-      parsed.operation === "unlink" &&
-      current.examBlockId !== study.targetBlockId
-    ) {
-      throw new Error(
-        "This assessment is not directly linked to this study area."
-      )
-    }
-  }
+  assertAssessmentLinkOperation({
+    expectedRevision,
+    currentRevision: Number(current.block.revision),
+    currentExamBlockId: current.examBlockId,
+    targetBlockId,
+    operation,
+  })
   const result = await executeToolAction({
     toolKey: "core.mock-tests",
     actionKey: "assessment.update",
     workspaceId: context.workspaceId,
     installationId: context.installationId,
-    idempotencyKey: parsed.idempotencyKey,
+    idempotencyKey,
     input: {
-      assessmentId: parsed.assessmentId,
-      expectedRevision: parsed.expectedRevision,
+      assessmentId,
+      expectedRevision,
       title: current.block.title,
       instructions: current.instructions,
       durationMinutes: current.durationMinutes,
       totalMarks:
         current.totalMarks === null ? null : Number(current.totalMarks),
-      examBlockId: parsed.operation === "link" ? study.targetBlockId : null,
+      examBlockId: operation === "link" ? targetBlockId : null,
     },
   })
-  revalidatePath(workspaceRoutes.examPrep.home(parsed.workspaceSlug), "layout")
-  revalidatePath(workspaceRoutes.mockTests.home(parsed.workspaceSlug), "layout")
+  revalidatePath(workspaceRoutes.examPrep.home(workspaceSlug), "layout")
+  revalidatePath(workspaceRoutes.mockTests.home(workspaceSlug), "layout")
   return { runId: result.runId }
+}
+
+/** Reuse the canonical revision/idempotency-aware metadata action; never copy content/results. */
+export async function setSubjectAssessmentLinkAction(
+  input: z.input<typeof linkSchema>
+) {
+  const parsed = linkSchema.parse(input)
+  const study = await getSubjectAssessmentContext(parsed.workspaceSlug, parsed)
+  if (!study.canWrite)
+    throw new Error("You do not have permission to manage subject assessments.")
+  return applyAssessmentStudyContextLink({
+    workspaceSlug: parsed.workspaceSlug,
+    assessmentId: parsed.assessmentId,
+    expectedRevision: parsed.expectedRevision,
+    operation: parsed.operation,
+    idempotencyKey: parsed.idempotencyKey,
+    targetBlockId: study.targetBlockId,
+  })
+}
+
+/** Link or unlink an existing workspace assessment directly to an active exam block. */
+export async function setExamAssessmentLinkAction(
+  input: z.input<typeof examLinkSchema>
+) {
+  const parsed = examLinkSchema.parse(input)
+  const study = await getExamAssessmentContext(
+    parsed.workspaceSlug,
+    parsed.examId
+  )
+  if (!study.canWrite)
+    throw new Error("You do not have permission to manage exam assessments.")
+  return applyAssessmentStudyContextLink({
+    workspaceSlug: parsed.workspaceSlug,
+    assessmentId: parsed.assessmentId,
+    expectedRevision: parsed.expectedRevision,
+    operation: parsed.operation,
+    idempotencyKey: parsed.idempotencyKey,
+    targetBlockId: study.targetBlockId,
+  })
 }

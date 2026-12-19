@@ -4,11 +4,16 @@ import { z } from "zod"
 import type { Prisma } from "@/generated/prisma/client"
 import { prisma } from "@/lib/prisma"
 import type {
+  BaseTestRecord,
   ScheduledTest,
   SubjectWithRelations,
 } from "@/types/progressapp/domain"
 import { withCalculatedSubjectProgress } from "@/lib/tools/exam-prep/progress/subject-rollup"
 import { normalizeSubjectProgressPolicy } from "@/lib/tools/exam-prep/progress/policy"
+import {
+  getEvaluatedMockTestRecordsForSubjects,
+  type MockTestEvidenceSubjectInput,
+} from "@/lib/tools/exam-prep/mock-test-evidence"
 
 // Progress/test evidence only needs the newest attempts per chapter/subject,
 // so a bounded window of recent records keeps dashboard hydration from loading
@@ -323,7 +328,7 @@ function buildSubjectWithRelationsBase({
   topicsByChapter: Map<string, TopicBlockRow[]>
   chapterPositionByPair: Map<string, number>
   topicPositionByPair: Map<string, number>
-  subjectTestRecords: ReturnType<typeof normalizeTestRecord>[]
+  subjectTestRecords: BaseTestRecord[]
   subjectScheduledTests: ScheduledTest[]
 }): SubjectWithRelations {
   const subjectProps = (subj.properties as any) || {}
@@ -350,7 +355,7 @@ function buildSubjectWithRelationsBase({
       testRecords: subjectTestRecords.filter(
         (record) =>
           record.chapterId === chap.id ||
-          record.targetChapterIds.includes(chap.id)
+          (record.targetChapterIds?.includes(chap.id) ?? false)
       ),
       subject: null as any,
       topics: chapTopics.map((top, tIndex) => {
@@ -623,6 +628,56 @@ export async function getExamsDashboardSubjectsBatch(
     relationsByExamId.set(relation.fromBlockId, arr)
   }
 
+  const evidenceInputs: MockTestEvidenceSubjectInput[] = []
+  for (const examId of validExamIds) {
+    const examRelations = relationsByExamId.get(examId) ?? []
+    for (const relation of examRelations) {
+      const subj = eligibleSubjectById.get(relation.toBlockId)
+      if (!subj) continue
+      const subjChapters = chaptersBySubject.get(subj.id) ?? []
+      const topicToChapterMap = new Map<string, string>()
+      for (const chap of subjChapters) {
+        for (const topic of topicsByChapter.get(chap.id) ?? []) {
+          topicToChapterMap.set(topic.id, chap.id)
+        }
+      }
+      evidenceInputs.push({
+        examId,
+        subjectId: subj.id,
+        chapterIds: subjChapters.map((chap) => chap.id),
+        topicToChapterMap,
+      })
+    }
+  }
+  const mockRecordsByExamSubject = await getEvaluatedMockTestRecordsForSubjects(
+    {
+      workspaceId,
+      userId,
+      subjects: evidenceInputs,
+      db,
+    }
+  )
+  const seenMockIdsByExam = new Map<string, Set<string>>()
+  for (const [key, mockRecords] of mockRecordsByExamSubject) {
+    const existing = testRecordsByExamSubject.get(key) ?? []
+    testRecordsByExamSubject.set(key, [...existing, ...mockRecords])
+    const separatorIndex = key.indexOf(":")
+    const examId = separatorIndex >= 0 ? key.slice(0, separatorIndex) : key
+    let seen = seenMockIdsByExam.get(examId)
+    if (!seen) {
+      seen = new Set()
+      seenMockIdsByExam.set(examId, seen)
+    }
+    for (const record of mockRecords) {
+      if (seen.has(record.id)) continue
+      seen.add(record.id)
+      examTestRecordCounts.set(
+        examId,
+        (examTestRecordCounts.get(examId) ?? 0) + 1
+      )
+    }
+  }
+
   for (const examId of validExamIds) {
     const examRelations = relationsByExamId.get(examId) ?? []
     const builtSubjects: SubjectWithRelations[] = []
@@ -885,11 +940,40 @@ export const getExamDashboardData = cache(
       scheduledTestsBySubject.set(scheduledTest.subjectId, list)
     }
 
+    const evidenceInputs: MockTestEvidenceSubjectInput[] =
+      eligibleSubjectsRels.map((subjectRel) => {
+        const subjId = subjectRel.toBlock.id
+        const subjChapterRels = chapterRelsBySubject.get(subjId) ?? []
+        const topicToChapterMap = new Map<string, string>()
+        for (const chapRel of subjChapterRels) {
+          for (const topRel of topicRelsByChapter.get(chapRel.toBlock.id) ??
+            []) {
+            topicToChapterMap.set(topRel.toBlock.id, chapRel.toBlock.id)
+          }
+        }
+        return {
+          examId,
+          subjectId: subjId,
+          chapterIds: subjChapterRels.map((chapRel) => chapRel.toBlock.id),
+          topicToChapterMap,
+        }
+      })
+    const mockRecordsByExamSubject =
+      await getEvaluatedMockTestRecordsForSubjects({
+        workspaceId,
+        userId,
+        subjects: evidenceInputs,
+        db,
+      })
+
     return eligibleSubjectsRels.map((subjectRel, index) => {
       const subj = subjectRel.toBlock
       const subjectProps = subj.properties as any
       const subjChapterRels = chapterRelsBySubject.get(subj.id) ?? []
-      const subjectTestRecords = testRecordsBySubject.get(subj.id) ?? []
+      const subjectTestRecords: BaseTestRecord[] = [
+        ...(testRecordsBySubject.get(subj.id) ?? []),
+        ...(mockRecordsByExamSubject.get(`${examId}:${subj.id}`) ?? []),
+      ]
       const subjectScheduledTests = scheduledTestsBySubject.get(subj.id) ?? []
 
       return withCalculatedSubjectProgress({
@@ -934,7 +1018,7 @@ export const getExamDashboardData = cache(
             testRecords: subjectTestRecords.filter(
               (record) =>
                 record.chapterId === chap.id ||
-                record.targetChapterIds.includes(chap.id)
+                (record.targetChapterIds?.includes(chap.id) ?? false)
             ),
             subject: null as any,
             topics: chapTopicRels.map((topRel, tIndex) => {
@@ -1102,7 +1186,26 @@ export async function getSubjectDashboardData(
     },
     orderBy: { createdAt: "desc" },
   })
-  const normalizedTestRecords = testRecords.map(normalizeTestRecord)
+  const topicToChapterMapLegacy = new Map<string, string>()
+  for (const rel of topicsRels) {
+    topicToChapterMapLegacy.set(rel.toBlockId, rel.fromBlockId)
+  }
+  const legacyMockRecords = await getEvaluatedMockTestRecordsForSubjects({
+    workspaceId,
+    userId,
+    subjects: [
+      {
+        examId: "",
+        subjectId: subject.id,
+        chapterIds: chapters.map((chap) => chap.id),
+        topicToChapterMap: topicToChapterMapLegacy,
+      },
+    ],
+  })
+  const normalizedTestRecords: BaseTestRecord[] = [
+    ...testRecords.map(normalizeTestRecord),
+    ...(legacyMockRecords.get(`:${subject.id}`) ?? []),
+  ]
   const subProps = (subject.properties as any) || {}
 
   return withCalculatedSubjectProgress({
@@ -1167,7 +1270,7 @@ export async function getSubjectDashboardData(
           testRecords: normalizedTestRecords.filter(
             (record) =>
               record.chapterId === chap.id ||
-              record.targetChapterIds.includes(chap.id)
+              (record.targetChapterIds?.includes(chap.id) ?? false)
           ),
           subject: null as any,
           topics: chapTopics
@@ -1402,7 +1505,28 @@ export const getExamSubjectDashboardData = cache(
   // Build and return the SubjectWithRelations
   const subProps = (subject.properties as any) || {}
   const relationConfig = relation?.examSubject
-  const subjectTestRecords = testRecords.map(normalizeTestRecord)
+  const topicToChapterMap = new Map<string, string>()
+  for (const rel of topicsRels) {
+    topicToChapterMap.set(rel.toBlockId, rel.fromBlockId)
+  }
+  const mockRecordsByExamSubject = await getEvaluatedMockTestRecordsForSubjects(
+    {
+      workspaceId,
+      userId,
+      subjects: [
+        {
+          examId,
+          subjectId: subject.id,
+          chapterIds: chapters.map((chap) => chap.id),
+          topicToChapterMap,
+        },
+      ],
+    }
+  )
+  const subjectTestRecords: BaseTestRecord[] = [
+    ...testRecords.map(normalizeTestRecord),
+    ...(mockRecordsByExamSubject.get(`${examId}:${subject.id}`) ?? []),
+  ]
   const subjectScheduledTests = scheduledTests.map(normalizeScheduledTest)
 
   return withCalculatedSubjectProgress({
@@ -1466,7 +1590,7 @@ export const getExamSubjectDashboardData = cache(
           testRecords: subjectTestRecords.filter(
             (record) =>
               record.chapterId === chap.id ||
-              record.targetChapterIds.includes(chap.id)
+              (record.targetChapterIds?.includes(chap.id) ?? false)
           ),
           subject: null as any,
           topics: chapTopics.map((top) => {

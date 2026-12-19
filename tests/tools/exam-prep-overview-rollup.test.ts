@@ -479,6 +479,9 @@ mock.module("@/lib/prisma", () => ({
         ]
       },
     },
+    toolInstallation: {
+      findFirst: async () => null,
+    },
   },
 }))
 

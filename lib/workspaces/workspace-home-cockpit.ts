@@ -23,7 +23,11 @@ export type CockpitStageMetric = {
   percentage: number
   completedCount: number
   totalCount: number
+  secondaryCompletedCount?: number
+  secondaryTotalCount?: number
+  atTargetCount?: number
   caption: string
+  tooltip?: string
 }
 
 export type HomeExamHorizonItem = {
@@ -341,10 +345,28 @@ export function buildExamHorizonSummary(input: {
     (acc, { computedProgress }) => {
       acc.learnDone += computedProgress.stats.learning.completedTopics
       acc.learnTotal += computedProgress.stats.learning.totalTopics
-      acc.reviseDone += computedProgress.stats.revision.completedTopics
-      acc.reviseTotal += computedProgress.stats.revision.totalTopics
-      acc.practiceDone += computedProgress.stats.practice.completedTopics
-      acc.practiceTotal += computedProgress.stats.practice.totalTopics
+      acc.reviseRepsDone +=
+        computedProgress.stats.revision.completedReps ??
+        computedProgress.stats.revision.completedTopics
+      acc.reviseRepsTarget +=
+        computedProgress.stats.revision.targetReps ??
+        computedProgress.stats.revision.totalTopics
+      acc.reviseTouched +=
+        computedProgress.stats.revision.touchedTopics ??
+        computedProgress.stats.revision.completedTopics
+      acc.reviseAtTarget += computedProgress.stats.revision.completedTopics
+      acc.reviseTopicsTotal += computedProgress.stats.revision.totalTopics
+      acc.practiceRepsDone +=
+        computedProgress.stats.practice.completedReps ??
+        computedProgress.stats.practice.completedTopics
+      acc.practiceRepsTarget +=
+        computedProgress.stats.practice.targetReps ??
+        computedProgress.stats.practice.totalTopics
+      acc.practiceTouched +=
+        computedProgress.stats.practice.touchedTopics ??
+        computedProgress.stats.practice.completedTopics
+      acc.practiceAtTarget += computedProgress.stats.practice.completedTopics
+      acc.practiceTopicsTotal += computedProgress.stats.practice.totalTopics
       acc.testDone += computedProgress.testEvidence.completedRecords
       acc.testTotal += computedProgress.testEvidence.targetRecords
       return acc
@@ -352,10 +374,16 @@ export function buildExamHorizonSummary(input: {
     {
       learnDone: 0,
       learnTotal: 0,
-      reviseDone: 0,
-      reviseTotal: 0,
-      practiceDone: 0,
-      practiceTotal: 0,
+      reviseRepsDone: 0,
+      reviseRepsTarget: 0,
+      reviseTouched: 0,
+      reviseAtTarget: 0,
+      reviseTopicsTotal: 0,
+      practiceRepsDone: 0,
+      practiceRepsTarget: 0,
+      practiceTouched: 0,
+      practiceAtTarget: 0,
+      practiceTopicsTotal: 0,
       testDone: 0,
       testTotal: 0,
     }
@@ -380,29 +408,43 @@ export function buildExamHorizonSummary(input: {
       key: "Revise",
       label: "Revise",
       percentage: rollup.stageProgress.revision,
-      completedCount: stageCounts.reviseDone,
-      totalCount: stageCounts.reviseTotal,
-      caption: formatFractionCaption(
-        stageCounts.reviseDone,
-        stageCounts.reviseTotal,
-        "topics",
-        "No topics",
-        rollup.stageProgress.revision
-      ),
+      completedCount: stageCounts.reviseRepsDone,
+      totalCount: stageCounts.reviseRepsTarget,
+      secondaryCompletedCount: stageCounts.reviseTouched,
+      secondaryTotalCount: stageCounts.reviseTopicsTotal,
+      atTargetCount: stageCounts.reviseAtTarget,
+      caption:
+        stageCounts.reviseTopicsTotal === 0
+          ? "No topics"
+          : formatFractionCaption(
+              stageCounts.reviseRepsDone,
+              stageCounts.reviseRepsTarget,
+              "reps",
+              "No topics",
+              rollup.stageProgress.revision
+            ),
+      tooltip: `${stageCounts.reviseRepsDone} of ${stageCounts.reviseRepsTarget} revision reps done (${rollup.stageProgress.revision}%). ${stageCounts.reviseTouched} of ${stageCounts.reviseTopicsTotal} topics revised at least once · ${stageCounts.reviseAtTarget} at full target.`,
     },
     {
       key: "Practice",
       label: "Practice",
       percentage: rollup.stageProgress.practice,
-      completedCount: stageCounts.practiceDone,
-      totalCount: stageCounts.practiceTotal,
-      caption: formatFractionCaption(
-        stageCounts.practiceDone,
-        stageCounts.practiceTotal,
-        "topics",
-        "No topics",
-        rollup.stageProgress.practice
-      ),
+      completedCount: stageCounts.practiceRepsDone,
+      totalCount: stageCounts.practiceRepsTarget,
+      secondaryCompletedCount: stageCounts.practiceTouched,
+      secondaryTotalCount: stageCounts.practiceTopicsTotal,
+      atTargetCount: stageCounts.practiceAtTarget,
+      caption:
+        stageCounts.practiceTopicsTotal === 0
+          ? "No topics"
+          : formatFractionCaption(
+              stageCounts.practiceRepsDone,
+              stageCounts.practiceRepsTarget,
+              "sets",
+              "No topics",
+              rollup.stageProgress.practice
+            ),
+      tooltip: `${stageCounts.practiceRepsDone} of ${stageCounts.practiceRepsTarget} practice sets done (${rollup.stageProgress.practice}%). ${stageCounts.practiceTouched} of ${stageCounts.practiceTopicsTotal} topics practiced at least once · ${stageCounts.practiceAtTarget} at full target.`,
     },
     {
       key: "Test",

@@ -24,8 +24,9 @@ export function ChapterTestView({
   const records =
     subject.testRecords?.filter(
       (record) =>
-        record.chapterId === chapterId ||
-        record.targetChapterIds?.includes(chapterId)
+        record.source !== "mock-test" &&
+        (record.chapterId === chapterId ||
+          record.targetChapterIds?.includes(chapterId))
     ) || []
 
   return (

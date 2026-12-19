@@ -18,6 +18,7 @@ export interface BaseTestRecord {
   chapterId?: string | null
   scheduledTestId?: string | null
   scope?: "chapter" | "multi-chapter" | "subject" | null
+  source?: "manual" | "mock-test"
   targetChapterIds?: string[]
   attemptedAt?: Date | null
   title: string

@@ -4,10 +4,17 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { createIdempotencyKey } from "@/lib/forms/idempotency-key"
+import { prisma } from "@/lib/prisma"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { executeToolAction } from "@/lib/tools/execute-tool-action"
 import { getExamPrepWriteContext } from "@/lib/tools/definitions/exam-prep/action-context"
 import { workspaceSlugSchema } from "@/lib/tools/exam-prep/actions/common"
+import { validateTestRecordMarks } from "@/lib/tools/exam-prep/calculations/test-records"
+import {
+  buildCreateTestRecordSchema,
+  testRecordDecimal82Schema,
+  testRecordPositiveDecimal82Schema,
+} from "@/lib/tools/exam-prep/exam-test-validation"
 import type { ScheduledTest } from "@/types/progressapp/domain"
 
 function revalidateExamPrep(workspaceSlug: string) {
@@ -15,18 +22,8 @@ function revalidateExamPrep(workspaceSlug: string) {
   revalidatePath(workspaceRoutes.examPrep.home(workspaceSlug), "layout")
 }
 
-const decimal82Schema = z
-  .number()
-  .min(0)
-  .max(999_999.99)
-  .refine(
-    (value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-8,
-    "Use at most two decimal places"
-  )
-const positiveDecimal82Schema = decimal82Schema.refine(
-  (value) => value > 0,
-  "Value must be greater than zero"
-)
+const decimal82Schema = testRecordDecimal82Schema
+const positiveDecimal82Schema = testRecordPositiveDecimal82Schema
 
 export type NormalizedTestRecord = {
   id: string
@@ -98,28 +95,77 @@ const deletedTestRecordDataSchema = z.object({
   }),
 })
 
-const createTestRecordSchema = z
-  .object({
-    workspaceSlug: workspaceSlugSchema,
-    examId: z.string().uuid(),
-    subjectId: z.string().uuid(),
-    chapterId: z.string().uuid().optional().nullable(),
-    title: z.string().min(1, "Title is required").max(120),
-    marksObtained: decimal82Schema,
-    totalMarks: positiveDecimal82Schema,
-    summary: z.string().max(4000).optional().nullable(),
-    idempotencyKey: z.string().min(1).max(128).optional(),
-  })
-  .refine((data) => data.marksObtained <= data.totalMarks, {
-    message: "Marks obtained must not exceed total marks",
-    path: ["marksObtained"],
-  })
+const createTestRecordSchema = buildCreateTestRecordSchema(workspaceSlugSchema)
 
 export async function createTestRecordAction(
   input: z.input<typeof createTestRecordSchema>
 ): Promise<TestRecordCreateResult> {
   const parsed = createTestRecordSchema.parse(input)
   const context = await getExamPrepWriteContext(parsed.workspaceSlug)
+
+  if (!parsed.subjectId) {
+    // Exam-level manual test records (subjectId: null, chapterId: null) run
+    // directly through Prisma because the deployed core.exam-prep@1.12.0 tool
+    // release schema still requires a non-null subjectId.
+    const { marksObtained, totalMarks } = validateTestRecordMarks(
+      parsed.marksObtained,
+      parsed.totalMarks
+    )
+    const record = await prisma.$transaction(async (tx) => {
+      const examBlock = await tx.block.findFirst({
+        where: {
+          id: parsed.examId,
+          workspaceId: context.workspaceId,
+          status: "ACTIVE",
+          archivedAt: null,
+          originToolInstallationId: context.installationId,
+          blockType: { key: "exam-prep.exam" },
+          examDetails: { isNot: null },
+        },
+        select: { id: true },
+      })
+      if (!examBlock) {
+        throw new Error("This exam is not available in this workspace.")
+      }
+      return tx.testRecord.create({
+        data: {
+          workspaceId: context.workspaceId,
+          userId: context.userId,
+          examId: parsed.examId,
+          subjectId: null,
+          chapterId: null,
+          scope: null,
+          attemptedAt: new Date(),
+          title: parsed.title,
+          marksObtained,
+          totalMarks,
+          summary: parsed.summary ?? null,
+        },
+      })
+    })
+    revalidateExamPrep(parsed.workspaceSlug)
+    return {
+      status: "created",
+      runId: parsed.idempotencyKey ?? createIdempotencyKey(),
+      record: {
+        id: record.id,
+        examId: record.examId,
+        subjectId: null,
+        chapterId: null,
+        scheduledTestId: record.scheduledTestId ?? null,
+        scope: null,
+        targetChapterIds: [],
+        attemptedAt: (record.attemptedAt ?? record.createdAt).toISOString(),
+        title: record.title,
+        marksObtained: Number(record.marksObtained),
+        totalMarks: Number(record.totalMarks),
+        summary: record.summary,
+        createdAt: record.createdAt.toISOString(),
+        updatedAt: record.updatedAt.toISOString(),
+      },
+    }
+  }
+
   const result = await executeToolAction({
     toolKey: "core.exam-prep",
     actionKey: "test-record.create",

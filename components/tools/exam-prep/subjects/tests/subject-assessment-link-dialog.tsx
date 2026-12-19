@@ -26,11 +26,17 @@ import {
 } from "@/components/ui/empty"
 import { createIdempotencyKey } from "@/lib/forms/idempotency-key"
 import {
+  getExamAssessmentCatalogAction,
   getSubjectAssessmentCatalogAction,
+  setExamAssessmentLinkAction,
   setSubjectAssessmentLinkAction,
   type SubjectAssessmentCandidate,
 } from "@/lib/tools/exam-prep/actions/assessment-actions"
 import type { SubjectAssessmentScope } from "@/lib/tools/exam-prep/assessment-study-context"
+
+type AssessmentLinkDialogScope =
+  | SubjectAssessmentScope
+  | { examId: string; subjectId?: undefined; chapterId?: undefined }
 
 export function SubjectAssessmentLinkDialog({
   open,
@@ -43,7 +49,7 @@ export function SubjectAssessmentLinkDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   workspaceSlug: string
-  scope: SubjectAssessmentScope
+  scope: AssessmentLinkDialogScope
   scopeTitle: string
   viewerId: string
 }) {
@@ -62,45 +68,69 @@ export function SubjectAssessmentLinkDialog({
   }, [search])
   const query = useQuery({
     queryKey: [
-      "subject-assessment-catalog",
+      scope.subjectId ? "subject-assessment-catalog" : "exam-assessment-catalog",
       viewerId,
       workspaceSlug,
       scope.examId,
-      scope.subjectId,
+      scope.subjectId ?? null,
       scope.chapterId ?? null,
       debounced,
       page,
     ],
     queryFn: () =>
-      getSubjectAssessmentCatalogAction({
-        workspaceSlug,
-        ...scope,
-        search: debounced,
-        page,
-      }),
+      scope.subjectId
+        ? getSubjectAssessmentCatalogAction({
+            workspaceSlug,
+            examId: scope.examId,
+            subjectId: scope.subjectId,
+            chapterId: scope.chapterId,
+            search: debounced,
+            page,
+          })
+        : getExamAssessmentCatalogAction({
+            workspaceSlug,
+            examId: scope.examId,
+            search: debounced,
+            page,
+          }),
     enabled: open,
     staleTime: 30_000,
     retry: 1,
   })
   function link(paper: SubjectAssessmentCandidate) {
-    const operation = `${paper.id}:${paper.revision}:${scope.chapterId ?? scope.subjectId}`
+    const operation = `${paper.id}:${paper.revision}:${scope.chapterId ?? scope.subjectId ?? scope.examId}`
     if (!keys.current.has(operation))
       keys.current.set(operation, createIdempotencyKey())
     setLinking(paper.id)
     setError("")
     startTransition(async () => {
       try {
-        await setSubjectAssessmentLinkAction({
-          workspaceSlug,
-          ...scope,
-          assessmentId: paper.id,
-          expectedRevision: paper.revision,
-          operation: "link",
-          idempotencyKey: keys.current.get(operation)!,
-        })
+        if (scope.subjectId) {
+          await setSubjectAssessmentLinkAction({
+            workspaceSlug,
+            examId: scope.examId,
+            subjectId: scope.subjectId,
+            chapterId: scope.chapterId,
+            assessmentId: paper.id,
+            expectedRevision: paper.revision,
+            operation: "link",
+            idempotencyKey: keys.current.get(operation)!,
+          })
+        } else {
+          await setExamAssessmentLinkAction({
+            workspaceSlug,
+            examId: scope.examId,
+            assessmentId: paper.id,
+            expectedRevision: paper.revision,
+            operation: "link",
+            idempotencyKey: keys.current.get(operation)!,
+          })
+        }
         keys.current.delete(operation)
         toast.success("Assessment linked", {
-          description: `Available in ${scopeTitle} tests.`,
+          description: scope.subjectId
+            ? `Available in ${scopeTitle} tests.`
+            : `Available in ${scopeTitle} exam tests.`,
         })
         void query.refetch()
         router.refresh()

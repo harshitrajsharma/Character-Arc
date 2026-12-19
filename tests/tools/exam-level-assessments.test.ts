@@ -1,6 +1,11 @@
 // @ts-expect-error Bun supplies this module at test runtime.
 import { beforeEach, describe, expect, mock, test } from "bun:test"
+import { z } from "zod"
 import { examAssessmentCreationHref } from "@/lib/tools/exam-prep/assessment-study-context"
+import {
+  assertAssessmentLinkOperation,
+  buildCreateTestRecordSchema,
+} from "@/lib/tools/exam-prep/exam-test-validation"
 import type { ExamLevelAssessmentRow } from "@/lib/tools/exam-prep/linked-assessments"
 
 const EXAM_ID = "11111111-1111-4111-8111-111111111111"
@@ -13,6 +18,8 @@ const INSTALL_ID = "install-mock-tests"
 let activeInstallation: { id: string } | null = { id: INSTALL_ID }
 let returnedRows: ExamLevelAssessmentRow[] = []
 let lastFindManyArgs: Record<string, unknown> | null = null
+let returnedTestRecords: Array<Record<string, unknown>> = []
+let lastTestRecordArgs: Record<string, unknown> | null = null
 
 mock.module("server-only", () => ({}))
 mock.module("@/lib/workspaces/workspace-access", () => ({
@@ -33,12 +40,20 @@ mock.module("@/lib/prisma", () => ({
         return returnedRows
       },
     },
+    testRecord: {
+      findMany: async (args: Record<string, unknown>) => {
+        lastTestRecordArgs = args
+        return returnedTestRecords
+      },
+    },
   },
 }))
 
-const { getExamLevelAssessmentData, mapExamLevelAssessments } = await import(
-  "@/lib/tools/exam-prep/linked-assessments"
-)
+const {
+  getExamLevelAssessmentData,
+  getExamLevelExternalTestRecords,
+  mapExamLevelAssessments,
+} = await import("@/lib/tools/exam-prep/linked-assessments")
 
 function makeRow(
   overrides: Partial<ExamLevelAssessmentRow> = {}
@@ -75,6 +90,8 @@ beforeEach(() => {
   activeInstallation = { id: INSTALL_ID }
   returnedRows = []
   lastFindManyArgs = null
+  returnedTestRecords = []
+  lastTestRecordArgs = null
 })
 
 describe("exam-level assessment scoping", () => {
@@ -215,5 +232,173 @@ describe("exam-level assessment scoping", () => {
     expect(url.pathname).toBe("/workspace/my-ws/assessments/new")
     expect(url.searchParams.get("fromExam")).toBe(EXAM_ID)
     expect(url.searchParams.get("fromSubject")).toBeNull()
+  })
+
+  test("getExamLevelExternalTestRecords queries strictly exam-level manual records (subjectId: null, chapterId: null)", async () => {
+    const attemptedAt = new Date("2026-12-10T10:00:00.000Z")
+    const createdAt = new Date("2026-12-10T10:05:00.000Z")
+    returnedTestRecords = [
+      {
+        id: "rec-1",
+        examId: EXAM_ID,
+        subjectId: null,
+        chapterId: null,
+        scheduledTestId: null,
+        scope: null,
+        attemptedAt,
+        title: "All-India Mock #1",
+        marksObtained: "72.5",
+        totalMarks: "100",
+        summary: "Good pacing",
+        createdAt,
+        updatedAt: createdAt,
+      },
+    ]
+
+    const records = await getExamLevelExternalTestRecords("my-ws", EXAM_ID)
+    expect(lastTestRecordArgs?.where).toEqual({
+      workspaceId: WORKSPACE_ID,
+      userId: USER_ID,
+      examId: EXAM_ID,
+      subjectId: null,
+      chapterId: null,
+    })
+    expect(lastTestRecordArgs?.orderBy).toEqual([
+      { attemptedAt: "desc" },
+      { createdAt: "desc" },
+    ])
+    expect(records).toEqual([
+      {
+        id: "rec-1",
+        examId: EXAM_ID,
+        subjectId: null,
+        chapterId: null,
+        scheduledTestId: null,
+        scope: null,
+        targetChapterIds: [],
+        attemptedAt: "2026-12-10T10:00:00.000Z",
+        title: "All-India Mock #1",
+        marksObtained: 72.5,
+        totalMarks: 100,
+        summary: "Good pacing",
+        createdAt: "2026-12-10T10:05:00.000Z",
+        updatedAt: "2026-12-10T10:05:00.000Z",
+      },
+    ])
+  })
+
+  test("assertAssessmentLinkOperation enforces exam-level link and unlink ownership", () => {
+    expect(() =>
+      assertAssessmentLinkOperation({
+        expectedRevision: 2,
+        currentRevision: 2,
+        currentExamBlockId: null,
+        targetBlockId: EXAM_ID,
+        operation: "link",
+      })
+    ).not.toThrow()
+
+    expect(() =>
+      assertAssessmentLinkOperation({
+        expectedRevision: 2,
+        currentRevision: 2,
+        currentExamBlockId: SUBJECT_ID,
+        targetBlockId: EXAM_ID,
+        operation: "link",
+      })
+    ).toThrow(/already has a study context/)
+
+    expect(() =>
+      assertAssessmentLinkOperation({
+        expectedRevision: 2,
+        currentRevision: 2,
+        currentExamBlockId: EXAM_ID,
+        targetBlockId: EXAM_ID,
+        operation: "unlink",
+      })
+    ).not.toThrow()
+
+    expect(() =>
+      assertAssessmentLinkOperation({
+        expectedRevision: 2,
+        currentRevision: 2,
+        currentExamBlockId: SUBJECT_ID,
+        targetBlockId: EXAM_ID,
+        operation: "unlink",
+      })
+    ).toThrow(/not directly linked/)
+
+    // Stale revision passes through to canonical idempotency replay
+    expect(() =>
+      assertAssessmentLinkOperation({
+        expectedRevision: 2,
+        currentRevision: 3,
+        currentExamBlockId: SUBJECT_ID,
+        targetBlockId: EXAM_ID,
+        operation: "link",
+      })
+    ).not.toThrow()
+  })
+
+  test("buildCreateTestRecordSchema accepts exam-level records and rejects chapterId without subjectId", () => {
+    const schema = buildCreateTestRecordSchema(z.string().min(1))
+
+    expect(
+      schema.safeParse({
+        workspaceSlug: "my-ws",
+        examId: EXAM_ID,
+        subjectId: null,
+        chapterId: null,
+        title: "Full Exam Mock",
+        marksObtained: 65.5,
+        totalMarks: 100,
+      }).success
+    ).toBe(true)
+
+    expect(
+      schema.safeParse({
+        workspaceSlug: "my-ws",
+        examId: EXAM_ID,
+        title: "Full Exam Mock (omitted ids)",
+        marksObtained: 50,
+        totalMarks: 100,
+      }).success
+    ).toBe(true)
+
+    expect(
+      schema.safeParse({
+        workspaceSlug: "my-ws",
+        examId: EXAM_ID,
+        subjectId: null,
+        chapterId: CHAPTER_ID,
+        title: "Invalid chapter without subject",
+        marksObtained: 10,
+        totalMarks: 20,
+      }).success
+    ).toBe(false)
+
+    expect(
+      schema.safeParse({
+        workspaceSlug: "my-ws",
+        examId: EXAM_ID,
+        subjectId: null,
+        chapterId: null,
+        title: "Marks overflow",
+        marksObtained: 105,
+        totalMarks: 100,
+      }).success
+    ).toBe(false)
+
+    expect(
+      schema.safeParse({
+        workspaceSlug: "my-ws",
+        examId: EXAM_ID,
+        subjectId: SUBJECT_ID,
+        chapterId: CHAPTER_ID,
+        title: "Valid chapter test",
+        marksObtained: 18,
+        totalMarks: 20,
+      }).success
+    ).toBe(true)
   })
 })

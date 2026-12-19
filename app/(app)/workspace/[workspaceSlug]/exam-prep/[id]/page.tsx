@@ -111,6 +111,8 @@ export default async function ExamDetailPage({
           <ExamTestsSection
             workspaceSlug={workspaceSlug}
             examId={exam.id}
+            examTitle={exam.title}
+            viewerId={workspace.userId}
             canWrite={workspace.role !== "VIEWER"}
           />
         </Suspense>

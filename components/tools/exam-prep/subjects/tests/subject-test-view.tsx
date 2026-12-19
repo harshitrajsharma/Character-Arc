@@ -22,7 +22,8 @@ export function SubjectTestView({
   const records =
     subject.testRecords?.filter(
       (record) =>
-        record.scope === "subject" || (!record.scope && !record.chapterId)
+        record.source !== "mock-test" &&
+        (record.scope === "subject" || (!record.scope && !record.chapterId))
     ) || []
 
   return (

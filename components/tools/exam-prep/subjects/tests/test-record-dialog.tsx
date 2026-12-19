@@ -37,7 +37,7 @@ type TestRecordDialogProps = {
   onOpenChange: (open: boolean) => void
   examId: string
   chapterId?: string
-  subjectId: string
+  subjectId?: string | null
   scheduledTest?: ScheduledTest
   initialData?: {
     id: string
@@ -182,8 +182,8 @@ function TestRecordForm({
           const result = await createTestRecordAction({
             workspaceSlug,
             examId,
-            chapterId,
-            subjectId,
+            chapterId: subjectId ? chapterId : null,
+            subjectId: subjectId ?? null,
             title,
             marksObtained: parsedMarks,
             totalMarks: parsedTotal,
@@ -213,7 +213,13 @@ function TestRecordForm({
           <FieldContent>
             <Input
               id="title"
-              placeholder="e.g. Chapter 1 Mock Test"
+              placeholder={
+                chapterId
+                  ? "e.g. Chapter 1 Mock Test"
+                  : subjectId
+                    ? "e.g. Subject Mock Test"
+                    : "e.g. Full-Length Exam Mock"
+              }
               value={title}
               onChange={(event) => {
                 setTitle(event.target.value)

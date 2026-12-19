@@ -1,7 +1,11 @@
 // @ts-expect-error Bun supplies this module at test runtime.
-import { describe, expect, test } from "bun:test"
+import { describe, expect, mock, test } from "bun:test"
 import type { Prisma } from "@/generated/prisma/client"
-import { getExamDashboardData } from "@/lib/tools/definitions/exam-prep/dashboard-queries"
+
+mock.module("server-only", () => ({}))
+const { getExamDashboardData } = await import(
+  "@/lib/tools/definitions/exam-prep/dashboard-queries"
+)
 
 const WORKSPACE_ID = "11111111-1111-4111-8111-111111111111"
 const INSTALLATION_ID = "22222222-2222-4222-8222-222222222222"
@@ -76,6 +80,9 @@ function createMockDb(options: MockDbOptions) {
         scheduledTestFindManyCalls.push(args)
         return options.scheduledTests ?? []
       },
+    },
+    toolInstallation: {
+      findFirst: async () => null,
     },
   }
 

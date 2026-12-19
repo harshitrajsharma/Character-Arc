@@ -6,6 +6,7 @@ import type {
   SubjectLinkedAssessment,
   SubjectWithRelations,
 } from "@/types/progressapp/domain"
+import type { NormalizedTestRecord } from "@/lib/tools/exam-prep/actions/test-actions"
 
 export type SubjectAssessmentData = {
   assessments: SubjectLinkedAssessment[]
@@ -330,6 +331,62 @@ export async function getExamLevelAssessmentData(
     available: true,
     hasMore: assessments.length > 100,
   }
+}
+
+export async function getExamLevelExternalTestRecords(
+  workspaceSlug: string,
+  examId: string
+): Promise<NormalizedTestRecord[]> {
+  const workspace = await getWorkspaceIdentity(workspaceSlug)
+  const records = await prisma.testRecord.findMany({
+    where: {
+      workspaceId: workspace.id,
+      userId: workspace.userId,
+      examId,
+      subjectId: null,
+      chapterId: null,
+    },
+    orderBy: [{ attemptedAt: "desc" }, { createdAt: "desc" }],
+    select: {
+      id: true,
+      examId: true,
+      subjectId: true,
+      chapterId: true,
+      scheduledTestId: true,
+      scope: true,
+      attemptedAt: true,
+      title: true,
+      marksObtained: true,
+      totalMarks: true,
+      summary: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  })
+
+  return records.map((record) => ({
+    id: record.id,
+    examId: record.examId,
+    subjectId: null,
+    chapterId: null,
+    scheduledTestId: record.scheduledTestId ?? null,
+    scope:
+      record.scope === "CHAPTER"
+        ? "chapter"
+        : record.scope === "MULTI_CHAPTER"
+          ? "multi-chapter"
+          : record.scope === "SUBJECT"
+            ? "subject"
+            : null,
+    targetChapterIds: [],
+    attemptedAt: (record.attemptedAt ?? record.createdAt).toISOString(),
+    title: record.title,
+    marksObtained: Number(record.marksObtained),
+    totalMarks: Number(record.totalMarks),
+    summary: record.summary,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  }))
 }
 
 export async function getSubjectLinkedAssessments(

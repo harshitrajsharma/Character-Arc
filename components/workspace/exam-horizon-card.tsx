@@ -1,6 +1,12 @@
 import Link from "next/link"
 import { NavigationLinkFeedback } from "@/components/navigation/navigation-link-feedback"
 import { Progress } from "@/components/ui/progress"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { formatSyllabusCounts } from "@/lib/tools/exam-prep/overview"
 import { cn } from "@/lib/utils"
@@ -93,35 +99,79 @@ export function ExamHorizonCard({
 
         {/* Right: Clean 4-stage spectrum directly on bg-card */}
         <div className="flex items-center p-4 sm:p-5 lg:col-span-7">
-          <div className="grid w-full grid-cols-2 gap-3.5 sm:grid-cols-4">
-            {exam.stageMetrics.map((metric) => {
-              const style = COCKPIT_STAGE_STYLES[metric.key]
-              return (
-                <div key={metric.key} className="min-w-0">
-                  <div className="flex items-baseline justify-between gap-1.5">
-                    <span className={cn("text-xs font-semibold", style.inkClass)}>
-                      {metric.label}
-                    </span>
-                    <span className="font-heading text-base font-semibold text-foreground tabular-nums">
-                      {metric.percentage}%
-                    </span>
-                  </div>
-                  <Progress
-                    value={metric.percentage}
-                    aria-label={`${metric.label} readiness ${metric.percentage}%`}
-                    indicatorClassName={cn(
-                      style.fillClass,
-                      "motion-reduce:transition-none"
+          <TooltipProvider>
+            <div className="grid w-full grid-cols-2 gap-3.5 sm:grid-cols-4">
+              {exam.stageMetrics.map((metric) => {
+                const style = COCKPIT_STAGE_STYLES[metric.key]
+                const hasSegmentedCaption =
+                  metric.secondaryCompletedCount !== undefined &&
+                  metric.secondaryTotalCount !== undefined &&
+                  metric.totalCount > 0
+
+                return (
+                  <div key={metric.key} className="min-w-0">
+                    <div className="flex items-baseline justify-between gap-1.5">
+                      <span
+                        className={cn("text-xs font-semibold", style.inkClass)}
+                      >
+                        {metric.label}
+                      </span>
+                      <span className="font-heading text-base font-semibold text-foreground tabular-nums">
+                        {metric.percentage}%
+                      </span>
+                    </div>
+                    <Progress
+                      value={metric.percentage}
+                      aria-label={`${metric.label} readiness ${metric.percentage}%`}
+                      indicatorClassName={cn(
+                        style.fillClass,
+                        "motion-reduce:transition-none"
+                      )}
+                      className="mt-2 [&_[data-slot=progress-track]]:h-1.5"
+                    />
+                    {hasSegmentedCaption ? (
+                      <div className="mt-1.5">
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <span
+                                tabIndex={0}
+                                aria-label={metric.tooltip ?? metric.caption}
+                                className="inline-flex cursor-help items-center rounded-sm font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              />
+                            }
+                          >
+                            <span>
+                              {metric.completedCount}/{metric.totalCount}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="mx-1.5 inline-block h-2.5 w-px bg-muted-foreground/30 align-middle"
+                            />
+                            <span className="opacity-75">
+                              {metric.secondaryCompletedCount}/
+                              {metric.secondaryTotalCount}
+                            </span>
+                          </TooltipTrigger>
+                          {metric.tooltip ? (
+                            <TooltipContent>
+                              <p className="max-w-64 text-xs leading-relaxed">
+                                {metric.tooltip}
+                              </p>
+                            </TooltipContent>
+                          ) : null}
+                        </Tooltip>
+                      </div>
+                    ) : (
+                      <p className="mt-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {metric.caption}
+                      </p>
                     )}
-                    className="mt-2 [&_[data-slot=progress-track]]:h-1.5"
-                  />
-                  <p className="mt-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
-                    {metric.caption}
-                  </p>
-                </div>
-              )
-            })}
-          </div>
+                  </div>
+                )
+              })}
+            </div>
+          </TooltipProvider>
         </div>
       </div>
 

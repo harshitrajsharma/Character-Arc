@@ -1,6 +1,10 @@
 // @ts-expect-error Bun supplies this module at test runtime; Bun types are not installed.
-import { describe, expect, test } from "bun:test"
-import { checkSubjectEligibility } from "@/lib/tools/definitions/exam-prep/dashboard-queries"
+import { describe, expect, mock, test } from "bun:test"
+
+mock.module("server-only", () => ({}))
+const { checkSubjectEligibility } = await import(
+  "@/lib/tools/definitions/exam-prep/dashboard-queries"
+)
 
 describe("Subject Eligibility Checks", () => {
   const workspaceId = "58a0111e-43d0-4464-83c0-a5132c6bd4f5"

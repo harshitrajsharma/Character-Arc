@@ -345,7 +345,7 @@ describe("Unified Test Trajectory calculations & client filters", () => {
     ])
   })
 
-  test("buildExamHorizonSummary shows 'In progress' instead of '0/N topics' for partial stage progress", () => {
+  test("buildExamHorizonSummary populates rep counts, touched topics, atTargetCount, and tooltips for Revise and Practice", () => {
     const partialExam = buildExamHorizonSummary({
       exam: {
         id: "exam-partial",
@@ -357,8 +357,8 @@ describe("Unified Test Trajectory calculations & client filters", () => {
       },
       rawSubjects: [
         makeSubject("subj-partial", "Systems", 100, [
-          makeTopic("tp-1", "Scheduling", true, 1, 1),
-          makeTopic("tp-2", "Memory", false, 0, 0),
+          makeTopic("tp-1", "Scheduling", true, 1, 1), // important: true -> target 5
+          makeTopic("tp-2", "Memory", false, 0, 0), // important: true -> target 5
         ]),
       ],
       timeZone: "Asia/Kolkata",
@@ -369,17 +369,52 @@ describe("Unified Test Trajectory calculations & client filters", () => {
     const learn = partialExam.stageMetrics.find((m) => m.key === "Learn")!
     const revise = partialExam.stageMetrics.find((m) => m.key === "Revise")!
     const practice = partialExam.stageMetrics.find((m) => m.key === "Practice")!
+    const testMetric = partialExam.stageMetrics.find((m) => m.key === "Test")!
 
     expect(learn.completedCount).toBe(1)
+    expect(learn.totalCount).toBe(2)
     expect(learn.caption).toBe("1/2 topics")
-    expect(revise.percentage).toBeGreaterThan(0)
-    expect(revise.completedCount).toBe(0)
-    expect(revise.caption).toBe("In progress")
-    expect(revise.caption).not.toContain("0/2")
-    expect(practice.percentage).toBeGreaterThan(0)
-    expect(practice.completedCount).toBe(0)
-    expect(practice.caption).toBe("In progress")
-    expect(practice.caption).not.toContain("0/2")
+
+    expect(revise.percentage).toBe(10)
+    expect(revise.completedCount).toBe(1)
+    expect(revise.totalCount).toBe(10)
+    expect(revise.secondaryCompletedCount).toBe(1)
+    expect(revise.secondaryTotalCount).toBe(2)
+    expect(revise.atTargetCount).toBe(0)
+    expect(revise.caption).toBe("1/10 reps")
+    expect(revise.caption).not.toBe("In progress")
+    expect(revise.tooltip).toBe(
+      "1 of 10 revision reps done (10%). 1 of 2 topics revised at least once · 0 at full target."
+    )
+
+    expect(practice.percentage).toBe(10)
+    expect(practice.completedCount).toBe(1)
+    expect(practice.totalCount).toBe(10)
+    expect(practice.secondaryCompletedCount).toBe(1)
+    expect(practice.secondaryTotalCount).toBe(2)
+    expect(practice.atTargetCount).toBe(0)
+    expect(practice.caption).toBe("1/10 sets")
+    expect(practice.caption).not.toBe("In progress")
+    expect(practice.tooltip).toBe(
+      "1 of 10 practice sets done (10%). 1 of 2 topics practiced at least once · 0 at full target."
+    )
+
+    expect(testMetric.secondaryCompletedCount).toBeUndefined()
+    expect(testMetric.secondaryTotalCount).toBeUndefined()
+
+    const cardHtml = renderToStaticMarkup(
+      <ExamHorizonCard workspaceSlug="prep" exam={partialExam} />
+    )
+    expect(cardHtml).toContain("1/10")
+    expect(cardHtml).toContain("1/2")
+    expect(cardHtml).toContain("bg-muted-foreground/30")
+    expect(cardHtml).toContain(
+      "1 of 10 revision reps done (10%). 1 of 2 topics revised at least once · 0 at full target."
+    )
+    expect(cardHtml).toContain(
+      "1 of 10 practice sets done (10%). 1 of 2 topics practiced at least once · 0 at full target."
+    )
+    expect(cardHtml).not.toContain("<button")
   })
 })
 
