@@ -42,6 +42,9 @@ export function LandingFooter() {
           </Link>
         </nav>
       </LandingContainer>
+      <footer className="flex justify-center bg-[#0000ff] pt-2">
+        <CharacterArcLogo className="h-28 w-auto sm:h-44 brightness-100" />
+      </footer>
     </footer>
   )
 }

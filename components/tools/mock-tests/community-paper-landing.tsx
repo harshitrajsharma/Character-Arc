@@ -16,7 +16,9 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
-import { CharacterArcMark } from "@/components/brand/character-arc-logo"
+import {
+  CharacterArcMark,
+} from "@/components/brand/character-arc-logo"
 import { UrlPagination } from "@/components/shared/url-pagination"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -165,7 +167,7 @@ export function CommunityPaperLanding({
       : ""
 
   return (
-    <div className="space-y-6 pb-10 font-sans text-foreground antialiased sm:space-y-8 sm:pb-12">
+    <div className="space-y-6 font-sans text-foreground antialiased sm:space-y-8">
       {/* Top navigation / public brand header */}
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         {signedIn ? (
