@@ -202,7 +202,9 @@ export function buildAnalysis(input: {
   passingBenchmark?: number | null
   distinctionBenchmark?: number | null
 }): AnalysisDoc {
-  const { questions } = input
+  const questions = [...input.questions].sort(
+    (a, b) => a.position - b.position || a.questionId.localeCompare(b.questionId)
+  )
   const passingBenchmark =
     typeof input.passingBenchmark === "number" && !Number.isNaN(input.passingBenchmark)
       ? input.passingBenchmark

@@ -231,4 +231,52 @@ describe("buildAnalysis", () => {
       isQueuedForRevision: true,
     })
   })
+
+  it("sorts unsorted questions by position ascending with deterministic questionId tie-breaker", () => {
+    const unsorted = [
+      row({ questionId: "00000000-0000-4000-8000-000000000001", position: 5, section: "sec_2m", sectionTitle: "Section B" }),
+      row({ questionId: "00000000-0000-4000-8000-000000000002", position: 18, section: "sec_2m", sectionTitle: "Section B" }),
+      row({ questionId: "00000000-0000-4000-8000-000000000003", position: 1, section: "sec_1m", sectionTitle: "Section A" }),
+      row({ questionId: "00000000-0000-4000-8000-000000000004", position: 0, section: "sec_1m", sectionTitle: "Section A" }),
+    ]
+    const originalOrder = unsorted.map((q) => q.position)
+
+    const doc = buildAnalysis({
+      attemptId: "attempt-1",
+      assessmentId: "assessment-1",
+      assessmentTitle: "Mock",
+      status: "EVALUATED",
+      startedAt: "2026-01-01T00:00:00Z",
+      submittedAt: "2026-01-01T01:00:00Z",
+      durationMinutes: 60,
+      questions: unsorted,
+      weakTopics: [],
+    })
+
+    expect(doc.questions.map((q) => q.position)).toEqual([0, 1, 5, 18])
+    expect(doc.questions.map((q) => q.questionId)).toEqual([
+      "00000000-0000-4000-8000-000000000004",
+      "00000000-0000-4000-8000-000000000003",
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+    ])
+    expect(doc.sections.map((s) => s.section)).toEqual(["sec_1m", "sec_2m"])
+    expect(unsorted.map((q) => q.position)).toEqual(originalOrder)
+
+    const tied = buildAnalysis({
+      attemptId: "attempt-2",
+      assessmentId: "assessment-1",
+      assessmentTitle: "Mock",
+      status: "EVALUATED",
+      startedAt: "2026-01-01T00:00:00Z",
+      submittedAt: null,
+      durationMinutes: null,
+      questions: [
+        row({ questionId: "b-id", position: 2 }),
+        row({ questionId: "a-id", position: 2 }),
+      ],
+      weakTopics: [],
+    })
+    expect(tied.questions.map((q) => q.questionId)).toEqual(["a-id", "b-id"])
+  })
 })

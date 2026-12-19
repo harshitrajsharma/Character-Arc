@@ -1306,6 +1306,9 @@ export const getAttemptAnalysis = cache(
           : (question.solution?.textAnswer ?? null),
       }
     })
+    questions.sort(
+      (a, b) => a.position - b.position || a.questionId.localeCompare(b.questionId)
+    )
 
     const weakTopics = await getWeakTopics(
       workspaceId,
