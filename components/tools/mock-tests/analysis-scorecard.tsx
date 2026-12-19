@@ -60,30 +60,42 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
 
   const totalQuestions = analysis.questions.length
   const attemptedCount = analysis.correctCount + analysis.incorrectCount
-  const { numberedQuestions, questionsBySection } = useMemo(() => {
+  const { numberedQuestions, sectionMeta } = useMemo(() => {
     const sections = new Map<
       string,
-      { question: AnalysisDoc["questions"][number]; ordinal: number }[]
+      {
+        label: string
+        items: { question: AnalysisDoc["questions"][number]; ordinal: number }[]
+      }
     >()
     const numberedQuestions = analysis.questions.map((question, index) => {
       const entry = { question, ordinal: index + 1 }
       if (question.section) {
-        const group = sections.get(question.section)
-        if (group) group.push(entry)
-        else sections.set(question.section, [entry])
+        const label = question.sectionTitle ?? question.section
+        const existing = sections.get(question.section)
+        if (existing) {
+          existing.items.push(entry)
+          if (
+            existing.label === question.section &&
+            question.sectionTitle &&
+            question.sectionTitle.trim().length > 0
+          ) {
+            existing.label = question.sectionTitle
+          }
+        } else {
+          sections.set(question.section, { label, items: [entry] })
+        }
       }
       return entry
     })
-    return { numberedQuestions, questionsBySection: sections }
+    return { numberedQuestions, sectionMeta: sections }
   }, [analysis.questions])
   const activeSection =
-    selectedSection && questionsBySection.has(selectedSection)
-      ? selectedSection
-      : null
+    selectedSection && sectionMeta.has(selectedSection) ? selectedSection : null
   const displayedQuestions =
     activeSection === null
       ? numberedQuestions
-      : (questionsBySection.get(activeSection) ?? numberedQuestions)
+      : (sectionMeta.get(activeSection)?.items ?? numberedQuestions)
 
   // Heatmap click handler: dispatches event & scrolls to targeted question
   function handleSelectQuestion(questionId: string) {
@@ -287,7 +299,7 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
         </div>
 
         {/* Section Filter Pills (if multiple sections exist) */}
-        {questionsBySection.size > 1 ? (
+        {sectionMeta.size > 1 ? (
           <div
             role="group"
             aria-label="Filter questions by section"
@@ -306,21 +318,23 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
             >
               All Sections ({totalQuestions})
             </button>
-            {[...questionsBySection].map(([sec, secQuestions]) => {
+            {[...sectionMeta].map(([sec, { label, items }]) => {
               return (
                 <button
                   key={sec}
                   type="button"
+                  title={label}
                   aria-pressed={activeSection === sec}
                   onClick={() => setSelectedSection(sec)}
                   className={cn(
-                    "cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground motion-reduce:transition-none",
+                    "inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-foreground motion-reduce:transition-none",
                     activeSection === sec
                       ? "bg-primary text-primary-foreground shadow-2xs"
                       : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
                   )}
                 >
-                  {sec} ({secQuestions.length})
+                  <span className="max-w-44 truncate">{label}</span>
+                  <span className="shrink-0">({items.length})</span>
                 </button>
               )
             })}
@@ -382,7 +396,7 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
                       </span>
                       {q.section ? (
                         <span className="truncate text-[11px] font-medium text-muted-foreground">
-                          • {q.section}
+                          • {q.sectionTitle ?? q.section}
                         </span>
                       ) : null}
                     </div>

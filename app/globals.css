@@ -642,6 +642,10 @@
     padding: 0.1em 0.35em;
   }
 
+  .rich-text code {
+    border: 1px solid var(--border);
+  }
+
   .rich-text pre,
   .tiptap pre {
     background: var(--muted);
@@ -652,12 +656,24 @@
     margin-block: 0.75em;
   }
 
+  .rich-text pre {
+    max-width: 100%;
+  }
+
   .rich-text pre code,
   .tiptap pre code {
     background: transparent;
     padding: 0;
     color: inherit;
     border-radius: 0;
+  }
+
+  .rich-text pre code {
+    border: none;
+    font-size: 0.875em;
+    line-height: 1.6;
+    white-space: pre;
+    overflow-wrap: normal;
   }
 
   .rich-text a,
@@ -692,11 +708,22 @@
     table-layout: auto;
   }
 
+  .rich-text table {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
   .rich-text th,
   .tiptap th {
     background: var(--muted);
     font-weight: 600;
     text-align: left;
+  }
+
+  .rich-text th {
+    color: var(--foreground);
   }
 
   .rich-text th,

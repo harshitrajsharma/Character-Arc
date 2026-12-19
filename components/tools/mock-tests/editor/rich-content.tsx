@@ -1,12 +1,561 @@
 "use client"
 
-import React, { useLayoutEffect, useRef } from "react"
+import React, { useLayoutEffect, useMemo, useRef } from "react"
+import DOMPurify from "isomorphic-dompurify"
+import { Marked } from "marked"
 
 import { cn } from "@/lib/utils"
 import {
   legacyMathToHtml,
+  normalizeLegacyTex,
   renderTex,
+  tokenizeLegacyMathWithRanges,
 } from "@/components/tools/mock-tests/editor/legacy-math"
+
+const TIPTAP_HTML_PATTERN =
+  /^\s*<(?:p|div|pre|table|ul|ol|blockquote|h[1-6]|hr|figure)\b[^>]*>|data-math-(?:inline|block)\b/i
+
+const KNOWN_FENCE_LANGUAGES = new Set([
+  "c",
+  "cpp",
+  "c++",
+  "cc",
+  "cxx",
+  "h",
+  "hpp",
+  "cs",
+  "csharp",
+  "java",
+  "py",
+  "python",
+  "python3",
+  "js",
+  "javascript",
+  "ts",
+  "typescript",
+  "tsx",
+  "jsx",
+  "mjs",
+  "cjs",
+  "sql",
+  "mysql",
+  "postgres",
+  "postgresql",
+  "sqlite",
+  "plsql",
+  "bash",
+  "sh",
+  "shell",
+  "zsh",
+  "powershell",
+  "ps1",
+  "cmd",
+  "bat",
+  "go",
+  "golang",
+  "rust",
+  "rs",
+  "rb",
+  "ruby",
+  "php",
+  "html",
+  "xml",
+  "svg",
+  "css",
+  "scss",
+  "sass",
+  "less",
+  "json",
+  "jsonc",
+  "yaml",
+  "yml",
+  "toml",
+  "ini",
+  "md",
+  "markdown",
+  "tex",
+  "latex",
+  "r",
+  "scala",
+  "kt",
+  "kotlin",
+  "swift",
+  "dart",
+  "perl",
+  "pl",
+  "lua",
+  "hs",
+  "haskell",
+  "ml",
+  "ocaml",
+  "lisp",
+  "scheme",
+  "clojure",
+  "elixir",
+  "ex",
+  "erlang",
+  "erl",
+  "fortran",
+  "f90",
+  "cobol",
+  "pascal",
+  "asm",
+  "nasm",
+  "mips",
+  "riscv",
+  "verilog",
+  "v",
+  "sv",
+  "systemverilog",
+  "vhdl",
+  "matlab",
+  "octave",
+  "julia",
+  "jl",
+  "diff",
+  "patch",
+  "http",
+  "graphql",
+  "gql",
+  "dockerfile",
+  "docker",
+  "makefile",
+  "cmake",
+  "nginx",
+  "regex",
+  "txt",
+  "text",
+  "plaintext",
+  "console",
+  "terminal",
+  "output",
+  "pseudocode",
+  "pseudo",
+  "algo",
+  "algorithm",
+])
+
+const BLOCK_CONSTRUCT_PATTERN =
+  /```|\n|^(?:#{1,6}[ \t]|>[ \t]|[-*+][ \t]|\d+[.)][ \t]|(?:[-*_][ \t]*){3,}$)|(?:^|\|)[ \t]*:?-{3,}:?[ \t]*(?:\||$)/
+
+const markdownParser = new Marked({
+  gfm: true,
+  breaks: false,
+})
+
+const DOMPURIFY_CONFIG = {
+  ALLOWED_TAGS: [
+    "p",
+    "br",
+    "strong",
+    "b",
+    "em",
+    "i",
+    "del",
+    "s",
+    "u",
+    "sub",
+    "sup",
+    "mark",
+    "code",
+    "pre",
+    "blockquote",
+    "ul",
+    "ol",
+    "li",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hr",
+    "figure",
+    "figcaption",
+    "table",
+    "colgroup",
+    "col",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
+    "a",
+    "img",
+    "span",
+    "div",
+    "label",
+    "input",
+    // KaTeX MathML / HTML / SVG tags
+    "math",
+    "semantics",
+    "mrow",
+    "mi",
+    "mo",
+    "mn",
+    "msup",
+    "msub",
+    "mfrac",
+    "mtext",
+    "mspace",
+    "msqrt",
+    "mroot",
+    "mover",
+    "munder",
+    "munderover",
+    "mtable",
+    "mtr",
+    "mtd",
+    "annotation",
+    "svg",
+    "path",
+    "line",
+    "rect",
+    "g",
+  ],
+  ALLOWED_ATTR: [
+    "class",
+    "style",
+    "aria-hidden",
+    "data-math-inline",
+    "data-math-block",
+    "data-tex",
+    "data-type",
+    "data-checked",
+    "data-color",
+    "href",
+    "target",
+    "rel",
+    "src",
+    "alt",
+    "title",
+    "start",
+    "colspan",
+    "rowspan",
+    "colwidth",
+    "align",
+    "type",
+    "checked",
+    "disabled",
+    "viewBox",
+    "preserveAspectRatio",
+    "d",
+    "width",
+    "height",
+    "x1",
+    "y1",
+    "x2",
+    "y2",
+    "xmlns",
+    "stroke",
+    "fill",
+    "stroke-width",
+  ],
+  FORBID_TAGS: [
+    "script",
+    "iframe",
+    "object",
+    "embed",
+    "style",
+    "form",
+    "button",
+    "animate",
+    "animatemotion",
+    "animatetransform",
+    "set",
+    "mglyph",
+  ],
+  FORBID_ATTR: ["formaction"],
+  ALLOW_DATA_ATTR: false,
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
+function pickSentinel(source: string, tag: string): string {
+  let prefix = `\uE000${tag}`
+  while (source.includes(prefix)) {
+    prefix += "X"
+  }
+  return prefix
+}
+
+type ScannedCodeResult = {
+  codeMasked: string
+  codeBlocks: string[]
+  hasFencedCodeBlock: boolean
+}
+
+function findNextExactBacktickRun(
+  source: string,
+  from: number,
+  targetLen: number,
+  stopAtBlankLine: boolean
+): number {
+  let i = from
+  while (i < source.length) {
+    if (stopAtBlankLine && source[i] === "\n") {
+      let j = i + 1
+      while (j < source.length && (source[j] === " " || source[j] === "\t")) {
+        j++
+      }
+      if (j < source.length && source[j] === "\n") {
+        return -1
+      }
+    }
+    if (source[i] === "`") {
+      let runLen = 1
+      while (i + runLen < source.length && source[i + runLen] === "`") {
+        runLen++
+      }
+      if (runLen === targetLen) {
+        return i
+      }
+      i += runLen
+      continue
+    }
+    i++
+  }
+  return -1
+}
+
+function findClosingMultilineFence(
+  source: string,
+  fromAfterOpeningNewline: number,
+  minFenceLen: number
+): number | null {
+  let lineStart = fromAfterOpeningNewline
+  while (lineStart <= source.length) {
+    const nextNl = source.indexOf("\n", lineStart)
+    const lineEnd = nextNl === -1 ? source.length : nextNl
+    const line = source.slice(lineStart, lineEnd)
+    const closeMatch = /^ {0,3}(`{3,})[ \t]*$/.exec(line)
+    if (closeMatch && closeMatch[1].length >= minFenceLen) {
+      return lineEnd
+    }
+    if (nextNl === -1) break
+    lineStart = nextNl + 1
+  }
+  return null
+}
+
+function formatInlineTripleFence(inner: string): string {
+  const trimmed = inner.trim()
+  if (!trimmed) return `\`\`\`${inner}\`\`\``
+
+  let lang = ""
+  let code = trimmed
+  const langMatch = /^([a-zA-Z0-9_+-]+)[ \t]+([\s\S]+)$/.exec(trimmed)
+  if (
+    langMatch &&
+    KNOWN_FENCE_LANGUAGES.has(langMatch[1].toLowerCase()) &&
+    !/^[=+\-*/<>!&|,;)]/.test(langMatch[2])
+  ) {
+    lang = langMatch[1]
+    code = langMatch[2]
+  }
+  return `\`\`\`${lang}\n${code}\n\`\`\``
+}
+
+function scanAndNormalizeCode(
+  input: string,
+  codeSentinel: string
+): ScannedCodeResult {
+  const source = input.replace(/\r\n?/g, "\n")
+  if (!source.includes("`")) {
+    return { codeMasked: source, codeBlocks: [], hasFencedCodeBlock: false }
+  }
+
+  const codeBlocks: string[] = []
+  const out: string[] = []
+  let hasFencedCodeBlock = false
+  let cursor = 0
+  let i = 0
+
+  const pushMasked = (codeText: string) => {
+    const token = `${codeSentinel}${codeBlocks.length}\uE001`
+    codeBlocks.push(codeText)
+    out.push(token)
+  }
+
+  while (i < source.length) {
+    if (source[i] !== "`") {
+      i++
+      continue
+    }
+
+    let backslashes = 0
+    for (let k = i - 1; k >= 0 && source[k] === "\\"; k--) {
+      backslashes++
+    }
+    if (backslashes % 2 === 1) {
+      i++
+      continue
+    }
+
+    let runLen = 1
+    while (i + runLen < source.length && source[i + runLen] === "`") {
+      runLen++
+    }
+
+    const lineStart = source.lastIndexOf("\n", i - 1) + 1
+    const prefixOnLine = source.slice(lineStart, i)
+    const isLineStartFence = /^ {0,3}$/.test(prefixOnLine)
+
+    if (runLen >= 3 && isLineStartFence) {
+      const openingNl = source.indexOf("\n", i + runLen)
+      if (openingNl !== -1) {
+        const closingEnd = findClosingMultilineFence(
+          source,
+          openingNl + 1,
+          runLen
+        )
+        if (closingEnd !== null) {
+          if (i > cursor) out.push(source.slice(cursor, i))
+          pushMasked(source.slice(i, closingEnd))
+          hasFencedCodeBlock = true
+          i = closingEnd
+          cursor = i
+          continue
+        }
+      }
+    }
+
+    if (runLen === 3) {
+      const closeIdx = findNextExactBacktickRun(source, i + 3, 3, false)
+      if (closeIdx !== -1) {
+        const inner = source.slice(i + 3, closeIdx)
+        const afterEnd = closeIdx + 3
+        if (i > cursor) out.push(source.slice(cursor, i))
+
+        let blockText: string
+        if (inner.includes("\n")) {
+          const body = inner.endsWith("\n") ? inner : `${inner}\n`
+          blockText = `\`\`\`${body}\`\`\``
+        } else {
+          blockText = formatInlineTripleFence(inner)
+        }
+
+        const beforeChar = i > 0 ? source[i - 1] : ""
+        const afterChar = afterEnd < source.length ? source[afterEnd] : ""
+        const leading =
+          i === 0 || source.slice(0, i).endsWith("\n\n")
+            ? ""
+            : beforeChar === "\n"
+              ? "\n"
+              : "\n\n"
+        const trailing =
+          afterEnd === source.length ||
+          source.slice(afterEnd).startsWith("\n\n")
+            ? ""
+            : afterChar === "\n"
+              ? "\n"
+              : "\n\n"
+
+        out.push(leading)
+        pushMasked(blockText)
+        out.push(trailing)
+        hasFencedCodeBlock = true
+        i = afterEnd
+        cursor = i
+        continue
+      }
+    }
+
+    const closeIdx = findNextExactBacktickRun(source, i + runLen, runLen, true)
+    if (closeIdx !== -1) {
+      if (i > cursor) out.push(source.slice(cursor, i))
+      pushMasked(source.slice(i, closeIdx + runLen))
+      i = closeIdx + runLen
+      cursor = i
+      continue
+    }
+
+    i += runLen
+  }
+
+  if (cursor < source.length) {
+    out.push(source.slice(cursor))
+  }
+
+  return {
+    codeMasked: out.join(""),
+    codeBlocks,
+    hasFencedCodeBlock,
+  }
+}
+
+function renderMarkdownToSafeHtml(raw: string): string {
+  if (!raw) return ""
+
+  // Steps 1 & 2: Scan CommonMark backtick spans/fences, normalize mid-line triple fences,
+  // and mask all code blocks/spans before extracting math
+  const codeSentinel = pickSentinel(raw, "CACODE")
+  const mathSentinel = pickSentinel(raw, "CAMATH")
+
+  const { codeMasked, codeBlocks, hasFencedCodeBlock } = scanAndNormalizeCode(
+    raw,
+    codeSentinel
+  )
+
+  const mathRanges = tokenizeLegacyMathWithRanges(codeMasked)
+  let mathMasked = codeMasked
+  if (mathRanges.length > 0) {
+    let cursor = 0
+    const parts: string[] = []
+    for (let i = 0; i < mathRanges.length; i++) {
+      const range = mathRanges[i]
+      parts.push(codeMasked.slice(cursor, range.from))
+      parts.push(`${mathSentinel}${i}\uE001`)
+      cursor = range.to
+    }
+    parts.push(codeMasked.slice(cursor))
+    mathMasked = parts.join("")
+  }
+
+  const separatedHtmlBlocks = mathMasked.replace(
+    /(<\/(?:div|p|section|article|header|footer|aside|main|nav|table|ul|ol|blockquote|h[1-6]|script|iframe|object|embed)>[ \t]*)\n(?=[ \t]*[^<\s])/gi,
+    "$1\n\n"
+  )
+
+  const markedInput =
+    codeBlocks.length > 0
+      ? separatedHtmlBlocks.replace(
+          new RegExp(`${escapeRegExp(codeSentinel)}(\\d+)\uE001`, "g"),
+          (_, idx) => codeBlocks[Number(idx)] ?? ""
+        )
+      : separatedHtmlBlocks
+
+  // Step 3: Parse single-line options inline (no <p> margin) vs full block GFM
+  const isSingleLineInline =
+    !hasFencedCodeBlock && !BLOCK_CONSTRUCT_PATTERN.test(codeMasked.trim())
+  const parsedHtml = isSingleLineInline
+    ? markdownParser.parseInline(markedInput.trim(), { async: false })
+    : markdownParser.parse(markedInput, { async: false })
+
+  // Step 4: Restore math placeholders using KaTeX
+  const htmlWithMath =
+    mathRanges.length > 0
+      ? parsedHtml.replace(
+          new RegExp(`${escapeRegExp(mathSentinel)}(\\d+)\uE001`, "g"),
+          (_, idx) => {
+            const token = mathRanges[Number(idx)]
+            if (!token) return ""
+            const rendered = renderTex(
+              normalizeLegacyTex(token.tex),
+              token.display
+            )
+            return token.display
+              ? `<span class="math-block">${rendered}</span>`
+              : `<span class="math-inline">${rendered}</span>`
+          }
+        )
+      : parsedHtml
+
+  // Step 5: Sanitize final HTML while preserving KaTeX HTML/MathML/SVG tags
+  return DOMPurify.sanitize(htmlWithMath, DOMPURIFY_CONFIG)
+}
 
 const pendingMath = new WeakMap<Element, () => void>()
 let mathObserver: IntersectionObserver | undefined
@@ -68,7 +617,7 @@ function enhanceLegacyMath(root: HTMLElement) {
     if (parent === null) continue
     if (
       parent.closest(
-        "code, pre, script, style, [data-math-inline], [data-math-block]"
+        "code, pre, script, style, .math-inline, .math-block, .katex, [data-math-inline], [data-math-block]"
       )
     ) {
       continue
@@ -109,8 +658,17 @@ export const RichContent = React.memo(
     deferOffscreenMath?: boolean
   }) {
     const rootRef = useRef<HTMLDivElement | null>(null)
+    const isTipTap = useMemo(() => TIPTAP_HTML_PATTERN.test(html), [html])
+    const renderedHtml = useMemo(
+      () =>
+        isTipTap
+          ? DOMPurify.sanitize(html, DOMPURIFY_CONFIG)
+          : renderMarkdownToSafeHtml(html),
+      [html, isTipTap]
+    )
 
     useLayoutEffect(() => {
+      if (!isTipTap) return
       const root = rootRef.current
       if (!root) return
 
@@ -130,16 +688,16 @@ export const RichContent = React.memo(
 
       if (deferOffscreenMath) return observeMath(root, renderMath)
       renderMath()
-    }, [html, deferOffscreenMath])
+    }, [html, isTipTap, deferOffscreenMath])
 
     return (
       <div
         ref={rootRef}
         style={style}
         className={cn("rich-text", className)}
-        // Author-authored HTML is trusted: it is produced by the rich editor
-        // and sanitized by Tiptap's schema on the way in.
-        dangerouslySetInnerHTML={{ __html: html }}
+        // TipTap HTML is sanitized by Tiptap's schema on the way in;
+        // Markdown/plain text is parsed and sanitized by DOMPurify above.
+        dangerouslySetInnerHTML={{ __html: renderedHtml }}
       />
     )
   },

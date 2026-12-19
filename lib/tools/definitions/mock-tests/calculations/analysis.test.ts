@@ -163,4 +163,72 @@ describe("buildAnalysis", () => {
     expect(doc.passingBenchmark).toBe(25)
     expect(doc.distinctionBenchmark).toBe(65)
   })
+
+  it("propagates sectionTitle onto section breakdowns while grouping by stable section ID", () => {
+    const breakdownAll = buildSectionBreakdown([
+      row({ questionId: "a", section: null, sectionTitle: null }),
+    ])
+    expect(breakdownAll.section).toBe("__all__")
+    expect(breakdownAll.sectionTitle).toBeNull()
+
+    const breakdownFallback = buildSectionBreakdown([
+      row({ questionId: "a", section: "sec_1m", sectionTitle: "  " }),
+    ])
+    expect(breakdownFallback.section).toBe("sec_1m")
+    expect(breakdownFallback.sectionTitle).toBe("sec_1m")
+
+    const doc = buildAnalysis({
+      attemptId: "attempt-1",
+      assessmentId: "assessment-1",
+      assessmentTitle: "GATE CS Mock",
+      status: "EVALUATED",
+      startedAt: "2026-01-01T00:00:00Z",
+      submittedAt: "2026-01-01T01:00:00Z",
+      durationMinutes: 180,
+      questions: [
+        row({
+          questionId: "a",
+          section: "sec_1m",
+          sectionTitle: "Section A: General Aptitude",
+          position: 0,
+          isCorrect: true,
+          awardedMarks: 1,
+          marks: 1,
+        }),
+        row({
+          questionId: "b",
+          section: "sec_2m",
+          sectionTitle: "Section B: Core CS",
+          position: 1,
+          isCorrect: false,
+          awardedMarks: -0.66,
+          marks: 2,
+        }),
+      ],
+      weakTopics: [
+        {
+          blockId: "topic-1",
+          proficiency: 0,
+          confidence: 20,
+          evidenceCount: 2,
+          title: "Dynamic Programming",
+          blockTypeKey: "exam-prep.topic",
+          revisionCount: 1,
+          revisionTarget: 5,
+          isQueuedForRevision: true,
+        },
+      ],
+    })
+
+    expect(doc.sections.map((s) => ({ section: s.section, sectionTitle: s.sectionTitle }))).toEqual([
+      { section: "sec_1m", sectionTitle: "Section A: General Aptitude" },
+      { section: "sec_2m", sectionTitle: "Section B: Core CS" },
+    ])
+    expect(doc.weakTopics[0]).toMatchObject({
+      blockId: "topic-1",
+      revisionCount: 1,
+      revisionTarget: 5,
+      isQueuedForRevision: true,
+    })
+  })
 })

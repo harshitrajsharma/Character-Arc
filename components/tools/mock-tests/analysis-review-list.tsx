@@ -36,10 +36,23 @@ export function AnalysisReviewList({
     }
   )
 
-  const sections = useMemo(() => {
-    return Array.from(
-      new Set(questions.map((q) => q.section).filter(Boolean))
-    ) as string[]
+  const { sections, sectionTitleById } = useMemo(() => {
+    const titleMap = new Map<string, string>()
+    const orderedIds: string[] = []
+    for (const q of questions) {
+      if (!q.section) continue
+      if (!titleMap.has(q.section)) {
+        orderedIds.push(q.section)
+        titleMap.set(q.section, q.sectionTitle ?? q.section)
+      } else if (
+        titleMap.get(q.section) === q.section &&
+        q.sectionTitle &&
+        q.sectionTitle.trim().length > 0
+      ) {
+        titleMap.set(q.section, q.sectionTitle)
+      }
+    }
+    return { sections: orderedIds, sectionTitleById: titleMap }
   }, [questions])
 
   const questionNumbers = useMemo(
@@ -279,12 +292,12 @@ export function AnalysisReviewList({
         {/* Search & Section Controls */}
         <div className="flex flex-wrap items-center gap-2">
           {sections.length > 1 ? (
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               <button
                 type="button"
                 onClick={() => setSelectedSection("ALL")}
                 className={cn(
-                  "cursor-pointer rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+                  "cursor-pointer rounded-full px-2.5 py-1 text-xs font-medium transition-colors motion-reduce:transition-none",
                   selectedSection === "ALL"
                     ? "bg-secondary font-bold text-secondary-foreground"
                     : "text-muted-foreground hover:text-foreground"
@@ -292,21 +305,25 @@ export function AnalysisReviewList({
               >
                 All Sections
               </button>
-              {sections.map((sec) => (
-                <button
-                  key={sec}
-                  type="button"
-                  onClick={() => setSelectedSection(sec)}
-                  className={cn(
-                    "cursor-pointer rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
-                    selectedSection === sec
-                      ? "bg-secondary font-bold text-secondary-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  {sec}
-                </button>
-              ))}
+              {sections.map((sec) => {
+                const label = sectionTitleById.get(sec) ?? sec
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    title={label}
+                    onClick={() => setSelectedSection(sec)}
+                    className={cn(
+                      "inline-flex cursor-pointer items-center rounded-full px-2.5 py-1 text-xs font-medium transition-colors motion-reduce:transition-none",
+                      selectedSection === sec
+                        ? "bg-secondary font-bold text-secondary-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <span className="max-w-44 truncate">{label}</span>
+                  </button>
+                )
+              })}
             </div>
           ) : null}
 
@@ -355,7 +372,7 @@ export function AnalysisReviewList({
                         number: actualIndex + 1,
                         marks: question.marks,
                         negativeMarks: question.negativeMarks,
-                        section: question.section,
+                        section: question.sectionTitle ?? question.section,
                       }}
                       response={{
                         selectedKeys: question.selectedKeys,

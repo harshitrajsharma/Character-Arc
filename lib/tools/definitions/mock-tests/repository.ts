@@ -29,6 +29,10 @@ import {
 import { scrambleQuestionsBySection } from "@/lib/tools/mock-tests/attempt-shuffle"
 import { buildAnalysis, type AnalysisDoc } from "./calculations/analysis"
 import type { QuestionKind } from "./calculations/scoring"
+import {
+  normalizeSubjectProgressPolicy,
+  type SubjectProgressPolicyInput,
+} from "@/lib/tools/exam-prep/progress/policy"
 
 export type MockTestStatus = "draft" | "published" | "archived"
 
@@ -158,6 +162,9 @@ export type WeakTopic = {
   proficiency: number
   confidence: number
   evidenceCount: number
+  revisionCount?: number
+  revisionTarget?: number
+  isQueuedForRevision?: boolean
 }
 
 export type MockTestsOverview = {
@@ -1126,6 +1133,7 @@ export const getAttemptAnalysis = cache(
             id: true,
             title: true,
             durationMinutes: true,
+            blueprint: true,
             benchmarks: true,
             revealSolutions: true,
           },
@@ -1135,6 +1143,7 @@ export const getAttemptAnalysis = cache(
             blockId: true,
             workspaceId: true,
             durationMinutes: true,
+            blueprint: true,
             block: { select: { title: true, properties: true } },
           },
         },
@@ -1165,6 +1174,10 @@ export const getAttemptAnalysis = cache(
                     textAnswer: true,
                     correctOptions: { select: { questionOptionId: true } },
                   },
+                },
+                targets: {
+                  where: { workspaceId },
+                  select: { blockId: true },
                 },
               },
             },
@@ -1213,10 +1226,38 @@ export const getAttemptAnalysis = cache(
     const configByQuestion = new Map(
       questionConfigs.map((config) => [config.questionId, config])
     )
+    const blueprintRaw =
+      attempt.version?.blueprint ?? attempt.assessment.blueprint
+    const sectionDefs = parseAssessmentSections(
+      blueprintRaw,
+      questionConfigs.map((config) => config.section)
+    )
+    const sectionTitleByKey = new Map(
+      sectionDefs.map((section) => [section.key, section.title])
+    )
+
+    const linkedBlockIdSet = new Set<string>()
+    const missedBlockIdSet = new Set<string>()
 
     const questions = attempt.responses.map((response) => {
       const config = configByQuestion.get(response.questionId)
-      const question = published.get(response.questionId) ?? response.question
+      const pub = published.get(response.questionId)
+      const question = pub ?? response.question
+      const targets =
+        pub?.targets ??
+        (response.question as { targets?: Array<{ blockId: string }> })
+          .targets ??
+        []
+      const isMissedOrSkipped =
+        response.isCorrect === false || response.isCorrect === null
+      for (const target of targets) {
+        if (typeof target.blockId === "string" && target.blockId.length > 0) {
+          linkedBlockIdSet.add(target.blockId)
+          if (isMissedOrSkipped) {
+            missedBlockIdSet.add(target.blockId)
+          }
+        }
+      }
       const optionIdToKey = new Map(
         question.options.map((option) => [option.id, option.key])
       )
@@ -1227,11 +1268,16 @@ export const getAttemptAnalysis = cache(
           optionIdToKey.get(solutionOption.questionOptionId) ??
           solutionOption.questionOptionId
       )
+      const sectionKey = config?.section ?? null
+      const sectionTitle = sectionKey
+        ? (sectionTitleByKey.get(sectionKey) ?? sectionKey)
+        : null
 
       return {
         questionId: question.id,
         position: config?.position ?? 0,
-        section: config?.section ?? null,
+        section: sectionKey,
+        sectionTitle,
         kind: question.kind as QuestionKind,
         stem: question.stem,
         difficulty: question.difficulty,
@@ -1261,7 +1307,17 @@ export const getAttemptAnalysis = cache(
       }
     })
 
-    const weakTopics = await getWeakTopics(workspaceId, userId, 10)
+    const weakTopics = await getWeakTopics(
+      workspaceId,
+      userId,
+      10,
+      false,
+      prisma,
+      {
+        blockIds: [...linkedBlockIdSet],
+        missedBlockIds: [...missedBlockIdSet],
+      }
+    )
 
     const attemptBlockProps = (attempt.version?.benchmarks ??
       attempt.assessment.block.properties ??
@@ -1409,17 +1465,121 @@ export const getQuestionDetail = cache(
   }
 )
 
+function toPlainObject(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+}
+
+async function resolveTopicSubjectPolicies(
+  db: Prisma.TransactionClient,
+  workspaceId: string,
+  topicIds: string[]
+) {
+  const policyByTopicId = new Map<
+    string,
+    ReturnType<typeof normalizeSubjectProgressPolicy>
+  >()
+  if (
+    topicIds.length === 0 ||
+    typeof db.blockRelation?.findMany !== "function" ||
+    typeof db.block?.findMany !== "function"
+  ) {
+    return policyByTopicId
+  }
+
+  const chapterEdges = await db.blockRelation.findMany({
+    where: {
+      workspaceId,
+      toBlockId: { in: topicIds },
+      relationType: { key: "exam-prep.chapter-has-topic" },
+      fromBlock: { workspaceId, status: "ACTIVE", archivedAt: null },
+    },
+    select: { fromBlockId: true, toBlockId: true },
+  })
+  if (chapterEdges.length === 0) return policyByTopicId
+
+  const chapterByTopicId = new Map<string, string>()
+  for (const edge of chapterEdges) {
+    if (!chapterByTopicId.has(edge.toBlockId)) {
+      chapterByTopicId.set(edge.toBlockId, edge.fromBlockId)
+    }
+  }
+
+  const chapterIds = [...new Set(chapterByTopicId.values())]
+  const subjectEdges = await db.blockRelation.findMany({
+    where: {
+      workspaceId,
+      toBlockId: { in: chapterIds },
+      relationType: { key: "exam-prep.subject-has-chapter" },
+      fromBlock: { workspaceId, status: "ACTIVE", archivedAt: null },
+    },
+    select: { fromBlockId: true, toBlockId: true },
+  })
+  if (subjectEdges.length === 0) return policyByTopicId
+
+  const subjectByChapterId = new Map<string, string>()
+  for (const edge of subjectEdges) {
+    if (!subjectByChapterId.has(edge.toBlockId)) {
+      subjectByChapterId.set(edge.toBlockId, edge.fromBlockId)
+    }
+  }
+
+  const subjectIds = [...new Set(subjectByChapterId.values())]
+  const subjects = await db.block.findMany({
+    where: {
+      id: { in: subjectIds },
+      workspaceId,
+      status: "ACTIVE",
+      archivedAt: null,
+    },
+    select: { id: true, properties: true },
+  })
+  const policyBySubjectId = new Map(
+    subjects.map((subject) => [
+      subject.id,
+      normalizeSubjectProgressPolicy(
+        toPlainObject(subject.properties) as Partial<SubjectProgressPolicyInput>
+      ),
+    ])
+  )
+
+  for (const [topicId, chapterId] of chapterByTopicId) {
+    const subjectId = subjectByChapterId.get(chapterId)
+    if (!subjectId) continue
+    const policy = policyBySubjectId.get(subjectId)
+    if (policy) policyByTopicId.set(topicId, policy)
+  }
+
+  return policyByTopicId
+}
+
 export async function getWeakTopics(
   workspaceId: string,
   userId: string,
   limit = 20,
   agentOnly = false,
-  db: Prisma.TransactionClient = prisma
+  db: Prisma.TransactionClient = prisma,
+  options?: {
+    blockIds?: string[]
+    missedBlockIds?: string[]
+  }
 ): Promise<WeakTopic[]> {
+  if (options?.blockIds !== undefined && options.blockIds.length === 0) {
+    return []
+  }
+
+  const clampedLimit = Math.min(50, Math.max(1, limit))
+  const isScoped = options?.blockIds !== undefined
+  const take = isScoped
+    ? Math.min(100, Math.max(clampedLimit, options!.blockIds!.length))
+    : clampedLimit
+
   const rows = await db.topicProgress.findMany({
     where: {
       workspaceId,
       userId,
+      ...(options?.blockIds ? { blockId: { in: options.blockIds } } : {}),
       ...(agentOnly
         ? {
             block: {
@@ -1436,7 +1596,7 @@ export async function getWeakTopics(
         : {}),
     },
     orderBy: [{ proficiency: "asc" }, { confidence: "asc" }],
-    take: Math.min(50, Math.max(1, limit)),
+    take,
     select: {
       blockId: true,
       proficiency: true,
@@ -1445,20 +1605,103 @@ export async function getWeakTopics(
       block: {
         select: {
           title: true,
+          properties: true,
           blockType: { select: { key: true } },
+          topicDetails: { select: { isImportant: true } },
         },
       },
     },
   })
 
-  return rows.map((row) => ({
-    blockId: row.blockId,
-    title: row.block.title,
-    blockTypeKey: row.block.blockType.key,
-    proficiency: toNumber(row.proficiency) ?? 0,
-    confidence: toNumber(row.confidence) ?? 0,
-    evidenceCount: row.evidenceCount,
-  }))
+  if (rows.length === 0) return []
+
+  const topicIds = rows
+    .filter((row) => row.block.blockType.key === "exam-prep.topic")
+    .map((row) => row.blockId)
+  const subjectPolicyByTopic = await resolveTopicSubjectPolicies(
+    db,
+    workspaceId,
+    topicIds
+  )
+
+  const now = new Date()
+  const missedSet = new Set(options?.missedBlockIds ?? [])
+
+  const mapped: WeakTopic[] = rows.map((row) => {
+    const props = toPlainObject(row.block.properties)
+    const revisionCount =
+      typeof props.revisionCount === "number" &&
+      Number.isFinite(props.revisionCount)
+        ? props.revisionCount
+        : 0
+    const important = Boolean(
+      row.block.topicDetails?.isImportant ?? props.important
+    )
+    const explicitTarget =
+      typeof props.revisionTarget === "number" &&
+      Number.isInteger(props.revisionTarget) &&
+      props.revisionTarget >= 1
+        ? props.revisionTarget
+        : null
+    const policy = subjectPolicyByTopic.get(row.blockId)
+    const effectiveTarget =
+      explicitTarget ??
+      (policy
+        ? important
+          ? policy.highYieldRevisionTarget
+          : policy.revisionTarget
+        : important
+          ? 5
+          : 3)
+    const nextRevisionDate =
+      typeof props.nextRevision === "string"
+        ? new Date(props.nextRevision)
+        : null
+    const isQueuedForRevision = Boolean(
+      nextRevisionDate &&
+        !Number.isNaN(nextRevisionDate.getTime()) &&
+        nextRevisionDate.getTime() <= now.getTime() &&
+        revisionCount < effectiveTarget
+    )
+    const proficiency = Math.max(
+      0,
+      Math.min(100, Math.round(toNumber(row.proficiency) ?? 0))
+    )
+    const confidence = toNumber(row.confidence) ?? 0
+
+    return {
+      blockId: row.blockId,
+      title: row.block.title,
+      blockTypeKey: row.block.blockType.key,
+      proficiency,
+      confidence,
+      evidenceCount: row.evidenceCount,
+      revisionCount,
+      revisionTarget: effectiveTarget,
+      isQueuedForRevision,
+    }
+  })
+
+  if (!isScoped) {
+    return mapped
+  }
+
+  return mapped
+    .filter(
+      (item) =>
+        item.proficiency < 100 &&
+        (missedSet.has(item.blockId) || item.proficiency < 80)
+    )
+    .sort((left, right) => {
+      const leftMissed = missedSet.has(left.blockId) ? 0 : 1
+      const rightMissed = missedSet.has(right.blockId) ? 0 : 1
+      if (leftMissed !== rightMissed) return leftMissed - rightMissed
+      if (left.proficiency !== right.proficiency) {
+        return left.proficiency - right.proficiency
+      }
+      return left.confidence - right.confidence
+    })
+    .slice(0, clampedLimit)
 }
 
 /** Scores stay in PostgreSQL. Community navigation only needs one aggregate per paper. */

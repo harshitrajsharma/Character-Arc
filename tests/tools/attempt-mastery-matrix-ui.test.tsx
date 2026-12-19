@@ -148,6 +148,11 @@ describe("AttemptMasteryMatrix component", () => {
     expect(html).toContain("Regression")
     expect(html).toContain("Take 2–3")
     expect(html).toContain('aria-label="Jump to Q01 in solution review"')
+    expect(html).toContain(
+      'aria-label="Jump to Q01 (correct) in solution review"'
+    )
+    expect(html).toContain("group-hover/q:text-brand-violet-ink")
+    expect(html).toContain("hover:bg-brand-violet-soft/45")
   })
 
   test("supports filter chip views, empty filter state, pagination controls, and collapsible rows", () => {

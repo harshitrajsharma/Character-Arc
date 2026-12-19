@@ -16,6 +16,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
+import { DEFAULT_APP_TIMEZONE } from "@/lib/dates/timezone"
 import { formatNumber } from "@/lib/tools/mock-tests/kind-labels"
 import { getAttemptAnalysis } from "@/lib/tools/definitions/mock-tests/repository"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
@@ -48,6 +49,7 @@ function formatDateTime(dateStr: string | null): string {
       year: "numeric",
       hour: "numeric",
       minute: "2-digit",
+      timeZone: DEFAULT_APP_TIMEZONE,
     })
   } catch {
     return ""
@@ -321,13 +323,13 @@ export default async function AttemptAnalysisPage({
                 {analysis.sections.map((section) => (
                   <TableRow
                     key={section.section}
-                    className="border-b border-border/80 transition-colors hover:bg-muted/20"
+                    className="border-b border-border/80 transition-colors motion-reduce:transition-none hover:bg-muted/20"
                   >
                     <TableCell className="py-3.5">
                       <p className="text-sm font-semibold text-foreground">
                         {section.section === "__all__"
                           ? "All Questions"
-                          : section.section}
+                          : (section.sectionTitle ?? section.section)}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {section.answeredCount} attempted •{" "}
@@ -419,6 +421,7 @@ export default async function AttemptAnalysisPage({
       <WeakTopicsRemediation
         workspaceSlug={workspaceSlug}
         weakTopics={analysis.weakTopics}
+        attemptId={analysis.attemptId}
       />
 
       {/* 6. MULTI-ATTEMPT PER-QUESTION MASTERY MATRIX */}

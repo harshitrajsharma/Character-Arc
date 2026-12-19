@@ -393,26 +393,36 @@ export function AttemptMasteryMatrix({
                     className="group/row transition-colors hover:bg-muted/35"
                   >
                     {/* Sticky Question Column — solid opaque bg-card prevents underlying bleed */}
-                    <TableCell className="sticky left-0 z-10 border-r border-b border-border bg-card px-4 py-3 align-middle sm:px-6">
-                      <div className="flex flex-col gap-0.5">
-                        {enableQuestionJump ? (
-                          <button
-                            type="button"
-                            onClick={() => jumpToReviewQuestion(row.questionId)}
-                            className="inline-flex w-fit items-center gap-1 rounded font-mono text-sm font-semibold text-foreground underline-offset-4 transition-colors hover:text-brand-violet-ink hover:underline focus-visible:outline-2 focus-visible:outline-ring tabular-nums"
-                            aria-label={`Jump to ${row.label} in solution review`}
-                          >
+                    <TableCell
+                      className={cn(
+                        "sticky left-0 z-10 border-r border-b border-border bg-card align-middle",
+                        enableQuestionJump ? "p-0" : "px-4 py-3 sm:px-6"
+                      )}
+                    >
+                      {enableQuestionJump ? (
+                        <button
+                          type="button"
+                          onClick={() => jumpToReviewQuestion(row.questionId)}
+                          className="group/q flex h-full w-full cursor-pointer flex-col items-start justify-center gap-0.5 px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring motion-reduce:transition-none sm:px-6"
+                          aria-label={`Jump to ${row.label} in solution review`}
+                        >
+                          <span className="font-mono text-sm font-semibold text-foreground underline-offset-4 transition-colors group-hover/q:text-brand-violet-ink group-hover/q:underline motion-reduce:transition-none tabular-nums">
                             {row.label}
-                          </button>
-                        ) : (
+                          </span>
+                          <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                            {row.kindBadge} · {row.marksDisplay}
+                          </span>
+                        </button>
+                      ) : (
+                        <div className="flex flex-col gap-0.5">
                           <span className="font-mono text-sm font-semibold text-foreground tabular-nums">
                             {row.label}
                           </span>
-                        )}
-                        <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
-                          {row.kindBadge} · {row.marksDisplay}
-                        </span>
-                      </div>
+                          <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                            {row.kindBadge} · {row.marksDisplay}
+                          </span>
+                        </div>
+                      )}
                     </TableCell>
 
                     {/* Per-Take Outcome Cells */}
@@ -434,67 +444,86 @@ export function AttemptMasteryMatrix({
                         )
                       }
 
+                      const isCurrentClickable = enableQuestionJump && isCurrent
+                      const cellInner = (
+                        <>
+                          <div className="flex items-center gap-1.5">
+                            {cell.status === "correct" ? (
+                              <span
+                                aria-label="Correct"
+                                className="grid size-4 shrink-0 place-items-center rounded border border-success-line bg-success-soft text-success-ink"
+                              >
+                                <CheckIcon
+                                  aria-hidden="true"
+                                  className="size-2.5"
+                                />
+                              </span>
+                            ) : cell.status === "incorrect" ? (
+                              <span
+                                aria-label="Incorrect"
+                                className="grid size-4 shrink-0 place-items-center rounded border border-destructive/30 bg-destructive/10 text-destructive"
+                              >
+                                <XIcon
+                                  aria-hidden="true"
+                                  className="size-2.5"
+                                />
+                              </span>
+                            ) : (
+                              <span
+                                aria-label="Skipped"
+                                className="grid size-4 shrink-0 place-items-center rounded border border-border bg-muted text-muted-foreground"
+                              >
+                                <MinusIcon
+                                  aria-hidden="true"
+                                  className="size-2.5"
+                                />
+                              </span>
+                            )}
+
+                            <span
+                              title={cell.fullAnswerText ?? cell.answerDisplay}
+                              className={cn(
+                                "max-w-[92px] truncate font-mono text-xs tabular-nums",
+                                cell.status === "skipped"
+                                  ? "text-muted-foreground"
+                                  : "font-semibold text-foreground"
+                              )}
+                            >
+                              {cell.answerDisplay}
+                            </span>
+                          </div>
+
+                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                            {cell.timeDisplay}
+                          </span>
+                        </>
+                      )
+
                       return (
                         <TableCell
                           key={`${row.questionId}-${cell.attemptId}`}
                           className={cn(
-                            "border-b border-border px-3 py-3 align-middle",
+                            "border-b border-border align-middle",
+                            isCurrentClickable ? "p-0" : "px-3 py-3",
                             isCurrent ? "bg-brand-violet-soft/25" : null
                           )}
                         >
-                          <div className="flex flex-col gap-1">
-                            <div className="flex items-center gap-1.5">
-                              {cell.status === "correct" ? (
-                                <span
-                                  aria-label="Correct"
-                                  className="grid size-4 shrink-0 place-items-center rounded border border-success-line bg-success-soft text-success-ink"
-                                >
-                                  <CheckIcon
-                                    aria-hidden="true"
-                                    className="size-2.5"
-                                  />
-                                </span>
-                              ) : cell.status === "incorrect" ? (
-                                <span
-                                  aria-label="Incorrect"
-                                  className="grid size-4 shrink-0 place-items-center rounded border border-destructive/30 bg-destructive/10 text-destructive"
-                                >
-                                  <XIcon
-                                    aria-hidden="true"
-                                    className="size-2.5"
-                                  />
-                                </span>
-                              ) : (
-                                <span
-                                  aria-label="Skipped"
-                                  className="grid size-4 shrink-0 place-items-center rounded border border-border bg-muted text-muted-foreground"
-                                >
-                                  <MinusIcon
-                                    aria-hidden="true"
-                                    className="size-2.5"
-                                  />
-                                </span>
-                              )}
-
-                              <span
-                                title={
-                                  cell.fullAnswerText ?? cell.answerDisplay
-                                }
-                                className={cn(
-                                  "max-w-[92px] truncate font-mono text-xs tabular-nums",
-                                  cell.status === "skipped"
-                                    ? "text-muted-foreground"
-                                    : "font-semibold text-foreground"
-                                )}
-                              >
-                                {cell.answerDisplay}
-                              </span>
+                          {isCurrentClickable ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                jumpToReviewQuestion(row.questionId)
+                              }
+                              className="flex h-full w-full cursor-pointer flex-col items-start justify-center gap-1 px-3 py-3 text-left transition-colors hover:bg-brand-violet-soft/45 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring motion-reduce:transition-none"
+                              aria-label={`Jump to ${row.label} (${cell.status}) in solution review`}
+                            >
+                              {cellInner}
+                            </button>
+                          ) : (
+                            <div className="flex flex-col gap-1">
+                              {cellInner}
                             </div>
-
-                            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                              {cell.timeDisplay}
-                            </span>
-                          </div>
+                          )}
                         </TableCell>
                       )
                     })}

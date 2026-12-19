@@ -18,6 +18,7 @@ export type AnalysisQuestionRow = {
   questionId: string
   position: number
   section: string | null
+  sectionTitle?: string | null
   kind: QuestionKind
   stem: string
   difficulty: number | null
@@ -42,10 +43,14 @@ export type WeakTopicItem = {
   evidenceCount: number
   title?: string | null
   blockTypeKey?: string | null
+  revisionCount?: number
+  revisionTarget?: number
+  isQueuedForRevision?: boolean
 }
 
 export type SectionBreakdown = {
   section: string
+  sectionTitle?: string | null
   questionCount: number
   answeredCount: number
   correctCount: number
@@ -112,8 +117,18 @@ export function buildSectionBreakdown(
   rows: AnalysisQuestionRow[]
 ): SectionBreakdown {
   const totals = aggregateAttempt(rows.map(toScoredResponse))
+  const section = rows[0]?.section ?? "__all__"
+  const sectionTitle =
+    section === "__all__"
+      ? null
+      : (rows.find(
+          (row) =>
+            typeof row.sectionTitle === "string" &&
+            row.sectionTitle.trim().length > 0
+        )?.sectionTitle ?? section)
   return {
-    section: rows[0]?.section ?? "__all__",
+    section,
+    sectionTitle,
     questionCount: rows.length,
     answeredCount: totals.correctCount + totals.incorrectCount,
     correctCount: totals.correctCount,

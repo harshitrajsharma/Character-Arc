@@ -17,6 +17,21 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-19 — Rich Markdown/KaTeX Rendering, Analysis Section Titles, Scoped Remediation & Revision Queue (`main`)
+
+- **Context & Motivation**: Upgraded `RichContent` to support authored/AI-generated GFM Markdown, inline fenced code, and protected LaTeX math alongside TipTap HTML; fixed Mock Test Analysis showing raw section IDs (`sec_1m`), UTC header timestamps, unrelated workspace `weakTopics`, negative mastery percentages (`-33%`), and non-persisted Revision Queue buttons.
+- **Track A — `RichContent` & `.rich-text` (`package.json`, `components/tools/mock-tests/editor/rich-content.tsx`, `app/globals.css`)**:
+  - Installed `marked` and `isomorphic-dompurify` so `RichContent` renders TipTap HTML unchanged while synchronously parsing Markdown/GFM (`gfm: true`), normalizing mid-line/inline triple-backtick code blocks, masking code before `tokenizeLegacyMathWithRanges` math protection, using `marked.parseInline` for single-line options without block syntax, rendering KaTeX (`renderTex` / `normalizeLegacyTex`), and sanitizing via DOMPurify with KaTeX HTML/MathML/SVG tags and attributes preserved (skipping redundant `useLayoutEffect` math enhancement on the Markdown path and excluding `.math-inline, .math-block, .katex` from `enhanceLegacyMath`).
+  - Updated `.rich-text` rules in `app/globals.css` with semantic tokens for inline `code`, scrollable `pre`/`pre code`, and block-scrollable GFM `table`/`th`/`td` across light Exam Room and dark Analysis surfaces.
+- **Track B — Analysis Data & Server Action (`lib/tools/definitions/mock-tests/calculations/analysis.ts`, `repository.ts`, `lib/tools/mock-tests/actions/remediation-actions.ts`)**:
+  - Updated `getAttemptAnalysis` (`repository.ts`) to select `blueprint` on `version`/`assessment`, resolve `sectionTitle` via `parseAssessmentSections` (falling back to `section` only when unmatched), and populate `sectionTitle` on `AnalysisQuestionRow` and `SectionBreakdown` (`analysis.ts`).
+  - Extended `getWeakTopics` with optional `options?: { blockIds?: string[]; missedBlockIds?: string[] }`, returning `[]` immediately for `blockIds: []`, scoping strictly to the attempt's linked/snapshot `blockId`s, clamping `proficiency` to `[0, 100]`, prioritizing missed/skipped topics (`proficiency < 100 && (missed || proficiency < 80)`), and enriching `WeakTopicItem` with `revisionCount`, `revisionTarget`, and `isQueuedForRevision`.
+  - Created `queueTopicsForRevisionAction` (`remediation-actions.ts`) enforcing `getMockTestsWriteContext` + workspace ownership inside a `Serializable` `prisma.$transaction` with optimistic `revision` CAS (`updateMany`), scheduling `nextRevision` or bumping `revisionTarget = revisionCount + 1` with idempotent `alreadyQueued` handling and Exam Prep / Analysis path revalidation.
+- **Track C — Analysis UI (`analysis/page.tsx`, `analysis-scorecard.tsx`, `analysis-review-list.tsx`, `weak-topics-remediation.tsx`)**:
+  - Rendered `sectionTitle ?? section` across Heatmap filter pills (with truncation + `title` tooltip) and hover cards, Sectional Score & Accuracy Breakdown, and `AnalysisReviewList` filter pills/badges; formatted the Analysis header timestamp with `DEFAULT_APP_TIMEZONE` (`Asia/Kolkata` from `@/lib/dates/timezone`); clamped mastery bars/labels to `0–100%`; replaced raw `blockTypeKey` strings with human-readable labels; restricted queueing controls to `exam-prep.topic` rows; and wired `WeakTopicsRemediation` to `queueTopicsForRevisionAction` with persistent `Queued` state, `motion-reduce:transition-none`, and differentiated toast feedback.
+- **Verification**:
+  - Added unit/integration coverage in `tests/editor/rich-content.test.tsx` and `tests/tools/mock-tests/analysis-remediation.test.ts` (plus `lib/tools/definitions/mock-tests/calculations/analysis.test.ts`); verified `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`, and Playwright browser checks on the Analysis route.
+
 ### 2026-12-19 — Deterministic Per-Section Question Scrambling & `core.mock-tests@1.8.0` (`main`)
 
 - **Deterministic Scrambling Helper & Exam Room Wiring**:
