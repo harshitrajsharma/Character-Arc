@@ -11,6 +11,10 @@ import { ExamSubjectRecommendationsSkeleton } from "@/components/tools/exam-prep
 import { ExamSubjectsGridSkeleton } from "@/components/tools/exam-prep/subjects/exam-subjects-grid-skeleton"
 import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context"
 import { ExamDetailHeader } from "@/components/tools/exam-prep/exam-detail-header"
+import {
+  ExamTestsSection,
+  ExamTestsSectionSkeleton,
+} from "@/components/tools/exam-prep/exam-tests-section"
 import { generateExamSubjectRecommendations } from "@/lib/tools/exam-prep/recommendations"
 import {
   getWorkspaceIdentity,
@@ -101,6 +105,16 @@ export default async function ExamDetailPage({
           timeZone={workspace.timezone}
         />
       </Suspense>
+
+      <div className="mx-auto mt-8 w-full max-w-6xl px-4 md:px-6 xl:px-10">
+        <Suspense fallback={<ExamTestsSectionSkeleton />}>
+          <ExamTestsSection
+            workspaceSlug={workspaceSlug}
+            examId={exam.id}
+            canWrite={workspace.role !== "VIEWER"}
+          />
+        </Suspense>
+      </div>
     </main>
   )
 }

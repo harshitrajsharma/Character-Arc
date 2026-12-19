@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  Suspense,
   memo,
   useMemo,
   useState,
@@ -62,6 +63,7 @@ import {
   type SyllabusStage,
 } from "./syllabus-model"
 import { SyllabusTopicRow } from "./syllabus-topic-row"
+import { ChapterTestCountBadge } from "../tests/chapter-test-count-badge"
 import { ChapterTestView } from "../tests/chapter-test-view"
 import { SubjectTestPlannerDialog } from "../tests/subject-test-planner-dialog"
 import { useSubjectProgress } from "../subject-progress-context"
@@ -308,16 +310,22 @@ export const SyllabusChapterCard = memo(function SyllabusChapterCard({
         <div className="contents sm:col-start-3 sm:row-start-1 sm:flex sm:items-center sm:gap-1">
           <div className="col-span-2 row-start-2 flex min-w-0 items-center justify-between gap-2 pl-6 sm:contents">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:flex-nowrap sm:gap-1">
-              <Badge
-                variant={progress === 100 ? "outline" : "secondary"}
-                className={cn(
-                  progress === 100 &&
-                    "border-success-line bg-success-soft text-success-ink"
-                )}
-              >
-                {progress === 100 ? <CircleCheckIcon /> : null}
-                {progress}%
-              </Badge>
+              {stage === "test" ? (
+                <Suspense fallback={<Badge variant="secondary">—</Badge>}>
+                  <ChapterTestCountBadge chapterId={chapter.id} />
+                </Suspense>
+              ) : (
+                <Badge
+                  variant={progress === 100 ? "outline" : "secondary"}
+                  className={cn(
+                    progress === 100 &&
+                      "border-success-line bg-success-soft text-success-ink"
+                  )}
+                >
+                  {progress === 100 ? <CircleCheckIcon /> : null}
+                  {progress}%
+                </Badge>
+              )}
               {chapter.important ? (
                 <Badge
                   variant="outline"

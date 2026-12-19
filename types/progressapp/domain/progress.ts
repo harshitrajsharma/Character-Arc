@@ -12,6 +12,9 @@ export interface ProgressStats {
   totalTopics: number
   completedTopics: number
   percentage: number
+  completedReps?: number
+  targetReps?: number
+  touchedTopics?: number
 }
 
 export interface TestProgressEvidence {

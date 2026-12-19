@@ -2,6 +2,10 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  calculateProgressRollup,
+  calculateProgressStats,
+} from "@/lib/tools/exam-prep/progress/rules"
+import {
   createChapterProgressSelector,
   withCalculatedSubjectProgress,
 } from "@/lib/tools/exam-prep/progress/subject-rollup"
@@ -138,10 +142,92 @@ describe("Exam Prep subject progress rollups", () => {
     )
 
     expect(result.learningProgress).toBe(100)
-    expect(result.revisionProgress).toBe(80)
-    expect(result.practiceProgress).toBe(80)
+    expect(result.revisionProgress).toBe(75)
+    expect(result.practiceProgress).toBe(75)
     expect(result.testProgress).toBe(0)
     expect(result.overallProgress).toBe(70.6)
+  })
+
+  test("computes completedReps, targetReps, touchedTopics, and caps excess reps for revision and practice", () => {
+    const topics = [
+      topic({
+        id: "std-over",
+        important: false, // target 3
+        learningStatus: true,
+        revisionCount: 7, // capped to 3
+        practiceCount: 1, // touched, not completed
+      }),
+      topic({
+        id: "std-zero",
+        important: false, // target 3
+        learningStatus: false,
+        revisionCount: 0,
+        practiceCount: 0,
+      }),
+      topic({
+        id: "hy-partial",
+        important: true, // target 5
+        learningStatus: true,
+        revisionCount: 2, // touched, not completed
+        practiceCount: 9, // capped to 5
+      }),
+    ]
+
+    const rev = calculateProgressStats(topics, "revision")
+    expect(rev).toEqual({
+      totalTopics: 3,
+      completedTopics: 1,
+      completedReps: 5, // min(7,3) + 0 + min(2,5)
+      targetReps: 11, // 3 + 3 + 5
+      touchedTopics: 2,
+      percentage: Math.round((5 / 11) * 1000) / 10,
+    })
+
+    const prac = calculateProgressStats(topics, "practice")
+    expect(prac).toEqual({
+      totalTopics: 3,
+      completedTopics: 1,
+      completedReps: 6, // 1 + 0 + min(9,5)
+      targetReps: 11,
+      touchedTopics: 2,
+      percentage: Math.round((6 / 11) * 1000) / 10,
+    })
+
+    const learning = calculateProgressStats(topics, "learning")
+    expect(learning).toEqual({
+      totalTopics: 3,
+      completedTopics: 2,
+      percentage: Math.round((2 / 3) * 1000) / 10,
+    })
+
+    const rollup = calculateProgressRollup(topics)
+    expect(rollup.revision).toBe(rev.percentage)
+    expect(rollup.practice).toBe(prac.percentage)
+    expect(rollup.learning).toBe(learning.percentage)
+  })
+
+  test("returns zero rep stats for empty revision and practice topic lists", () => {
+    expect(calculateProgressStats([], "revision")).toEqual({
+      totalTopics: 0,
+      completedTopics: 0,
+      percentage: 0,
+      completedReps: 0,
+      targetReps: 0,
+      touchedTopics: 0,
+    })
+    expect(calculateProgressStats([], "practice")).toEqual({
+      totalTopics: 0,
+      completedTopics: 0,
+      percentage: 0,
+      completedReps: 0,
+      targetReps: 0,
+      touchedTopics: 0,
+    })
+    expect(calculateProgressStats([], "learning")).toEqual({
+      totalTopics: 0,
+      completedTopics: 0,
+      percentage: 0,
+    })
   })
 
   test("uses the subject policy instead of hardcoded revision targets", () => {

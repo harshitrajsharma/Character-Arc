@@ -33,6 +33,7 @@ import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { cn } from "@/lib/utils"
 import {
   withSubjectReturn,
+  type ExamAssessmentContext,
   type SubjectAssessmentContext,
 } from "@/lib/tools/exam-prep/assessment-study-context"
 
@@ -43,8 +44,10 @@ export function NewAssessmentForm({
   studyContext,
 }: {
   workspaceSlug: string
-  studyContext?: SubjectAssessmentContext | null
+  studyContext?: SubjectAssessmentContext | ExamAssessmentContext | null
 }) {
+  const subjectContext =
+    studyContext && "subjectTitle" in studyContext ? studyContext : null
   const router = useRouter()
   const formRef = useRef<HTMLFormElement>(null)
   const submitting = useRef(false)
@@ -52,13 +55,13 @@ export function NewAssessmentForm({
   const [pending, setPending] = useState(false)
   const [values, setValues] = useState<Values>({
     title: "",
-    paperType: studyContext?.chapterId
+    paperType: subjectContext?.chapterId
       ? "topic_wise"
-      : studyContext
+      : subjectContext
         ? "subject_wise"
         : "full_length",
     examTag: studyContext?.examTitle.slice(0, 60) ?? "",
-    subjects: studyContext?.subjectTitle.slice(0, 60) ?? "",
+    subjects: subjectContext?.subjectTitle.slice(0, 60) ?? "",
     durationMinutes: "",
     totalMarks: "",
     calculatorAllowed: false,

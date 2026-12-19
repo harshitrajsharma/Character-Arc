@@ -58,7 +58,7 @@ describe("subject assessment destinations", () => {
     expect(url.searchParams.get("added")).toBe("question")
     expect(url.searchParams.get("returnTo")).toContain(subjectId)
   })
-  test("subject view aggregates chapter papers without inventing chapter coverage", () => {
+  test("subject view includes only whole-subject papers without leaking chapter drills", () => {
     const papers = [
       {
         assessmentId: "subject",
@@ -71,7 +71,9 @@ describe("subject assessment destinations", () => {
         targetChapterIds: [chapterId],
       },
     ] as SubjectLinkedAssessment[]
-    expect(assessmentsForScope(papers).length).toBe(2)
+    expect(
+      assessmentsForScope(papers).map((paper) => paper.assessmentId)
+    ).toEqual(["subject"])
     expect(
       assessmentsForScope(papers, chapterId).map((paper) => paper.assessmentId)
     ).toEqual(["chapter"])

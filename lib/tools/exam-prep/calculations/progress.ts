@@ -97,6 +97,43 @@ function aggregateProgressStats(
         (total, chapter) => total + chapter.stats[mode].completedTopics,
         0
       )
+      const hasRepStats =
+        (mode === "revision" || mode === "practice") &&
+        chapterProgress.length > 0 &&
+        chapterProgress.every(
+          (chapter) =>
+            chapter.stats[mode].completedReps !== undefined &&
+            chapter.stats[mode].targetReps !== undefined &&
+            chapter.stats[mode].touchedTopics !== undefined
+        )
+
+      if (hasRepStats) {
+        const completedReps = chapterProgress.reduce(
+          (total, chapter) => total + (chapter.stats[mode].completedReps ?? 0),
+          0
+        )
+        const targetReps = chapterProgress.reduce(
+          (total, chapter) => total + (chapter.stats[mode].targetReps ?? 0),
+          0
+        )
+        const touchedTopics = chapterProgress.reduce(
+          (total, chapter) => total + (chapter.stats[mode].touchedTopics ?? 0),
+          0
+        )
+        stats[mode] = {
+          totalTopics,
+          completedTopics,
+          completedReps,
+          targetReps,
+          touchedTopics,
+          percentage:
+            targetReps > 0
+              ? Math.round((completedReps / targetReps) * 1000) / 10
+              : 0,
+        }
+        return stats
+      }
+
       const weightedProgress = chapterProgress.reduce(
         (total, chapter) =>
           total +

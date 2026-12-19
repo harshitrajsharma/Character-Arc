@@ -1,6 +1,18 @@
 import { z } from "zod"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 
+export const examAssessmentScopeSchema = z.object({
+  examId: z.uuid(),
+})
+
+export type ExamAssessmentContext = {
+  examId: string
+  targetBlockId: string
+  examTitle: string
+  returnHref: string
+  canWrite: boolean
+}
+
 export const subjectAssessmentScopeSchema = z.object({
   examId: z.uuid(),
   subjectId: z.uuid(),
@@ -17,6 +29,14 @@ export type SubjectAssessmentContext = SubjectAssessmentScope & {
   chapterTitle: string | null
   returnHref: string
   canWrite: boolean
+}
+
+export function examAssessmentCreationHref(
+  workspaceSlug: string,
+  examId: string
+) {
+  const query = new URLSearchParams({ fromExam: examId })
+  return `${workspaceRoutes.mockTests.new(workspaceSlug)}?${query}`
 }
 
 export function subjectTestsHref(

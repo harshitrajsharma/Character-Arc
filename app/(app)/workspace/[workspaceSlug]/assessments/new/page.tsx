@@ -5,8 +5,14 @@ import { NewAssessmentForm } from "@/components/tools/mock-tests/new-assessment-
 import { requireActiveToolInstallation } from "@/lib/workspaces/workspace-access"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { notFound, unstable_rethrow } from "next/navigation"
-import { getSubjectAssessmentContext } from "@/lib/tools/exam-prep/assessment-context"
-import { subjectAssessmentScopeSchema } from "@/lib/tools/exam-prep/assessment-study-context"
+import {
+  getExamAssessmentContext,
+  getSubjectAssessmentContext,
+} from "@/lib/tools/exam-prep/assessment-context"
+import {
+  examAssessmentScopeSchema,
+  subjectAssessmentScopeSchema,
+} from "@/lib/tools/exam-prep/assessment-study-context"
 
 export const metadata: Metadata = { title: "Create assessment — Assessments" }
 
@@ -24,27 +30,39 @@ export default async function NewMockTestPage({
   const { workspaceSlug } = await params
   await requireActiveToolInstallation(workspaceSlug, "core.mock-tests")
   const query = await searchParams
-  const hasContext =
-    query.fromExam !== undefined ||
-    query.fromSubject !== undefined ||
-    query.fromChapter !== undefined
-  const scope = hasContext
+  const hasSubjectContext =
+    query.fromSubject !== undefined || query.fromChapter !== undefined
+  const hasExamContext = query.fromExam !== undefined && !hasSubjectContext
+  const subjectScope = hasSubjectContext
     ? subjectAssessmentScopeSchema.safeParse({
         examId: query.fromExam,
         subjectId: query.fromSubject,
         chapterId: query.fromChapter,
       })
     : null
-  if (scope && !scope.success) notFound()
-  const studyContext = scope?.success
-    ? await getSubjectAssessmentContext(workspaceSlug, scope.data).catch(
+  const examScope = hasExamContext
+    ? examAssessmentScopeSchema.safeParse({ examId: query.fromExam })
+    : null
+  if (subjectScope && !subjectScope.success) notFound()
+  if (examScope && !examScope.success) notFound()
+  const subjectStudyContext = subjectScope?.success
+    ? await getSubjectAssessmentContext(workspaceSlug, subjectScope.data).catch(
         (error) => {
           unstable_rethrow(error)
           return null
         }
       )
     : null
-  if (hasContext && !studyContext) notFound()
+  const examStudyContext = examScope?.success
+    ? await getExamAssessmentContext(workspaceSlug, examScope.data.examId).catch(
+        (error) => {
+          unstable_rethrow(error)
+          return null
+        }
+      )
+    : null
+  const studyContext = subjectStudyContext ?? examStudyContext
+  if ((hasSubjectContext || hasExamContext) && !studyContext) notFound()
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-20 pb-28 font-sans text-foreground antialiased sm:pb-16 md:px-6 xl:px-10">
@@ -68,10 +86,14 @@ export default async function NewMockTestPage({
                     studyContext.examId
                   ),
                 },
-                {
-                  label: studyContext.subjectTitle,
-                  href: studyContext.returnHref,
-                },
+                ...(subjectStudyContext
+                  ? [
+                      {
+                        label: subjectStudyContext.subjectTitle,
+                        href: subjectStudyContext.returnHref,
+                      },
+                    ]
+                  : []),
               ]
             : [
                 {
@@ -85,7 +107,13 @@ export default async function NewMockTestPage({
           studyContext?.returnHref ??
           workspaceRoutes.mockTests.home(workspaceSlug)
         }
-        backLabel="Back to Assessments"
+        backLabel={
+          subjectStudyContext
+            ? "Back to Subject tests"
+            : studyContext
+              ? "Back to Exam"
+              : "Back to Assessments"
+        }
       />
 
       <header className="flex flex-col gap-2">
@@ -93,9 +121,11 @@ export default async function NewMockTestPage({
           Create assessment
         </h1>
         <p className="text-sm wrap-anywhere text-muted-foreground">
-          {studyContext
-            ? `Create a draft for ${studyContext.chapterTitle ?? studyContext.subjectTitle}. It will appear in this subject's tests.`
-            : "Create a draft, then add questions. Publish when you're ready."}
+          {subjectStudyContext
+            ? `Create a draft for ${subjectStudyContext.chapterTitle ?? subjectStudyContext.subjectTitle}. It will appear in this subject's tests.`
+            : studyContext
+              ? `Create a full-length mock test draft for ${studyContext.examTitle}. It will appear in this exam's tests.`
+              : "Create a draft, then add questions. Publish when you're ready."}
         </p>
       </header>
 

@@ -33,7 +33,9 @@ export function assessmentsForScope(
   chapterId?: string
 ) {
   return assessments.filter((assessment) =>
-    chapterId ? assessment.targetChapterIds.includes(chapterId) : true
+    chapterId
+      ? assessment.targetChapterIds.includes(chapterId)
+      : assessment.targetsWholeSubject === true
   )
 }
 

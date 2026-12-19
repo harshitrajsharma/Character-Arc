@@ -39,12 +39,14 @@ export function LinkedAssessmentRow({
   workspaceSlug,
   returnHref,
   canWrite = true,
+  scopeLabel,
   onUnlink,
 }: {
   assessment: SubjectLinkedAssessment
   workspaceSlug: string
   returnHref: string
   canWrite?: boolean
+  scopeLabel?: string
   onUnlink?: () => void
 }) {
   const active = assessment.attempts.find(
@@ -91,9 +93,10 @@ export function LinkedAssessmentRow({
             </span>
             <span aria-hidden="true">·</span>
             <span>
-              {assessment.targetsWholeSubject
-                ? "Full subject"
-                : `${assessment.targetChapterIds.length} ${assessment.targetChapterIds.length === 1 ? "chapter" : "chapters"}`}
+              {scopeLabel ??
+                (assessment.targetsWholeSubject
+                  ? "Full subject"
+                  : `${assessment.targetChapterIds.length} ${assessment.targetChapterIds.length === 1 ? "chapter" : "chapters"}`)}
             </span>
             <Badge
               variant={active ? "secondary" : "outline"}

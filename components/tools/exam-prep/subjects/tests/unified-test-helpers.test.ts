@@ -59,9 +59,31 @@ describe("unified test history", () => {
     )
     assert.deepEqual(
       assessmentsForScope(assessments).map((item) => item.assessmentId),
-      ["whole", "chapter"]
+      ["whole"]
     )
     assert.deepEqual(assessmentsForScope(assessments, "unrelated"), [])
+  })
+  it("excludes single-chapter and topic drills from subject-level tests", () => {
+    const assessments = [
+      {
+        assessmentId: "whole",
+        targetsWholeSubject: true,
+        targetChapterIds: [],
+      },
+      {
+        assessmentId: "single-chapter-drill",
+        targetsWholeSubject: false,
+        targetChapterIds: ["c1"],
+      },
+    ] as SubjectLinkedAssessment[]
+    assert.deepEqual(
+      assessmentsForScope(assessments, "c1").map((item) => item.assessmentId),
+      ["single-chapter-drill"]
+    )
+    assert.deepEqual(
+      assessmentsForScope(assessments).map((item) => item.assessmentId),
+      ["whole"]
+    )
   })
 })
 

@@ -117,7 +117,46 @@ export function calculateProgressStats(
   policy: SubjectProgressPolicy = DEFAULT_SUBJECT_PROGRESS_POLICY
 ): ProgressStats {
   if (topics.length === 0) {
+    if (mode === "revision" || mode === "practice") {
+      return {
+        totalTopics: 0,
+        completedTopics: 0,
+        percentage: 0,
+        completedReps: 0,
+        targetReps: 0,
+        touchedTopics: 0,
+      }
+    }
     return { totalTopics: 0, completedTopics: 0, percentage: 0 }
+  }
+
+  if (mode === "revision" || mode === "practice") {
+    let completedReps = 0
+    let targetReps = 0
+    let touchedTopics = 0
+    let completedTopics = 0
+
+    for (const topic of topics) {
+      const count = getTopicModeCount(topic, mode)
+      const required =
+        mode === "revision"
+          ? getRequiredRevisions(topic, policy)
+          : getRequiredPractices(topic, policy)
+      completedReps += Math.min(count, required)
+      targetReps += required
+      if (count >= 1) touchedTopics++
+      if (count >= required) completedTopics++
+    }
+
+    return {
+      totalTopics: topics.length,
+      completedTopics,
+      percentage:
+        targetReps > 0 ? roundProgress((completedReps / targetReps) * 100) : 0,
+      completedReps,
+      targetReps,
+      touchedTopics,
+    }
   }
 
   let totalProgress = 0

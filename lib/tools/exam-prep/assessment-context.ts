@@ -9,12 +9,50 @@ import {
   getActiveToolInstallation,
 } from "@/lib/workspaces/workspace-access"
 import {
+  examAssessmentScopeSchema,
   subjectAssessmentScopeSchema,
   subjectTestsHref,
   parseSubjectTestsReturn,
+  type ExamAssessmentContext,
   type SubjectAssessmentContext,
   type SubjectAssessmentScope,
 } from "./assessment-study-context"
+import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+
+/** A contextual create/link at the exam level must use an active typed exam block. */
+export async function getExamAssessmentContext(
+  workspaceSlug: string,
+  examId: string
+): Promise<ExamAssessmentContext> {
+  const scope = examAssessmentScopeSchema.parse({ examId })
+  const workspace = await getWorkspaceIdentity(workspaceSlug)
+  const installation = await getActiveToolInstallation(
+    workspaceSlug,
+    "core.exam-prep"
+  )
+  const active = activeExamPrepBlock(workspace.id, installation.id)
+  const exam = await prisma.block.findFirst({
+    where: {
+      id: scope.examId,
+      ...active,
+      blockType: { key: "exam-prep.exam" },
+      examDetails: { isNot: null },
+    },
+    select: { id: true, title: true },
+  })
+  if (!exam)
+    throw new ToolActionExecutionError(
+      "This exam is not available in this workspace.",
+      "NOT_AVAILABLE"
+    )
+  return {
+    examId: exam.id,
+    targetBlockId: exam.id,
+    examTitle: exam.title,
+    returnHref: workspaceRoutes.examPrep.exam(workspaceSlug, exam.id),
+    canWrite: workspace.role !== "VIEWER",
+  }
+}
 
 /** A contextual create/link must use a real active exam → subject → chapter graph. */
 export async function getSubjectAssessmentContext(
