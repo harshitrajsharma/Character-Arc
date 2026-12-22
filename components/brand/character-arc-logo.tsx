@@ -15,7 +15,7 @@ export function CharacterArcLogo({ className }: CharacterArcLogoProps) {
       priority
       unoptimized
       className={cn(
-        "h-6 w-auto shrink-0 brightness-0 dark:brightness-100",
+        "h-6 w-auto shrink-0 brightness-0 dark:brightness-80",
         className
       )}
     />

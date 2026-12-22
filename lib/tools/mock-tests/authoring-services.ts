@@ -4,7 +4,7 @@ import {
   BlockVisibility,
   Prisma,
 } from "@/generated/prisma/client"
-import type { ToolExecutionPrincipal } from "@/lib/tools/contracts"
+import type { JsonValue, ToolExecutionPrincipal } from "@/lib/tools/contracts"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { activeExamPrepBlock, assertAssessmentStudyContext } from "../exam-prep/assessment-study-validation"
 import { lockAssessmentPaper, requireUnusedPaper } from "./paper-lock"
@@ -60,7 +60,7 @@ export type AssessmentSectionInput = {
 }
 
 export type SafeAssessmentConfigInput = {
-  title: string
+  title?: string
   instructions?: string | null
   durationMinutes?: number | null
   totalMarks?: number | null
@@ -746,22 +746,33 @@ export function assertSafeAssessmentConfigInput(
     existingPassing?: number
     existingDistinction?: number
     deferPartialBenchmarkOrdering?: boolean
+    requireTitle?: boolean
   }
 ): void {
   assertAuthoringPayloadByteLimit(rawInput)
   assertNoAgentGovernanceFields(rawInput, invocationSource)
 
-  if (typeof rawInput.title !== "string" || !rawInput.title.trim()) {
-    throw new ToolActionExecutionError(
-      "A test title is required.",
-      "INVALID_INPUT"
-    )
-  }
-  if (rawInput.title.trim().length > 200) {
-    throw new ToolActionExecutionError(
-      "Test title must be 200 characters or fewer.",
-      "INVALID_INPUT"
-    )
+  const requireTitle = options?.requireTitle ?? true
+  if (rawInput.title === undefined) {
+    if (requireTitle) {
+      throw new ToolActionExecutionError(
+        "A test title is required.",
+        "INVALID_INPUT"
+      )
+    }
+  } else {
+    if (typeof rawInput.title !== "string" || !rawInput.title.trim()) {
+      throw new ToolActionExecutionError(
+        "A test title is required.",
+        "INVALID_INPUT"
+      )
+    }
+    if (rawInput.title.trim().length > 200) {
+      throw new ToolActionExecutionError(
+        "Test title must be 200 characters or fewer.",
+        "INVALID_INPUT"
+      )
+    }
   }
   if (
     rawInput.instructions !== null &&
@@ -1008,6 +1019,7 @@ export async function updateAssessmentConfigService(
   assertSafeAssessmentConfigInput(args.input, principal.invocationSource, {
     existingPassing,
     existingDistinction,
+    requireTitle: false,
   })
 
   if (args.input.examBlockId) {
@@ -1066,10 +1078,37 @@ export async function updateAssessmentConfigService(
     ...incomingBlueprint,
   }
 
+  const nextTitle =
+    args.input.title !== undefined ? args.input.title.trim() : block.title
+  const nextDurationMinutes =
+    args.input.durationMinutes !== undefined
+      ? args.input.durationMinutes
+      : assessment.durationMinutes
+  const nextTotalMarks =
+    args.input.totalMarks !== undefined
+      ? args.input.totalMarks
+      : decimalToNumber(assessment.totalMarks)
+  const nextInstructions =
+    args.input.instructions !== undefined
+      ? args.input.instructions
+      : assessment.instructions
+  const nextExamBlockId =
+    args.input.examBlockId !== undefined
+      ? args.input.examBlockId
+      : assessment.examBlockId
+  const nextPassingBenchmark =
+    typeof updatedProps.passingBenchmark === "number"
+      ? updatedProps.passingBenchmark
+      : 33
+  const nextDistinctionBenchmark =
+    typeof updatedProps.distinctionBenchmark === "number"
+      ? updatedProps.distinctionBenchmark
+      : 70
+
   await tx.block.update({
     where: { id: args.assessmentId },
     data: {
-      title: args.input.title.trim(),
+      ...(args.input.title !== undefined ? { title: nextTitle } : {}),
       properties: updatedProps as Prisma.InputJsonValue,
     },
   })
@@ -1079,9 +1118,15 @@ export async function updateAssessmentConfigService(
       ...(args.input.examBlockId !== undefined
         ? { examBlockId: args.input.examBlockId }
         : {}),
-      durationMinutes: args.input.durationMinutes ?? null,
-      totalMarks: args.input.totalMarks ?? null,
-      instructions: args.input.instructions ?? null,
+      ...(args.input.durationMinutes !== undefined
+        ? { durationMinutes: args.input.durationMinutes }
+        : {}),
+      ...(args.input.totalMarks !== undefined
+        ? { totalMarks: args.input.totalMarks }
+        : {}),
+      ...(args.input.instructions !== undefined
+        ? { instructions: args.input.instructions }
+        : {}),
       blueprint: mergedBlueprint as Prisma.InputJsonValue,
     },
   })
@@ -1092,8 +1137,15 @@ export async function updateAssessmentConfigService(
   )
   return {
     id: args.assessmentId,
-    title: args.input.title.trim(),
+    title: nextTitle,
     revision,
+    durationMinutes: nextDurationMinutes,
+    totalMarks: nextTotalMarks,
+    instructions: nextInstructions,
+    examBlockId: nextExamBlockId,
+    passingBenchmark: nextPassingBenchmark,
+    distinctionBenchmark: nextDistinctionBenchmark,
+    blueprint: mergedBlueprint as Record<string, JsonValue>,
   }
 }
 
@@ -1355,6 +1407,14 @@ export async function createAssessmentWithQuestionsService(
     principal.invocationSource
   )
 
+  const title = input.title?.trim()
+  if (!title) {
+    throw new ToolActionExecutionError(
+      "A test title is required.",
+      "INVALID_INPUT"
+    )
+  }
+
   await tx.block.create({
     data: {
       id: blockId,
@@ -1366,7 +1426,7 @@ export async function createAssessmentWithQuestionsService(
       status: BlockStatus.ACTIVE,
       visibility: BlockVisibility.WORKSPACE,
       allowAgentAccess: true,
-      title: input.title.trim(),
+      title,
       slug: `test-${blockId.replace(/-/g, "")}`,
       summary: null,
       properties: {
@@ -1455,7 +1515,7 @@ export async function createAssessmentWithQuestionsService(
   return {
     assessment: {
       id: blockId,
-      title: input.title.trim(),
+      title,
       status: "draft",
       revision: 1,
       questionCount: allocationRows.length,

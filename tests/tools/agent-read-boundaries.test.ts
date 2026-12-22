@@ -261,6 +261,179 @@ describe("bounded agent inventory reads", () => {
       )
     ).toBe(false)
   })
+  test("subject.get-context returns important and summary on chapters and topics while preserving legacy fields", async () => {
+    const db = database()
+    const tx = {
+      workspaceMember: {
+        findFirst: async () => ({ role: "OWNER" }),
+      },
+      toolInstallation: {
+        findFirst: async () => ({
+          toolReleaseId: id(50),
+          toolRelease: { manifest: {} },
+        }),
+      },
+      block: {
+        findFirst: async (value: unknown) => {
+          db.queries.push({ model: "root", input: value })
+          return {
+            ...blocks[0],
+            summary: "Core subject summary",
+          }
+        },
+      },
+      blockRelation: {
+        findFirst: async (value: unknown) => {
+          db.queries.push({ model: "parent-link", input: value })
+          return {
+            toBlock: {
+              ...blocks[1],
+              summary: "Chapter summary",
+              chapterDetails: { isImportant: true },
+            },
+          }
+        },
+        findMany: async (value: unknown) => {
+          db.queries.push({ model: "children", input: value })
+          const req = value as {
+            select?: {
+              toBlock?: {
+                select?: {
+                  topicDetails?: unknown
+                  chapterDetails?: unknown
+                }
+              }
+            }
+          }
+          const isTopic = Boolean(req.select?.toBlock?.select?.topicDetails)
+          return [
+            {
+              id: id(10),
+              position: 0,
+              toBlock: {
+                ...blocks[1],
+                summary: isTopic ? "Topic high yield" : "Chapter high yield",
+                ...(isTopic
+                  ? { topicDetails: { isImportant: true } }
+                  : { chapterDetails: { isImportant: true } }),
+              },
+            },
+            {
+              id: id(11),
+              position: 1,
+              toBlock: {
+                ...blocks[2],
+                summary: null,
+                ...(isTopic
+                  ? { topicDetails: { isImportant: false } }
+                  : { chapterDetails: { isImportant: false } }),
+              },
+            },
+          ]
+        },
+      },
+      toolRun: {
+        create: async () => ({ id: id(99) }),
+      },
+    }
+    const client = {
+      $transaction: async (operation: (dbTx: typeof tx) => Promise<unknown>) =>
+        operation(tx),
+    } as unknown as PrismaClient
+
+    const chaptersRes = await createAgentReadExecutor(
+      "subject.get-context",
+      client
+    )(input("subject.get-context", { subjectId: id(1) }), principal, "test")
+
+    expect(chaptersRes.data).toMatchObject({
+      subject: { id: id(1), title: "Study 1", summary: "Core subject summary" },
+      chapter: null,
+      childType: "chapter",
+      items: [
+        {
+          id: id(2),
+          title: "Study 2",
+          revision: 2,
+          updatedAt: "2026-11-02T00:00:00.000Z",
+          position: 0,
+          important: true,
+          summary: "Chapter high yield",
+        },
+        {
+          id: id(3),
+          title: "Study 3",
+          revision: 3,
+          updatedAt: "2026-11-03T00:00:00.000Z",
+          position: 1,
+          important: false,
+          summary: null,
+        },
+      ],
+    })
+    const chapterQuery = db.queries.find((q) => q.model === "children")?.input
+    expect(chapterQuery).toMatchObject({
+      select: {
+        toBlock: {
+          select: {
+            summary: true,
+            chapterDetails: { select: { isImportant: true } },
+          },
+        },
+      },
+    })
+
+    db.queries.length = 0
+    const topicsRes = await createAgentReadExecutor(
+      "subject.get-context",
+      client
+    )(
+      input("subject.get-context", { subjectId: id(1), chapterId: id(2) }),
+      principal,
+      "test"
+    )
+    expect(topicsRes.data).toMatchObject({
+      subject: { id: id(1), title: "Study 1", summary: "Core subject summary" },
+      chapter: {
+        id: id(2),
+        title: "Study 2",
+        summary: "Chapter summary",
+        important: true,
+      },
+      childType: "topic",
+      items: [
+        {
+          id: id(2),
+          title: "Study 2",
+          revision: 2,
+          updatedAt: "2026-11-02T00:00:00.000Z",
+          position: 0,
+          important: true,
+          summary: "Topic high yield",
+        },
+        {
+          id: id(3),
+          title: "Study 3",
+          revision: 3,
+          updatedAt: "2026-11-03T00:00:00.000Z",
+          position: 1,
+          important: false,
+          summary: null,
+        },
+      ],
+    })
+    const topicQuery = db.queries.find((q) => q.model === "children")?.input
+    expect(topicQuery).toMatchObject({
+      select: {
+        toBlock: {
+          select: {
+            summary: true,
+            topicDetails: { select: { isImportant: true } },
+          },
+        },
+      },
+    })
+  })
   test("chapter browsing requires a typed relation to the requested visible subject", async () => {
     const db = database({ child: false })
     await expect(

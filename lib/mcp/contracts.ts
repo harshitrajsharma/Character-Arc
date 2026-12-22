@@ -144,8 +144,9 @@ export const MCP_ACTION_REPLACEMENTS: Readonly<
     "core.mock-tests:attempt.record-answers",
     "core.mock-tests:attempt.manage",
   ],
-  // Mock Tests — 14 fine-grained actions superseded by 1.7.0 consolidated tools:
+  // Mock Tests — 15 fine-grained actions superseded by 1.7.0 / 1.9.0 consolidated tools:
   "core.mock-tests:assessment.list": ["core.mock-tests:assessment.query"],
+  "core.mock-tests:assessment.get-detail": ["core.mock-tests:assessment.query"],
   "core.mock-tests:assessment.get-questions": [
     "core.mock-tests:assessment.query",
   ],

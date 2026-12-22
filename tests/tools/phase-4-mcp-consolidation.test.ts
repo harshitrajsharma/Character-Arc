@@ -133,6 +133,10 @@ mock.module("@/lib/tools/mock-tests-handlers", () => ({
     "assessment.delete",
     "mock-tests.assessment.delete.v1"
   ),
+  executeMockTestsAssessmentGetDetail: mockHandlerObj(
+    "assessment.get-detail",
+    "mock-tests.assessment.get-detail.v1"
+  ),
   executeMockTestsAssessmentGetLaunchUrl: mockHandlerObj(
     "assessment.get-launch-url",
     "mock-tests.assessment.get-launch-url.v1"
@@ -243,8 +247,8 @@ const ASSESSMENT_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 const ATTEMPT_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 const QUESTION_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 
-const examRelease116 = getTrustedToolRelease("core.exam-prep", "1.16.0")!
-const mockRelease170 = getTrustedToolRelease("core.mock-tests", "1.7.0")!
+const examRelease117 = getTrustedToolRelease("core.exam-prep", "1.17.0")!
+const mockRelease190 = getTrustedToolRelease("core.mock-tests", "1.9.0")!
 
 let allowAccessBlocks = new Set<string>()
 let allowLegacyReplayLookup = false
@@ -296,7 +300,7 @@ const txMock = {
     ],
     findUnique: async ({ where }: { where: { id: string } }) => {
       const release =
-        where.id === EXAM_INST_ID ? examRelease116 : mockRelease170
+        where.id === EXAM_INST_ID ? examRelease117 : mockRelease190
       const toolKey = release.manifest.tool.key
       return {
         id: where.id,
@@ -777,6 +781,11 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
 
     const assessQueryCases = [
       ["assessment_list", {}, "read:assessment.list"],
+      [
+        "assessment_detail",
+        { assessmentId: ASSESSMENT_ID },
+        "assessment.get-detail",
+      ],
       [
         "questions",
         { assessmentId: ASSESSMENT_ID },

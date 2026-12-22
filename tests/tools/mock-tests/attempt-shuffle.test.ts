@@ -267,7 +267,7 @@ describe("shuffleQuestions authoring & MCP parity (core.mock-tests@1.8.0)", () =
 
   test("default mock-tests release accepts shuffleQuestions in create-with-questions and update schemas", () => {
     expect(getFirstPartyToolManifest("core.mock-tests")?.release.version).toBe(
-      "1.8.0"
+      "1.9.0"
     )
     expect(
       validateToolActionInput(

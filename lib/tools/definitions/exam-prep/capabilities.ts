@@ -494,3 +494,7 @@ export const examPrepSubjectManagementCapabilities = {
     },
   ]),
 }
+
+export const examPrepSchemaErgonomicsCapabilities = {
+  ...examPrepSubjectManagementCapabilities,
+}

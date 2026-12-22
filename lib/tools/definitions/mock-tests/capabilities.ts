@@ -559,3 +559,22 @@ export const mockTestsConsolidatedCapabilities = {
 export const mockTestsQuestionShuffleCapabilities = {
   ...mockTestsConsolidatedCapabilities,
 }
+
+export const mockTestsErgonomicsCapabilities = {
+  ...mockTestsQuestionShuffleCapabilities,
+  ...defineCapabilityDeclarations([
+    [
+      "assessment.inventory.read",
+      {
+        effect: "read",
+        boundary: "ordinary",
+        minimumRole: "member",
+        legacyOAuth: null,
+        legacyDeveloperKey: false,
+        oauthEligible: true,
+        developerKeyEligible: true,
+      },
+      ["assessment.get-detail"],
+    ],
+  ]),
+}

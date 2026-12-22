@@ -5,6 +5,7 @@ import {
   examPrepCapabilities,
   examPrepCompleteLoopCapabilities,
   examPrepConsolidatedCapabilities,
+  examPrepSchemaErgonomicsCapabilities,
   examPrepSubjectManagementCapabilities,
 } from "./definitions/exam-prep/capabilities"
 import { goalsPathsCapabilities } from "./definitions/goals-paths/capabilities"
@@ -13,6 +14,7 @@ import {
   mockTestsCapabilities,
   mockTestsCompleteLoopCapabilities,
   mockTestsConsolidatedCapabilities,
+  mockTestsErgonomicsCapabilities,
   mockTestsQuestionShuffleCapabilities,
 } from "./definitions/mock-tests/capabilities"
 import {
@@ -21,6 +23,7 @@ import {
 } from "@/lib/tools/definitions/exam-prep/authoring-manifest"
 import {
   examPrepConsolidatedManifest,
+  examPrepSchemaErgonomicsManifest,
   examPrepSubjectManagementManifest,
 } from "@/lib/tools/definitions/exam-prep/consolidated-manifest"
 import { examPrepManifest } from "@/lib/tools/definitions/exam-prep/manifest"
@@ -29,6 +32,7 @@ import {
   mockTestsAuthoringManifest,
   mockTestsCompleteLoopManifest,
   mockTestsConsolidatedManifest,
+  mockTestsErgonomicsManifest,
   mockTestsManifest,
   mockTestsQuestionShuffleManifest,
 } from "@/lib/tools/definitions/mock-tests/manifest"
@@ -37,10 +41,10 @@ import { isToolPaused } from "@/lib/tools/availability"
 const firstPartyManifests = new Map([
   [goalsPathsManifest.tool.key, goalsPathsManifest],
   [
-    examPrepSubjectManagementManifest.tool.key,
-    examPrepSubjectManagementManifest,
+    examPrepSchemaErgonomicsManifest.tool.key,
+    examPrepSchemaErgonomicsManifest,
   ],
-  [mockTestsQuestionShuffleManifest.tool.key, mockTestsQuestionShuffleManifest],
+  [mockTestsErgonomicsManifest.tool.key, mockTestsErgonomicsManifest],
 ])
 
 export function getFirstPartyToolManifest(toolKey: string) {
@@ -97,6 +101,11 @@ const releaseArtifacts = [
     handlerVersion: "1.16.0",
   },
   {
+    manifest: examPrepSchemaErgonomicsManifest,
+    capabilities: examPrepSchemaErgonomicsCapabilities,
+    handlerVersion: "1.17.0",
+  },
+  {
     manifest: mockTestsManifest,
     capabilities: mockTestsCapabilities,
     handlerVersion: "1.4.0",
@@ -125,6 +134,11 @@ const releaseArtifacts = [
     manifest: mockTestsQuestionShuffleManifest,
     capabilities: mockTestsQuestionShuffleCapabilities,
     handlerVersion: "1.8.0",
+  },
+  {
+    manifest: mockTestsErgonomicsManifest,
+    capabilities: mockTestsErgonomicsCapabilities,
+    handlerVersion: "1.9.0",
   },
 ] satisfies TrustedToolRelease[]
 
@@ -166,6 +180,12 @@ const REVIEWED_RELEASE_TRANSITIONS: Readonly<
     ["1.5.0", "1.8.0"],
     ["1.6.0", "1.8.0"],
     ["1.7.0", "1.8.0"],
+    ["1.4.0", "1.9.0"],
+    ["1.4.1", "1.9.0"],
+    ["1.5.0", "1.9.0"],
+    ["1.6.0", "1.9.0"],
+    ["1.7.0", "1.9.0"],
+    ["1.8.0", "1.9.0"],
   ],
   "core.exam-prep": [
     ["1.12.0", "1.14.0"],
@@ -177,6 +197,11 @@ const REVIEWED_RELEASE_TRANSITIONS: Readonly<
     ["1.13.0", "1.16.0"],
     ["1.14.0", "1.16.0"],
     ["1.15.0", "1.16.0"],
+    ["1.12.0", "1.17.0"],
+    ["1.13.0", "1.17.0"],
+    ["1.14.0", "1.17.0"],
+    ["1.15.0", "1.17.0"],
+    ["1.16.0", "1.17.0"],
   ],
 }
 

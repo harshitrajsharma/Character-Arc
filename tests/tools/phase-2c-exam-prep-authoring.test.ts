@@ -1080,10 +1080,16 @@ describe("Phase 2C Exam Prep Authoring", () => {
           subjectId: SUBJECT_ID,
           operations: [{ op: "create-topic", title: "Neither" }],
         },
-        // update-chapter missing title
+        // update-chapter / update-topic reject empty or whitespace-only titles when supplied
         {
           subjectId: SUBJECT_ID,
-          operations: [{ op: "update-chapter", chapterId: CHAPTER_ID }],
+          operations: [
+            { op: "update-chapter", chapterId: CHAPTER_ID, title: "   " },
+          ],
+        },
+        {
+          subjectId: SUBJECT_ID,
+          operations: [{ op: "update-topic", topicId: TOPIC_ID, title: "" }],
         },
         // reorder-subjects with irrelevant weightage
         {
@@ -1281,6 +1287,116 @@ describe("Phase 2C Exam Prep Authoring", () => {
       )
       expect(state.blocks.find((b) => b.id === CHAPTER_ID)!.summary).toBeNull()
       expect(state.blocks.find((b) => b.id === TOPIC_ID)!.summary).toBeNull()
+    })
+
+    test("supports partial update-topic and update-chapter patches and echoes updated fields", async () => {
+      const tx = createTxClient() as unknown as Prisma.TransactionClient
+      const chapterBefore = state.blocks.find((b) => b.id === CHAPTER_ID)!
+      const topicBefore = state.blocks.find((b) => b.id === TOPIC_ID)!
+      topicBefore.isImportant = true
+      topicBefore.properties = {
+        learningStatus: true,
+        revisionCount: 5,
+        practiceCount: 4,
+        testCount: 4,
+      }
+      const originalChapterTitle = chapterBefore.title
+      const originalChapterSummary = chapterBefore.summary
+      const originalTopicTitle = topicBefore.title
+      const originalTopicSummary = topicBefore.summary
+
+      const { examPrepSchemaErgonomicsManifest } = await import(
+        "@/lib/tools/definitions/exam-prep/consolidated-manifest"
+      )
+      expect(
+        validateToolActionInput(
+          examPrepSchemaErgonomicsManifest,
+          "syllabus.apply",
+          {
+            subjectId: SUBJECT_ID,
+            operations: [
+              { op: "update-topic", topicId: TOPIC_ID, important: false },
+            ],
+          }
+        ).success
+      ).toBe(true)
+
+      const res = await applyExamPrepSyllabusInTransaction(
+        tx,
+        makeActionInput("syllabus.apply", {}),
+        mcpPrincipal,
+        "run-partial-patch",
+        parseSyllabusApplyInput({
+          subjectId: SUBJECT_ID,
+          operations: [
+            { op: "update-topic", topicId: TOPIC_ID, important: false },
+            { op: "update-chapter", chapterId: CHAPTER_ID, important: true },
+          ],
+        })
+      )
+
+      const topicAfter = state.blocks.find((b) => b.id === TOPIC_ID)!
+      expect(topicAfter.title).toBe(originalTopicTitle)
+      expect(topicAfter.summary).toBe(originalTopicSummary)
+      expect(topicAfter.isImportant).toBe(false)
+      expect(topicAfter.properties).toMatchObject({
+        important: false,
+        revisionCount: 3,
+        practiceCount: 3,
+        testCount: 3,
+      })
+
+      const chapterAfter = state.blocks.find((b) => b.id === CHAPTER_ID)!
+      expect(chapterAfter.title).toBe(originalChapterTitle)
+      expect(chapterAfter.summary).toBe(originalChapterSummary)
+      expect(chapterAfter.isImportant).toBe(true)
+
+      expect(res.data).toMatchObject({
+        updated: [
+          {
+            id: TOPIC_ID,
+            type: "topic",
+            title: originalTopicTitle,
+            summary: originalTopicSummary,
+            important: false,
+            revision: topicAfter.revision,
+          },
+          {
+            id: CHAPTER_ID,
+            type: "chapter",
+            title: originalChapterTitle,
+            summary: originalChapterSummary,
+            important: true,
+            revision: chapterAfter.revision,
+          },
+        ],
+        touchedBlockIds: [TOPIC_ID, CHAPTER_ID],
+      })
+
+      // Explicit summary: null clears summary while preserving title and important
+      const cleared = await applyExamPrepSyllabusInTransaction(
+        tx,
+        makeActionInput("syllabus.apply", {}),
+        mcpPrincipal,
+        "run-partial-clear",
+        parseSyllabusApplyInput({
+          subjectId: SUBJECT_ID,
+          operations: [
+            { op: "update-topic", topicId: TOPIC_ID, summary: null },
+          ],
+        })
+      )
+      expect(cleared.data).toMatchObject({
+        updated: [
+          {
+            id: TOPIC_ID,
+            type: "topic",
+            title: originalTopicTitle,
+            summary: null,
+            important: false,
+          },
+        ],
+      })
     })
 
     test("blocks cross-exam/cross-subject containment violations and hidden child reorders", async () => {

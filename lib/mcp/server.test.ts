@@ -136,8 +136,8 @@ describe("MCP Tool Formatting & Translation", () => {
 })
 
 describe("Compact Default MCP Tool Surface", () => {
-  test("REDUNDANT_MCP_ACTIONS enumerates the exact 62 superseded actions in active manifests", () => {
-    expect(REDUNDANT_MCP_ACTIONS.size).toBe(62)
+  test("REDUNDANT_MCP_ACTIONS enumerates the exact 63 superseded actions in active manifests", () => {
+    expect(REDUNDANT_MCP_ACTIONS.size).toBe(63)
 
     const activeActionIds = new Set(
       manifests.flatMap((manifest) =>
@@ -152,10 +152,10 @@ describe("Compact Default MCP Tool Surface", () => {
       const [toolKey, actionKey] = entry.split(":")
       return formatMcpToolName(toolKey!, actionKey!)
     })
-    expect(new Set(redundantWireNames).size).toBe(62)
+    expect(new Set(redundantWireNames).size).toBe(63)
   })
 
-  test("default tools/list exposes the 23 consolidated workbench tools on a single page and excludes all 62 redundant actions", async () => {
+  test("default tools/list exposes the 23 consolidated workbench tools on a single page and excludes all 63 redundant actions", async () => {
     const deps = makeDeps()
     const compactDirect = await listMcpToolsForWorkspace(
       fullScopedDevPrincipal,
@@ -271,6 +271,14 @@ describe("Compact Default MCP Tool Surface", () => {
     expect(result.instructions).toContain('view: "assessment_list"')
     expect(result.instructions).toContain("mock_attempt_query")
     expect(result.instructions).toContain('view: "attempt_list"')
+    expect(result.instructions).toContain("mock_create_paper")
+    expect(result.instructions).toContain("mock_publish_private")
+    expect(result.instructions).toContain("mock_publish_workspace")
+    expect(result.instructions).toContain("launchUrl")
+    expect(result.instructions).toContain("mock_edit_paper")
+    expect(result.instructions).toContain("mock_attempt_manage")
+    expect(result.instructions).toContain("_idempotencyKey")
+    expect(result.instructions).toContain("expectedRevision")
     expect(result.instructions).not.toContain("core_exam_prep__exam_list")
     expect(result.instructions).not.toContain(
       "core_mock_tests__assessment_list"
@@ -291,9 +299,9 @@ describe("Compact Default MCP Tool Surface", () => {
     )
     const fullRpc = await listAllViaRpc(fullScopedDevPrincipal, deps, "full")
 
-    expect(fullDirect).toHaveLength(85)
+    expect(fullDirect).toHaveLength(86)
     expect(fullRpc.names).toEqual(fullDirect.map((t) => t.name))
-    expect(fullRpc.pageSizes).toEqual([40, 40, 5])
+    expect(fullRpc.pageSizes).toEqual([40, 40, 6])
     expect([...fullRpc.names].sort((a, b) => a.localeCompare(b))).toEqual(
       fullRpc.names
     )

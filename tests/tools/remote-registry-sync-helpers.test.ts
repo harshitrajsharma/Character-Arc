@@ -104,17 +104,17 @@ describe("remote-registry-sync-helpers", () => {
     expect(noCaSummary).not.toContain(SECRET_PASS)
   })
 
-  test("selectLatestTrustedReleases returns 1.16.0 & 1.8.0 and handles multi-digit numeric semver cleanly", () => {
+  test("selectLatestTrustedReleases returns 1.17.0 & 1.9.0 and handles multi-digit numeric semver cleanly", () => {
     const latest = selectLatestTrustedReleases()
     expect(latest.map((item) => `${item.toolKey}@${item.version}`)).toEqual([
-      "core.exam-prep@1.16.0",
-      "core.mock-tests@1.8.0",
+      "core.exam-prep@1.17.0",
+      "core.mock-tests@1.9.0",
     ])
 
     const grouped = groupTrustedReleasesByTool()
     expect(grouped.map((g) => [g.toolKey, g.latestVersion])).toEqual([
-      ["core.exam-prep", "1.16.0"],
-      ["core.mock-tests", "1.8.0"],
+      ["core.exam-prep", "1.17.0"],
+      ["core.mock-tests", "1.9.0"],
     ])
     expect(grouped[0]!.versions.map((v) => v.version)).toEqual([
       "1.12.0",
@@ -122,6 +122,7 @@ describe("remote-registry-sync-helpers", () => {
       "1.14.0",
       "1.15.0",
       "1.16.0",
+      "1.17.0",
     ])
     expect(grouped[1]!.versions.map((v) => v.version)).toEqual([
       "1.4.0",
@@ -130,6 +131,7 @@ describe("remote-registry-sync-helpers", () => {
       "1.6.0",
       "1.7.0",
       "1.8.0",
+      "1.9.0",
     ])
 
     // Custom synthetic semver check: 1.10.0 > 1.9.0 (numeric, not string compare).
@@ -295,7 +297,7 @@ describe("remote-registry-sync-helpers", () => {
             toolName: "Exam Prep",
             status: "ACTIVE",
             enabled: true,
-            currentVersion: "1.16.0",
+            currentVersion: "1.17.0",
           },
           {
             installationId: "inst-2b",
@@ -325,7 +327,7 @@ describe("remote-registry-sync-helpers", () => {
         installationId: "inst-1a",
         toolKey: "core.exam-prep",
         expectedVersion: "1.12.0",
-        targetVersion: "1.16.0",
+        targetVersion: "1.17.0",
       },
       {
         workspaceId: "ws-1",
@@ -334,7 +336,7 @@ describe("remote-registry-sync-helpers", () => {
         installationId: "inst-1b",
         toolKey: "core.mock-tests",
         expectedVersion: "1.4.0",
-        targetVersion: "1.8.0",
+        targetVersion: "1.9.0",
       },
     ])
     expect(plan.alreadyLatest).toEqual([
@@ -342,7 +344,7 @@ describe("remote-registry-sync-helpers", () => {
         workspaceId: "ws-2",
         workspaceSlug: "personal-2",
         toolKey: "core.exam-prep",
-        version: "1.16.0",
+        version: "1.17.0",
       },
     ])
     expect(plan.skipped).toEqual([
@@ -352,7 +354,7 @@ describe("remote-registry-sync-helpers", () => {
         toolKey: "core.mock-tests",
         status: "DISABLED",
         currentVersion: "1.4.1",
-        targetVersion: "1.8.0",
+        targetVersion: "1.9.0",
         reason: "Installation status is DISABLED.",
       },
       {
@@ -361,8 +363,8 @@ describe("remote-registry-sync-helpers", () => {
         toolKey: "core.mock-tests",
         status: "ACTIVE",
         currentVersion: "1.3.0",
-        targetVersion: "1.8.0",
-        reason: "No reviewed transition from 1.3.0 to 1.8.0.",
+        targetVersion: "1.9.0",
+        reason: "No reviewed transition from 1.3.0 to 1.9.0.",
       },
     ])
   })

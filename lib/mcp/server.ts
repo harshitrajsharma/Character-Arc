@@ -389,8 +389,15 @@ export async function processMcpJsonRpcRequest(
                 },
               ],
             },
-            instructions:
-              'Use tools/list and follow nextCursor for available actions. Start with exam_query (view: "exam_list"), mock_query (view: "assessment_list"), or mock_attempt_query (view: "attempt_list") to find accessible IDs. Read the structuredContent result and follow data.nextCursor for more inventory. Review mutations with the user. Each change requires a unique _idempotencyKey; keep it and the arguments unchanged on retries. Study and assessment data are subject to workspace grants and agent-access settings.',
+            instructions: [
+              "Character Arc MCP Server — follow tools/list (and nextCursor if present) for available actions.",
+              'Discovery & IDs: Start with exam_query (view: "exam_list"), mock_query (view: "assessment_list"), or mock_attempt_query (view: "attempt_list"). Read structuredContent and follow data.nextCursor for more pages.',
+              "Minimum-call Mock Test flow: Call mock_create_paper (up to 20 inline newQuestion items; pass examBlockId and per-question targets from exam_query to link progress), then call mock_publish_private (personal workspace) or mock_publish_workspace (shared workspace) and share the returned playable CBT launchUrl (no separate launch_url or mock_validate call needed on the happy path).",
+              'Large papers (>20 new questions): Append batches of up to 20 via mock_edit_paper (op: "create_and_add") using the returned revision before publishing.',
+              'Student-first guardrail: Do NOT use mock_attempt_manage to answer a test on the student\'s behalf unless they explicitly ask to take it in chat. Normally publish the test, share launchUrl for the CBT exam room, and call mock_attempt_query (view: "analysis") after submission.',
+              "Mutations & concurrency: Review mutations with the user. Always pass a unique _idempotencyKey (reuse the exact key and arguments on retry) and honor expectedRevision optimistic locking.",
+              "Access scope: All study and assessment data are bounded by workspace grants and item-level allowAgentAccess settings.",
+            ].join("\n"),
           },
         }
       }

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, type CSSProperties } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
@@ -116,14 +116,18 @@ function NavbarDayBackdrop() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-40 w-full transition-opacity duration-700 ease-out motion-reduce:transition-none"
+      className={[
+        "pointer-events-none absolute inset-x-0 top-0 -z-10 h-40 w-full",
+        "transition-opacity duration-700 ease-out motion-reduce:transition-none",
+        "[--navbar-start-mix:40%] [--navbar-end-mix:20%]",
+        "dark:[--navbar-start-mix:20%] dark:[--navbar-end-mix:10%]",
+        "[background:linear-gradient(180deg,color-mix(in_oklch,var(--navbar-start)_var(--navbar-start-mix),transparent)_0%,color-mix(in_oklch,var(--navbar-end)_var(--navbar-end-mix),transparent)_45%,transparent_100%)]",
+        now ? "opacity-100" : "opacity-0",
+      ].join(" ")}
       style={{
-        opacity: now ? 1 : 0,
-        background: `linear-gradient(180deg,
-          color-mix(in oklch, ${phase.cssVar} 20%, transparent) 0%,
-          color-mix(in oklch, ${phase.accentCssVar} 10%, transparent) 45%,
-          transparent 100%)`,
-      }}
+        "--navbar-start": phase.cssVar,
+        "--navbar-end": phase.accentCssVar,
+      } as CSSProperties}
     />
   )
 }

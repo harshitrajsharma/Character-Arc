@@ -476,6 +476,130 @@ export const executeMockTestsQuestionDelete = {
     }),
 }
 
+export const executeMockTestsAssessmentGetDetail = {
+  handlerVersion: "mock-tests.assessment.get-detail.v1",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    handlerVersion: string
+  ): Promise<ToolActionResult> => {
+    const actionInput = input.input as { assessmentId: string }
+    requireActorFor(principal)
+
+    try {
+      const { result, runId } = await runReadAction(
+        input,
+        principal,
+        handlerVersion,
+        async (tx) => {
+          const assessment = await tx.assessment.findFirst({
+            where: {
+              blockId: actionInput.assessmentId,
+              workspaceId: input.workspaceId,
+            },
+            select: {
+              blockId: true,
+              status: true,
+              durationMinutes: true,
+              totalMarks: true,
+              instructions: true,
+              examBlockId: true,
+              blueprint: true,
+              block: {
+                select: {
+                  title: true,
+                  revision: true,
+                  updatedAt: true,
+                  allowAgentAccess: true,
+                  properties: true,
+                },
+              },
+              _count: {
+                select: { questions: true },
+              },
+            },
+          })
+          if (!assessment) {
+            throw new ToolActionExecutionError(
+              "The mock test is not available in this workspace.",
+              "NOT_AVAILABLE"
+            )
+          }
+          if (
+            principal.invocationSource !== "web" &&
+            !assessment.block.allowAgentAccess
+          ) {
+            throw new ToolActionExecutionError(
+              "This test is not exposed to external agents.",
+              "FORBIDDEN"
+            )
+          }
+
+          const props =
+            assessment.block.properties &&
+            typeof assessment.block.properties === "object" &&
+            !Array.isArray(assessment.block.properties)
+              ? (assessment.block.properties as Record<string, unknown>)
+              : {}
+          const passingBenchmark =
+            typeof props.passingBenchmark === "number"
+              ? props.passingBenchmark
+              : 33
+          const distinctionBenchmark =
+            typeof props.distinctionBenchmark === "number"
+              ? props.distinctionBenchmark
+              : 70
+          const rawBlueprint =
+            assessment.blueprint &&
+            typeof assessment.blueprint === "object" &&
+            !Array.isArray(assessment.blueprint)
+              ? (assessment.blueprint as Record<string, unknown>)
+              : {}
+          const blueprint: Record<string, JsonValue> = {
+            sections: Array.isArray(rawBlueprint.sections)
+              ? (rawBlueprint.sections as JsonValue)
+              : [],
+            calculatorAllowed: rawBlueprint.calculatorAllowed === true,
+            shuffleQuestions: rawBlueprint.shuffleQuestions !== false,
+            ...(rawBlueprint.taxonomy !== undefined
+              ? { taxonomy: rawBlueprint.taxonomy as JsonValue }
+              : {}),
+          }
+
+          return {
+            rootBlockId: assessment.blockId,
+            data: {
+              id: assessment.blockId,
+              title: assessment.block.title,
+              revision: Number(assessment.block.revision),
+              status: assessment.status,
+              updatedAt: assessment.block.updatedAt.toISOString(),
+              durationMinutes: assessment.durationMinutes,
+              totalMarks: num(assessment.totalMarks),
+              instructions: assessment.instructions,
+              examBlockId: assessment.examBlockId,
+              passingBenchmark,
+              distinctionBenchmark,
+              blueprint,
+              questionCount: assessment._count.questions,
+            },
+          }
+        }
+      )
+      return {
+        status: "succeeded",
+        runId,
+        rootBlockId: result.rootBlockId,
+        createdBlockIds: [],
+        evidenceIds: [],
+        data: result.data,
+      }
+    } catch (error) {
+      throw rethrowReadError(error, "Failed to load the test details.")
+    }
+  },
+}
+
 export const executeMockTestsAssessmentGetQuestions = {
   handlerVersion: "mock-tests.assessment.get-questions.v1",
   execute: async (
@@ -536,6 +660,26 @@ export const executeMockTestsAssessmentGetQuestions = {
                   orderBy: { position: "asc" },
                   select: { key: true, content: true },
                 },
+                targets: {
+                  where: {
+                    workspaceId: input.workspaceId,
+                    ...(principal.invocationSource !== "web"
+                      ? {
+                          block: {
+                            allowAgentAccess: true,
+                            status: BlockStatus.ACTIVE,
+                            archivedAt: null,
+                          },
+                        }
+                      : {}),
+                  },
+                  select: {
+                    blockId: true,
+                    weight: true,
+                    isPrimary: true,
+                  },
+                  orderBy: [{ isPrimary: "desc" }, { blockId: "asc" }],
+                },
               },
             },
           },
@@ -558,6 +702,11 @@ export const executeMockTestsAssessmentGetQuestions = {
               options: config.question.options.map((option) => ({
                 key: option.key,
                 content: option.content,
+              })),
+              targets: (config.question.targets ?? []).map((target) => ({
+                blockId: target.blockId,
+                weight: num(target.weight),
+                isPrimary: target.isPrimary,
               })),
             })),
           },
@@ -964,7 +1113,7 @@ export const executeMockTestsAssessmentCreateV2 = {
         assertSafeAssessmentConfigInput(
           input.input as SafeAssessmentConfigInput,
           principal.invocationSource,
-          { deferPartialBenchmarkOrdering: true }
+          { deferPartialBenchmarkOrdering: true, requireTitle: false }
         ),
       execute: async (tx, reservation, actorId) => {
         const actionInput = input.input as SafeAssessmentConfigInput
@@ -1016,7 +1165,7 @@ export const executeMockTestsAssessmentUpdateV2 = {
         assertSafeAssessmentConfigInput(
           input.input as SafeAssessmentConfigInput,
           principal.invocationSource,
-          { deferPartialBenchmarkOrdering: true }
+          { deferPartialBenchmarkOrdering: true, requireTitle: false }
         ),
       execute: async (tx, reservation) => {
         const actionInput = input.input as SafeAssessmentConfigInput & {

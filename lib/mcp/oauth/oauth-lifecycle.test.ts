@@ -861,7 +861,7 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
         "mock_query",
       ])
       const fullRead = await listEveryTool(readTokens.access_token, "?surface=full")
-      expect(fullRead.sizes).toEqual([16])
+      expect(fullRead.sizes).toEqual([17])
       expect(fullRead.names).toContain("core_exam_prep__exam_list")
       expect(fullRead.names).not.toContain("core_exam_prep__exam_create")
       expect(fullRead.names).toContain("core_mock_tests__assessment_list")
@@ -956,7 +956,7 @@ describe("MCP OAuth 2.1 end-to-end protocol lifecycle", () => {
         writeTokens.access_token,
         "?surface=full"
       )
-      expect(fullWriteList.sizes).toEqual([26])
+      expect(fullWriteList.sizes).toEqual([27])
       expect(fullWriteList.names).toContain("core_mock_tests__attempt_record_answer")
       expect(fullWriteList.names).toContain("core_exam_prep__exam_create")
       try {

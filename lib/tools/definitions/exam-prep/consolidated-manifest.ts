@@ -415,3 +415,231 @@ export const examPrepSubjectManagementManifest = parseToolManifest({
     },
   ],
 })
+
+const withDescription = (
+  schema: unknown,
+  description: string
+): Record<string, unknown> => ({
+  ...(schema as Record<string, unknown>),
+  description,
+})
+
+const HIGH_YIELD_TARGET_DESCRIPTION =
+  "Target reps for High Yield topics (topics with important: true)."
+
+export const examPrepSchemaErgonomicsManifest = parseToolManifest({
+  ...examPrepSubjectManagementManifest,
+  release: {
+    version: "1.17.0",
+    schemaVersion: 1,
+  },
+  actions: examPrepSubjectManagementManifest.actions.map((action) => {
+    if (action.key === "study.query") {
+      const schema = action.inputSchema as {
+        properties: Record<string, unknown>
+      }
+      const props = schema.properties
+      return {
+        ...action,
+        description:
+          "Read study data by view: exam_list; exam_context (examId); exam_weak_topics (examId, stage); subject_list (opt examId); subject_context (subjectId, opt chapterId, no examId); subject_progress (subjectId only).",
+        inputSchema: {
+          ...action.inputSchema,
+          properties: {
+            ...props,
+            view: withDescription(
+              props.view,
+              "Selects read mode and required parameters: exam_list (opt search, limit, cursor; no examId/subjectId/chapterId/stage); exam_context (req examId; opt search, limit, cursor); exam_weak_topics (req examId, stage; opt search, limit, cursor); subject_list (opt examId, search, limit, cursor); subject_context (req subjectId; opt chapterId to browse topics in that chapter instead of chapters, search, limit, cursor; do NOT pass examId); subject_progress (req subjectId only; do NOT pass examId or chapterId)."
+            ),
+            search: withDescription(
+              props.search,
+              "Optional case-insensitive title filter. Valid for all views except subject_progress."
+            ),
+            limit: withDescription(
+              props.limit,
+              "Optional page size (1–50, default 25). Ignored for subject_progress."
+            ),
+            cursor: withDescription(
+              props.cursor,
+              "Optional pagination cursor from a previous nextCursor. Ignored for subject_progress."
+            ),
+            examId: withDescription(
+              props.examId,
+              "Exam UUID. Required for exam_context and exam_weak_topics; optional filter for subject_list. Do NOT pass for exam_list, subject_context, or subject_progress."
+            ),
+            subjectId: withDescription(
+              props.subjectId,
+              "Subject UUID. Required for subject_context and subject_progress. Do NOT pass for exam_list, exam_context, exam_weak_topics, or subject_list."
+            ),
+            chapterId: withDescription(
+              props.chapterId,
+              "Chapter UUID. Optional for subject_context to browse topics in that chapter instead of chapters. Do NOT pass for exam_list, exam_context, exam_weak_topics, subject_list, or subject_progress."
+            ),
+            stage: withDescription(
+              props.stage,
+              "Progress stage filter. Required for exam_weak_topics. Do NOT pass for other views."
+            ),
+          },
+        },
+      }
+    }
+    if (action.key === "syllabus.apply") {
+      const schema = action.inputSchema as {
+        properties: {
+          examId: unknown
+          subjectId: unknown
+          expectedRevisions: {
+            items: {
+              properties: {
+                blockId: unknown
+                revision: unknown
+                [key: string]: unknown
+              }
+              [key: string]: unknown
+            }
+            [key: string]: unknown
+          }
+          operations: {
+            items: {
+              required?: string[]
+              properties: Record<string, unknown>
+              [key: string]: unknown
+            }
+            [key: string]: unknown
+          }
+          [key: string]: unknown
+        }
+      }
+      const props = schema.properties
+      const expectedRevItems = props.expectedRevisions.items
+      const opItems = props.operations.items
+      const opProps = opItems.properties
+      return {
+        ...action,
+        description:
+          "Apply up to 50 chapter, topic, and subject-attachment ops atomically. update-chapter and update-topic are partial patches: omitted title, summary, or important keep existing values; pass summary: null to clear summary.",
+        inputSchema: {
+          ...action.inputSchema,
+          properties: {
+            ...props,
+            examId: withDescription(
+              props.examId,
+              "Top-level exam UUID scope. Required for attach-subject and reorder-subjects; at least one of examId or subjectId must be set."
+            ),
+            subjectId: withDescription(
+              props.subjectId,
+              "Top-level subject UUID scope. Omit for attach-subject and reorder-subjects; at least one of examId or subjectId must be set."
+            ),
+            expectedRevisions: {
+              ...props.expectedRevisions,
+              description:
+                "Optional optimistic-concurrency guards ({ blockId, revision }). Fails with REVISION_CONFLICT if any block changed.",
+              items: {
+                ...expectedRevItems,
+                properties: {
+                  ...expectedRevItems.properties,
+                  blockId: withDescription(
+                    expectedRevItems.properties.blockId,
+                    "UUID of an existing exam, subject, chapter, or topic block within scope."
+                  ),
+                  revision: withDescription(
+                    expectedRevItems.properties.revision,
+                    "Expected current integer revision (>= 1) from prior read/write output."
+                  ),
+                },
+              },
+            },
+            operations: {
+              ...props.operations,
+              description:
+                "Sequential batch of 1–50 syllabus operations executed atomically in one transaction.",
+              items: {
+                ...opItems,
+                required: ["op"],
+                properties: {
+                  ...opProps,
+                  op: withDescription(
+                    opProps.op,
+                    "Operation type. create-chapter/create-topic require title. update-chapter/update-topic are partial patches: omitted title, summary, or important keep existing values; pass summary: null to clear summary. Reorder ops require full unique active child lists."
+                  ),
+                  clientKey: withDescription(
+                    opProps.clientKey,
+                    "Optional temporary non-UUID key (1–64 chars) assigned on create-chapter or create-topic so later operations in the same batch can reference it."
+                  ),
+                  subjectId: withDescription(
+                    opProps.subjectId,
+                    "Target subject UUID for create-chapter, reorder-chapters, or attach-subject."
+                  ),
+                  chapterId: withDescription(
+                    opProps.chapterId,
+                    "Target chapter UUID for update-chapter, create-topic, or reorder-topics."
+                  ),
+                  chapterKey: withDescription(
+                    opProps.chapterKey,
+                    "Temporary clientKey from an earlier create-chapter in this batch (exclusive with chapterId) for create-topic or reorder-topics."
+                  ),
+                  topicId: withDescription(
+                    opProps.topicId,
+                    "Target topic UUID for update-topic."
+                  ),
+                  title: withDescription(
+                    opProps.title,
+                    "Display title (1–120 non-whitespace chars). Required for create-chapter and create-topic; optional on update-chapter and update-topic (omit to keep existing title; empty/whitespace strings are rejected)."
+                  ),
+                  summary: withDescription(
+                    opProps.summary,
+                    "Optional notes/description (max 4000 chars). On update-chapter and update-topic, omit to keep existing summary; pass null to clear summary."
+                  ),
+                  important: withDescription(
+                    opProps.important,
+                    "Maps to 'High Yield' in the UI. Defaults to false (Standard). Setting important: true applies the subject's highYieldRevisionTarget and highYieldPracticeTarget (default 5/5 instead of 3/3 standard). Toggling from true to false clamps existing revision/practice/test counts to 3. On update-chapter and update-topic, omit to keep existing value."
+                  ),
+                  weightage: withDescription(
+                    opProps.weightage,
+                    "Optional exam weightage percentage (0–100) for attach-subject."
+                  ),
+                  subjectIds: withDescription(
+                    opProps.subjectIds,
+                    "Complete ordered list of unique active subject UUIDs attached to examId for reorder-subjects."
+                  ),
+                  chapterRefs: withDescription(
+                    opProps.chapterRefs,
+                    "Complete ordered list of unique active chapter UUIDs or in-batch clientKeys for reorder-chapters."
+                  ),
+                  topicRefs: withDescription(
+                    opProps.topicRefs,
+                    "Complete ordered list of unique active topic UUIDs or in-batch chapter-scoped clientKeys for reorder-topics."
+                  ),
+                },
+              },
+            },
+          },
+        },
+      }
+    }
+    if (action.key === "study.update") {
+      const schema = action.inputSchema as {
+        properties: Record<string, unknown>
+      }
+      const props = schema.properties
+      return {
+        ...action,
+        inputSchema: {
+          ...action.inputSchema,
+          properties: {
+            ...props,
+            highYieldRevisionTarget: withDescription(
+              props.highYieldRevisionTarget,
+              HIGH_YIELD_TARGET_DESCRIPTION
+            ),
+            highYieldPracticeTarget: withDescription(
+              props.highYieldPracticeTarget,
+              HIGH_YIELD_TARGET_DESCRIPTION
+            ),
+          },
+        },
+      }
+    }
+    return action
+  }),
+})

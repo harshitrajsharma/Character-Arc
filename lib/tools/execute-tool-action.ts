@@ -78,6 +78,7 @@ import {
   executeMockTestsAssessmentCreateV2,
   executeMockTestsAssessmentCreateWithQuestions,
   executeMockTestsAssessmentDelete,
+  executeMockTestsAssessmentGetDetail,
   executeMockTestsAssessmentGetLaunchUrl,
   executeMockTestsAssessmentGetQuestions,
   executeMockTestsAssessmentGetWeakTopics,
@@ -602,6 +603,12 @@ handlers.set("core.exam-prep@1.16.0:subject.delete", {
   handlerVersion: "exam-prep.subject.delete.v1",
   execute: executeExamPrepDeleteSubject,
 })
+for (const [key, binding] of [...handlers.entries()]) {
+  if (key.startsWith("core.exam-prep@1.16.0:")) {
+    const actionKey = key.slice("core.exam-prep@1.16.0:".length)
+    handlers.set(`core.exam-prep@1.17.0:${actionKey}`, binding)
+  }
+}
 for (const actionKey of [
   "assessment.list",
   "question.list",
@@ -702,6 +709,16 @@ for (const [key, binding] of [...handlers.entries()]) {
     handlers.set(`core.mock-tests@1.8.0:${actionKey}`, binding)
   }
 }
+for (const [key, binding] of [...handlers.entries()]) {
+  if (key.startsWith("core.mock-tests@1.8.0:")) {
+    const actionKey = key.slice("core.mock-tests@1.8.0:".length)
+    handlers.set(`core.mock-tests@1.9.0:${actionKey}`, binding)
+  }
+}
+handlers.set("core.mock-tests@1.9.0:assessment.get-detail", {
+  handlerVersion: executeMockTestsAssessmentGetDetail.handlerVersion,
+  execute: executeMockTestsAssessmentGetDetail.execute,
+})
 
 type ConsolidatedDispatchRoute = {
   discriminator: "view" | "entity" | "target" | "operation"
@@ -775,6 +792,7 @@ const CONSOLIDATED_DISPATCH: Readonly<
     discriminator: "view",
     targets: {
       assessment_list: "assessment.list",
+      assessment_detail: "assessment.get-detail",
       questions: "assessment.get-questions",
       launch_url: "assessment.get-launch-url",
       question_list: "question.list",

@@ -1498,3 +1498,919 @@ export const mockTestsQuestionShuffleManifest = parseToolManifest({
     return action
   }),
 })
+
+// ─── Ergonomics, Partial Update & Full Readback Schema (1.9.0) ───────────────
+
+const withDesc = (
+  schema: unknown,
+  description: string
+): Record<string, unknown> => ({
+  ...(schema as Record<string, unknown>),
+  description,
+})
+
+const marksSchemaV190 = {
+  type: "number",
+  minimum: 0,
+  maximum: 999999.99,
+  description:
+    "Marks awarded for a correct answer (non-negative, max 2 decimal places).",
+}
+
+const negativeMarksSchemaV190 = {
+  type: "number",
+  minimum: -999999.99,
+  maximum: 0,
+  description:
+    "Penalty for an incorrect answer: must be 0 or negative (e.g. -0.33 for -1/3, max 2 decimal places — never positive).",
+}
+
+const sectionsSchemaV190 = {
+  type: "array",
+  maxItems: 20,
+  description:
+    "Optional ordered test sections referenced by item/question section keys (max 20).",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["key", "title"],
+    properties: {
+      key: {
+        type: "string",
+        minLength: 1,
+        maxLength: 40,
+        description: "Unique section identifier key (1–40 chars).",
+      },
+      title: {
+        type: "string",
+        minLength: 1,
+        maxLength: 120,
+        description: "Display title for the section (1–120 chars).",
+      },
+      description: withDesc(
+        optionalMarkdown(1000),
+        "Optional Markdown/LaTeX section description (max 1000 chars)."
+      ),
+    },
+  },
+}
+
+const blueprintAuthoringSchemaV190 = {
+  type: "object",
+  additionalProperties: false,
+  description:
+    "Paper blueprint configuration (sections, calculator access, per-section shuffling, and taxonomy tags).",
+  properties: {
+    sections: sectionsSchemaV190,
+    calculatorAllowed: {
+      type: "boolean",
+      description: "Whether candidates may use the built-in CBT calculator.",
+    },
+    shuffleQuestions: {
+      type: "boolean",
+      description:
+        "Whether to deterministically scramble question order within each section per attempt (defaults to true unless false).",
+    },
+    taxonomy: {
+      type: "object",
+      additionalProperties: false,
+      description: "Optional paper classification metadata.",
+      properties: {
+        paperType: {
+          type: "string",
+          enum: [
+            "full_length",
+            "multi_subject",
+            "subject_wise",
+            "topic_wise",
+            "pyq",
+          ],
+          description:
+            "Paper format classification (full_length, multi_subject, subject_wise, topic_wise, or pyq).",
+        },
+        subjectScope: {
+          type: "string",
+          enum: ["single_subject", "multi_subject"],
+          description: "Whether the paper covers one or multiple subjects.",
+        },
+        subjects: {
+          type: "array",
+          maxItems: 30,
+          items: { type: "string", minLength: 1, maxLength: 60 },
+          description: "Optional subject names/labels covered by this paper.",
+        },
+        examTag: {
+          type: ["string", "null"],
+          maxLength: 60,
+          description: "Optional exam label/tag (pass null to clear).",
+        },
+      },
+    },
+  },
+}
+
+const questionPayloadPropertiesV190 = {
+  stem: withDesc(
+    markdown(1, 50000),
+    "Question prompt in Markdown with optional LaTeX math."
+  ),
+  kind: {
+    type: "string",
+    enum: ["SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE", "NUMERIC"],
+    description:
+      "Question type: SINGLE_CHOICE (1 answerKey), MULTIPLE_CHOICE (1+ answerKeys), TRUE_FALSE (2 options + 1 answerKey), NUMERIC (no options/answerKeys; numericAnswer required).",
+  },
+  difficulty: {
+    type: ["integer", "null"],
+    minimum: 1,
+    maximum: 5,
+    description: "Optional difficulty rating from 1 (easiest) to 5 (hardest).",
+  },
+  options: {
+    type: "array",
+    maxItems: 26,
+    description:
+      "Answer choices for SINGLE_CHOICE, MULTIPLE_CHOICE, or TRUE_FALSE (omit or empty for NUMERIC).",
+    items: {
+      type: "object",
+      additionalProperties: false,
+      required: ["key", "content"],
+      properties: {
+        key: {
+          type: "string",
+          minLength: 1,
+          maxLength: 2,
+          description: "Unique short choice key (e.g. 'A', 'B', 'C', 'D').",
+        },
+        content: withDesc(
+          markdown(1, 10000),
+          "Choice content in Markdown/LaTeX."
+        ),
+        position: {
+          type: "integer",
+          minimum: 0,
+          maximum: 25,
+          description:
+            "Optional display order (0–25); defaults to array index when omitted.",
+        },
+      },
+    },
+  },
+  answerKeys: {
+    type: "array",
+    maxItems: 26,
+    uniqueItems: true,
+    items: { type: "string", minLength: 1, maxLength: 2 },
+    description:
+      "Correct option key(s): 1 for SINGLE_CHOICE/TRUE_FALSE, 1+ for MULTIPLE_CHOICE, omit/empty for NUMERIC.",
+  },
+  numericAnswer: {
+    type: ["number", "null"],
+    description:
+      "Required finite numeric answer for NUMERIC questions; omit or null for choice questions.",
+  },
+  explanation: withDesc(
+    optionalMarkdown(40000),
+    "Optional worked solution in Markdown/LaTeX shown during post-submission review."
+  ),
+  targets: {
+    type: "array",
+    maxItems: 50,
+    description:
+      "Exam Prep exam/subject/chapter/topic UUID links with weight (0–100) and optional isPrimary so attempts feed Exam Prep progress & weak-topic tracking.",
+    items: {
+      type: "object",
+      additionalProperties: false,
+      required: ["blockId", "weight"],
+      properties: {
+        blockId: {
+          type: "string",
+          format: "uuid",
+          description:
+            "Active Exam Prep exam, subject, chapter, or topic block UUID.",
+        },
+        weight: {
+          type: "number",
+          minimum: 0,
+          maximum: 100,
+          description: "Target weight from 0 to 100.",
+        },
+        isPrimary: {
+          type: "boolean",
+          description: "Optional flag marking the primary linked study block.",
+        },
+      },
+    },
+  },
+}
+
+const questionBatchItemSchemaV190 = {
+  type: "object",
+  additionalProperties: false,
+  required: ["stem", "kind"],
+  properties: {
+    clientItemKey: {
+      type: "string",
+      minLength: 1,
+      maxLength: 80,
+      description:
+        "Optional caller-defined key unique within this call, returned in idMap alongside the created question UUID.",
+    },
+    ...questionPayloadPropertiesV190,
+  },
+}
+
+const assessmentAuthoringConfigPropertiesV190 = {
+  title: {
+    type: "string",
+    minLength: 1,
+    maxLength: 200,
+    description: "Display title for the mock test (1–200 non-whitespace chars).",
+  },
+  instructions: withDesc(
+    optionalMarkdown(20000),
+    "Optional Markdown instructions shown before the test begins (max 20,000 chars)."
+  ),
+  durationMinutes: {
+    type: ["integer", "null"],
+    minimum: 1,
+    maximum: 1440,
+    description: "Optional timed duration in minutes (1–1440).",
+  },
+  totalMarks: {
+    type: ["number", "null"],
+    minimum: 0.01,
+    maximum: 999999.99,
+    description:
+      "Optional configured total marks (0.01–999999.99, max 2 decimal places).",
+  },
+  examBlockId: {
+    type: ["string", "null"],
+    format: "uuid",
+    description:
+      "Active Exam Prep exam, subject, chapter, or topic UUID linking this assessment to that study area.",
+  },
+  blueprint: blueprintAuthoringSchemaV190,
+  passingBenchmark: {
+    type: ["number", "null"],
+    minimum: 1,
+    maximum: 100,
+    description: "Optional passing threshold percentage (1–100; default 33).",
+  },
+  distinctionBenchmark: {
+    type: ["number", "null"],
+    minimum: 1,
+    maximum: 100,
+    description:
+      "Optional distinction threshold percentage (1–100, must exceed passingBenchmark; default 70).",
+  },
+}
+
+export const mockTestsErgonomicsManifest = parseToolManifest({
+  ...mockTestsQuestionShuffleManifest,
+  release: {
+    version: "1.9.0",
+    schemaVersion: 1,
+  },
+  actions: [
+    ...mockTestsQuestionShuffleManifest.actions.map((action) => {
+      if (action.key === "assessment.query") {
+        return {
+          ...action,
+          description:
+            "Query assessments/questions by view: assessment_list (opt search/limit/cursor/contextBlockId); assessment_detail, questions (with targets, no keys), launch_url (req assessmentId); question_list (opt search/limit/cursor).",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["view"],
+            properties: {
+              view: {
+                type: "string",
+                enum: [
+                  "assessment_list",
+                  "assessment_detail",
+                  "questions",
+                  "launch_url",
+                  "question_list",
+                ],
+                description:
+                  "Selects read mode: assessment_list (opt search, limit, cursor, contextBlockId); assessment_detail (req assessmentId; full config without answer keys); questions (req assessmentId; questions + targets, no answer keys); launch_url (req assessmentId); question_list (opt search, limit, cursor).",
+              },
+              search: withDesc(
+                agentReadPageProperties.search,
+                "Optional title/stem filter for assessment_list and question_list."
+              ),
+              limit: withDesc(
+                agentReadPageProperties.limit,
+                "Optional page size (1–50, default 25) for assessment_list and question_list."
+              ),
+              cursor: withDesc(
+                agentReadPageProperties.cursor,
+                "Optional pagination cursor from prior nextCursor for assessment_list and question_list."
+              ),
+              contextBlockId: {
+                type: "string",
+                format: "uuid",
+                description:
+                  "Optional Exam Prep block UUID filter for assessment_list.",
+              },
+              assessmentId: {
+                type: "string",
+                format: "uuid",
+                description:
+                  "Assessment UUID. Required for assessment_detail, questions, and launch_url.",
+              },
+            },
+          },
+        }
+      }
+      if (action.key === "attempt.query") {
+        return {
+          ...action,
+          description:
+            "Query attempts by view: attempt_list (opt assessmentId, status, search, limit, cursor); analysis (req attemptId); weak_topics (opt limit).",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["view"],
+            properties: {
+              view: {
+                type: "string",
+                enum: ["attempt_list", "analysis", "weak_topics"],
+                description:
+                  "Selects read mode: attempt_list (opt assessmentId, status, search, limit, cursor); analysis (req attemptId; full graded review); weak_topics (opt limit).",
+              },
+              search: withDesc(
+                agentReadPageProperties.search,
+                "Optional assessment title filter for attempt_list."
+              ),
+              limit: {
+                type: ["integer", "null"],
+                minimum: 1,
+                maximum: 50,
+                description:
+                  "Optional max rows (1–50) for attempt_list and weak_topics (ignored for analysis).",
+              },
+              cursor: withDesc(
+                agentReadPageProperties.cursor,
+                "Optional pagination cursor from prior nextCursor for attempt_list (ignored for analysis)."
+              ),
+              assessmentId: {
+                type: "string",
+                format: "uuid",
+                description:
+                  "Optional assessment UUID filter for attempt_list.",
+              },
+              status: {
+                type: "string",
+                enum: ["IN_PROGRESS", "SUBMITTED", "EVALUATED", "ABANDONED"],
+                description: "Optional attempt status filter for attempt_list.",
+              },
+              attemptId: {
+                type: "string",
+                format: "uuid",
+                description: "Attempt UUID. Required for analysis.",
+              },
+            },
+          },
+        }
+      }
+      if (action.key === "assessment.create") {
+        return {
+          ...action,
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["title"],
+            properties: assessmentAuthoringConfigPropertiesV190,
+          },
+        }
+      }
+      if (action.key === "assessment.update") {
+        return {
+          ...action,
+          description:
+            "Partially updates draft config (omit fields to preserve existing values; pass null to clear nullable fields). Echoes updated config without altering governance or publication state.",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["assessmentId", "expectedRevision"],
+            properties: {
+              assessmentId: {
+                type: "string",
+                format: "uuid",
+                description: "UUID of the assessment to update.",
+              },
+              expectedRevision: {
+                type: "integer",
+                minimum: 1,
+                description:
+                  "Current integer revision from prior read/write output for optimistic locking.",
+              },
+              title: {
+                type: "string",
+                minLength: 1,
+                maxLength: 200,
+                description:
+                  "Optional new title (1–200 non-whitespace chars). Omit to keep current title.",
+              },
+              instructions: withDesc(
+                optionalMarkdown(20000),
+                "Optional Markdown instructions (max 20,000 chars). Omit to keep current value; pass null to clear."
+              ),
+              durationMinutes: {
+                type: ["integer", "null"],
+                minimum: 1,
+                maximum: 1440,
+                description:
+                  "Optional duration in minutes (1–1440). Omit to keep current value; pass null to clear.",
+              },
+              totalMarks: {
+                type: ["number", "null"],
+                minimum: 0.01,
+                maximum: 999999.99,
+                description:
+                  "Optional configured total marks (0.01–999999.99). Omit to keep current value; pass null to clear.",
+              },
+              examBlockId: {
+                type: ["string", "null"],
+                format: "uuid",
+                description:
+                  "Study context: active Exam Prep exam, subject, chapter, or topic UUID. Omit to keep current value; pass null to unlink.",
+              },
+              blueprint: withDesc(
+                blueprintAuthoringSchemaV190,
+                "Partial blueprint update: provided keys merge into the existing blueprint; omitted keys are preserved."
+              ),
+              passingBenchmark: {
+                type: ["number", "null"],
+                minimum: 1,
+                maximum: 100,
+                description:
+                  "Optional passing benchmark % (1–100). Omit to keep current value; pass null to reset to 33.",
+              },
+              distinctionBenchmark: {
+                type: ["number", "null"],
+                minimum: 1,
+                maximum: 100,
+                description:
+                  "Optional distinction benchmark % (1–100). Omit to keep current value; pass null to reset to 70.",
+              },
+            },
+          },
+        }
+      }
+      if (action.key === "question.create-batch") {
+        return {
+          ...action,
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["items"],
+            properties: {
+              items: {
+                type: "array",
+                minItems: 1,
+                maxItems: 20,
+                description:
+                  "Batch of 1–20 validated bank questions to create atomically.",
+                items: questionBatchItemSchemaV190,
+              },
+            },
+          },
+        }
+      }
+      if (action.key === "question.update") {
+        return {
+          ...action,
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["questionId", "stem", "kind"],
+            properties: {
+              questionId: {
+                type: "string",
+                format: "uuid",
+                description: "UUID of the question to update.",
+              },
+              ...questionPayloadPropertiesV190,
+            },
+          },
+        }
+      }
+      if (action.key === "assessment.create-with-questions") {
+        return {
+          ...action,
+          description:
+            "Atomically creates a draft mock test with up to 40 allocations (existing questionId or up to 20 inline newQuestion items). Pass examBlockId and targets to link Exam Prep progress.",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["title"],
+            properties: {
+              ...assessmentAuthoringConfigPropertiesV190,
+              items: {
+                type: "array",
+                maxItems: 40,
+                description:
+                  "Up to 40 paper allocations total (at most 20 inline newQuestion items per call). Each item must supply either questionId or newQuestion, never both.",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["marks"],
+                  properties: {
+                    questionId: {
+                      type: "string",
+                      format: "uuid",
+                      description:
+                        "Existing workspace bank question UUID (mutually exclusive with newQuestion).",
+                    },
+                    newQuestion: withDesc(
+                      questionBatchItemSchemaV190,
+                      "Inline new question to create and attach (mutually exclusive with questionId; max 20 inline per call)."
+                    ),
+                    section: {
+                      type: ["string", "null"],
+                      minLength: 1,
+                      maxLength: 40,
+                      description:
+                        "Optional section key matching an entry in blueprint.sections.",
+                    },
+                    position: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 9999,
+                      description:
+                        "Optional zero-based position on the paper; defaults to array index.",
+                    },
+                    marks: marksSchemaV190,
+                    negativeMarks: negativeMarksSchemaV190,
+                  },
+                },
+              },
+            },
+          },
+        }
+      }
+      if (action.key === "assessment.apply-paper-changes") {
+        return {
+          ...action,
+          description:
+            "Atomically applies up to 40 paper edits (add_existing, create_and_add up to 20 inline, update_allocation, remove_from_paper, reorder) plus optional sections with expectedRevision locking.",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["assessmentId", "expectedRevision", "operations"],
+            properties: {
+              assessmentId: {
+                type: "string",
+                format: "uuid",
+                description: "UUID of the draft assessment to edit.",
+              },
+              expectedRevision: {
+                type: "integer",
+                minimum: 1,
+                description:
+                  "Current integer revision from prior read/write output for optimistic locking.",
+              },
+              sections: sectionsSchemaV190,
+              operations: {
+                type: "array",
+                minItems: 1,
+                maxItems: 40,
+                description:
+                  "Ordered batch of 1–40 paper operations executed atomically.",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["op"],
+                  properties: {
+                    op: {
+                      type: "string",
+                      enum: [
+                        "add_existing",
+                        "create_and_add",
+                        "update_allocation",
+                        "remove_from_paper",
+                        "reorder",
+                      ],
+                      description:
+                        "Operation type: add_existing (questionId + opt section/position/marks/negativeMarks); create_and_add (question + opt section/position/marks/negativeMarks); update_allocation (questionId + opt section/marks/negativeMarks); remove_from_paper (questionId); reorder (questionIds).",
+                    },
+                    questionId: {
+                      type: "string",
+                      format: "uuid",
+                      description:
+                        "Required for add_existing, update_allocation, and remove_from_paper.",
+                    },
+                    question: withDesc(
+                      questionBatchItemSchemaV190,
+                      "Required for create_and_add (max 20 inline new questions per call)."
+                    ),
+                    section: {
+                      type: ["string", "null"],
+                      minLength: 1,
+                      maxLength: 40,
+                      description:
+                        "Optional section key for add_existing, create_and_add, or update_allocation (null unassigns).",
+                    },
+                    position: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 9999,
+                      description:
+                        "Optional zero-based position for add_existing or create_and_add.",
+                    },
+                    marks: marksSchemaV190,
+                    negativeMarks: negativeMarksSchemaV190,
+                    questionIds: {
+                      type: "array",
+                      uniqueItems: true,
+                      maxItems: 200,
+                      items: { type: "string", format: "uuid" },
+                      description:
+                        "Required for reorder: complete unique ordered list of question UUIDs on the paper.",
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }
+      }
+      if (action.key === "assessment.manage-draft") {
+        return {
+          ...action,
+          description:
+            "Rename a draft assessment (operation: rename; req assessmentId, expectedRevision, title) or clone a shared test (operation: clone; req sourceAssessmentId, opt targetTitle).",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["operation"],
+            properties: {
+              operation: {
+                type: "string",
+                enum: ["rename", "clone"],
+                description:
+                  "rename requires assessmentId, expectedRevision, and title. clone requires sourceAssessmentId (optional targetTitle).",
+              },
+              assessmentId: {
+                type: "string",
+                format: "uuid",
+                description: "Target assessment UUID. Required for rename.",
+              },
+              expectedRevision: {
+                type: "integer",
+                minimum: 1,
+                description:
+                  "Current integer revision for rename optimistic locking.",
+              },
+              title: {
+                type: "string",
+                minLength: 1,
+                maxLength: 200,
+                description: "New title (1–200 chars). Required for rename.",
+              },
+              sourceAssessmentId: {
+                type: "string",
+                format: "uuid",
+                description:
+                  "Accessible shared/community assessment UUID. Required for clone.",
+              },
+              targetTitle: {
+                type: ["string", "null"],
+                minLength: 1,
+                maxLength: 120,
+                description: "Optional custom title for the cloned draft.",
+              },
+            },
+          },
+        }
+      }
+      if (action.key === "attempt.manage") {
+        return {
+          ...action,
+          description:
+            "Start/resume an attempt (create), save answers (record_answers using expectedRevision), or submit (submit using expectedAnswerRevision). Share launchUrl instead unless user asks to answer in chat.",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["operation"],
+            properties: {
+              operation: {
+                type: "string",
+                enum: ["create", "record_answers", "submit"],
+                description:
+                  "create (req assessmentId, opt community); record_answers (req attemptId, expectedRevision, answers); submit (req attemptId; pass expectedAnswerRevision for open attempts).",
+              },
+              assessmentId: {
+                type: "string",
+                format: "uuid",
+                description: "Published assessment UUID. Required for create.",
+              },
+              community: {
+                type: "boolean",
+                description:
+                  "Optional flag for create: set true to start/resume a shared practice paper in your personal workspace.",
+              },
+              attemptId: {
+                type: "string",
+                format: "uuid",
+                description:
+                  "Attempt UUID. Required for record_answers and submit.",
+              },
+              expectedRevision: {
+                type: "integer",
+                minimum: 0,
+                description:
+                  "Answer revision lock required for operation='record_answers' (NOT submit — use expectedAnswerRevision for submit).",
+              },
+              expectedAnswerRevision: {
+                type: "integer",
+                minimum: 0,
+                description:
+                  "Answer revision lock for operation='submit' on open attempts (NOT record_answers — use expectedRevision for record_answers).",
+              },
+              answers: {
+                type: "array",
+                minItems: 1,
+                maxItems: 50,
+                description:
+                  "Batch of 1–50 answers to save atomically. Required for record_answers.",
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["questionId"],
+                  properties: {
+                    questionId: {
+                      type: "string",
+                      format: "uuid",
+                      description: "UUID of the question being answered.",
+                    },
+                    selectedOptionKeys: {
+                      type: "array",
+                      maxItems: 26,
+                      uniqueItems: true,
+                      items: { type: "string", minLength: 1, maxLength: 2 },
+                      description:
+                        "Selected choice key(s) for SINGLE_CHOICE, MULTIPLE_CHOICE, or TRUE_FALSE.",
+                    },
+                    answerText: {
+                      type: ["string", "null"],
+                      maxLength: 8000,
+                      description:
+                        "Numeric response text for NUMERIC questions (pass null to clear).",
+                    },
+                    timeSpentSeconds: {
+                      type: ["integer", "null"],
+                      minimum: 0,
+                      maximum: 86400,
+                      description:
+                        "Optional elapsed seconds spent on this question (0–86400).",
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }
+      }
+      if (action.key === "mock-tests.delete") {
+        return {
+          ...action,
+          description:
+            "Archive an assessment (entity: assessment; req assessmentId, expectedRevision) or bank question (entity: question; req questionId) while retaining history.",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["entity"],
+            properties: {
+              entity: {
+                type: "string",
+                enum: ["assessment", "question"],
+                description:
+                  "assessment requires assessmentId and expectedRevision; question requires questionId.",
+              },
+              assessmentId: {
+                type: "string",
+                format: "uuid",
+                description:
+                  "Assessment UUID. Required when entity='assessment'.",
+              },
+              expectedRevision: {
+                type: "integer",
+                minimum: 1,
+                description:
+                  "Current integer revision for entity='assessment' optimistic locking.",
+              },
+              questionId: {
+                type: "string",
+                format: "uuid",
+                description: "Question UUID. Required when entity='question'.",
+              },
+            },
+          },
+        }
+      }
+      if (action.key === "assessment.publish-private") {
+        return {
+          ...action,
+          description:
+            "Publishes an immutable private test version in a personal workspace (no visibility/cloning expansion) and returns the playable CBT launchUrl.",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["assessmentId", "expectedRevision"],
+            properties: {
+              assessmentId: {
+                type: "string",
+                format: "uuid",
+                description: "UUID of the draft assessment to publish.",
+              },
+              expectedRevision: {
+                type: "integer",
+                minimum: 0,
+                description:
+                  "Current integer revision from prior create/update output.",
+              },
+              resultReleaseAt: {
+                type: ["string", "null"],
+                maxLength: 40,
+                description:
+                  "Optional UTC ISO timestamp to hold scores until release.",
+              },
+              revealSolutions: {
+                type: "boolean",
+                description:
+                  "Optional flag; set false to hide worked solutions in review.",
+              },
+            },
+          },
+        }
+      }
+      if (action.key === "assessment.publish-workspace") {
+        return {
+          ...action,
+          description:
+            "Publishes an immutable test version scoped to a shared workspace (no public/cloning expansion) and returns the playable CBT launchUrl.",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["assessmentId", "expectedRevision"],
+            properties: {
+              assessmentId: {
+                type: "string",
+                format: "uuid",
+                description: "UUID of the draft assessment to publish.",
+              },
+              expectedRevision: {
+                type: "integer",
+                minimum: 0,
+                description:
+                  "Current integer revision from prior create/update output.",
+              },
+              resultReleaseAt: {
+                type: ["string", "null"],
+                maxLength: 40,
+                description:
+                  "Optional UTC ISO timestamp to hold scores until release.",
+              },
+              revealSolutions: {
+                type: "boolean",
+                description:
+                  "Optional flag; set false to hide worked solutions in review.",
+              },
+            },
+          },
+        }
+      }
+      return action
+    }),
+    {
+      key: "assessment.get-detail",
+      name: "Get test details",
+      description:
+        "Returns full assessment configuration (title, revision, status, timing, marks, instructions, benchmarks, blueprint, questionCount) without answer keys.",
+      execution: "deterministic",
+      readOnly: true,
+      requiredPermissions: ["blocks.read.owned"],
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["assessmentId"],
+        properties: {
+          assessmentId: {
+            type: "string",
+            format: "uuid",
+            description: "UUID of the assessment to inspect.",
+          },
+        },
+      },
+      output: {
+        rootBlockTypeKey: "mock-tests.assessment",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: [],
+      },
+    },
+  ],
+})

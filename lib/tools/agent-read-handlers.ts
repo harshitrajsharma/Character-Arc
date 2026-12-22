@@ -646,14 +646,21 @@ export function createAgentReadExecutor(
             blockType: { key: "exam-prep.subject" },
             subjectDetails: { isNot: null },
           },
-          select: blockSelect,
+          select: { ...blockSelect, summary: true },
         })
         if (!subject)
           throw new ToolActionExecutionError(
             "The agent-visible subject is unavailable.",
             "NOT_AVAILABLE"
           )
-        let chapter: typeof subject | null = null
+        let chapter: {
+          id: string
+          title: string
+          revision: bigint
+          updatedAt: Date
+          summary: string | null
+          chapterDetails: { isImportant: boolean } | null
+        } | null = null
         if (args.chapterId) {
           const link = await tx.blockRelation.findFirst({
             where: {
@@ -667,7 +674,15 @@ export function createAgentReadExecutor(
                 chapterDetails: { isNot: null },
               },
             },
-            select: { toBlock: { select: blockSelect } },
+            select: {
+              toBlock: {
+                select: {
+                  ...blockSelect,
+                  summary: true,
+                  chapterDetails: { select: { isImportant: true } },
+                },
+              },
+            },
           })
           chapter = link?.toBlock ?? null
           if (!chapter)
@@ -676,6 +691,7 @@ export function createAgentReadExecutor(
               "NOT_AVAILABLE"
             )
         }
+        const childType = chapter ? "topic" : "chapter"
         const after = cursor(args.cursor, "edge")
         const rows = await tx.blockRelation.findMany({
           where: {
@@ -705,7 +721,15 @@ export function createAgentReadExecutor(
           select: {
             id: true,
             position: true,
-            toBlock: { select: blockSelect },
+            toBlock: {
+              select: {
+                ...blockSelect,
+                summary: true,
+                ...(childType === "topic"
+                  ? { topicDetails: { select: { isImportant: true } } }
+                  : { chapterDetails: { select: { isImportant: true } } }),
+              },
+            },
           },
           orderBy: [{ position: "asc" }, { id: "asc" }],
           take: args.limit + 1,
@@ -713,13 +737,39 @@ export function createAgentReadExecutor(
         const items = rows.slice(0, args.limit)
         const last = items.at(-1)
         result = {
-          subject: blockDto(subject),
-          chapter: chapter ? blockDto(chapter) : null,
-          childType: chapter ? "topic" : "chapter",
-          items: items.map((row) => ({
-            ...blockDto(row.toBlock),
-            position: row.position,
-          })),
+          subject: {
+            ...blockDto(subject),
+            summary: subject.summary ?? null,
+          },
+          chapter: chapter
+            ? {
+                ...blockDto(chapter),
+                summary: chapter.summary ?? null,
+                important: Boolean(chapter.chapterDetails?.isImportant ?? false),
+              }
+            : null,
+          childType,
+          items: items.map((row) => {
+            const toBlock = row.toBlock as {
+              id: string
+              title: string
+              revision: bigint
+              updatedAt: Date
+              summary?: string | null
+              topicDetails?: { isImportant: boolean } | null
+              chapterDetails?: { isImportant: boolean } | null
+            }
+            return {
+              ...blockDto(toBlock),
+              summary: toBlock.summary ?? null,
+              important: Boolean(
+                toBlock.topicDetails?.isImportant ??
+                  toBlock.chapterDetails?.isImportant ??
+                  false
+              ),
+              position: row.position,
+            }
+          }),
           nextCursor:
             rows.length > args.limit && last
               ? encode({ kind: "edge", id: last.id, position: last.position })

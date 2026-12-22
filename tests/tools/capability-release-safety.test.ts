@@ -48,27 +48,31 @@ describe("Phase 1 capability and release integrity", () => {
       ["1.14.0", 41],
       ["1.15.0", 47],
       ["1.16.0", 49],
+      ["1.17.0", 49],
       ["1.4.0", 24],
       ["1.4.1", 24],
       ["1.5.0", 28],
       ["1.6.0", 31],
       ["1.7.0", 36],
       ["1.8.0", 36],
+      ["1.9.0", 37],
     ])
     const consolidatedCaps = artifacts
       .filter(({ manifest }) =>
-        ["1.15.0", "1.16.0", "1.7.0", "1.8.0"].includes(manifest.release.version)
+        ["1.15.0", "1.16.0", "1.17.0", "1.7.0", "1.8.0", "1.9.0"].includes(
+          manifest.release.version
+        )
       )
       .flatMap(({ capabilities }) => Object.values(capabilities))
     expect(
       consolidatedCaps.filter((action) => action.legacyOAuth === "read")
-    ).toHaveLength(26)
+    ).toHaveLength(39)
     expect(
       consolidatedCaps.filter((action) => action.legacyOAuth === "write")
-    ).toHaveLength(16)
+    ).toHaveLength(24)
     expect(
       consolidatedCaps.filter((action) => action.legacyDeveloperKey)
-    ).toHaveLength(128)
+    ).toHaveLength(192)
     const release116 = artifacts.find(
       ({ manifest }) =>
         manifest.tool.key === "core.exam-prep" &&
@@ -99,6 +103,185 @@ describe("Phase 1 capability and release integrity", () => {
       oauthEligible: false,
       developerKeyEligible: true,
     })
+    const release117 = artifacts.find(
+      ({ manifest }) =>
+        manifest.tool.key === "core.exam-prep" &&
+        manifest.release.version === "1.17.0"
+    )!
+    expect(release117.capabilities).toEqual(release116.capabilities)
+    const studyQuery117 = release117.manifest.actions.find(
+      (action) => action.key === "study.query"
+    )!
+    expect(studyQuery117.description).toContain("subject_context")
+    expect(studyQuery117.description).toContain("subject_progress")
+    const studyQueryProps = studyQuery117.inputSchema.properties as Record<
+      string,
+      { description?: string }
+    >
+    expect(studyQueryProps.view?.description).toContain("exam_list")
+    expect(studyQueryProps.examId?.description).toContain("Do NOT pass")
+    expect(studyQueryProps.subjectId?.description).toContain("subject_context")
+    expect(studyQueryProps.chapterId?.description).toContain("browse topics")
+    expect(studyQueryProps.stage?.description).toContain("exam_weak_topics")
+
+    const syllabusApply117 = release117.manifest.actions.find(
+      (action) => action.key === "syllabus.apply"
+    )!
+    expect(syllabusApply117.description).toContain("partial patches")
+    const syllabusProps = syllabusApply117.inputSchema.properties as {
+      examId: { description?: string }
+      subjectId: { description?: string }
+      expectedRevisions: { description?: string }
+      operations: {
+        items: {
+          required?: string[]
+          properties: Record<string, { description?: string }>
+        }
+      }
+    }
+    expect(syllabusProps.examId.description).toBeTruthy()
+    expect(syllabusProps.subjectId.description).toBeTruthy()
+    expect(syllabusProps.expectedRevisions.description).toBeTruthy()
+    expect(syllabusProps.operations.items.required).toEqual(["op"])
+    expect(
+      syllabusProps.operations.items.properties.clientKey?.description
+    ).toBeTruthy()
+    expect(
+      syllabusProps.operations.items.properties.chapterKey?.description
+    ).toBeTruthy()
+    expect(
+      syllabusProps.operations.items.properties.weightage?.description
+    ).toBeTruthy()
+    expect(
+      syllabusProps.operations.items.properties.summary?.description
+    ).toContain("null")
+    expect(
+      syllabusProps.operations.items.properties.important?.description
+    ).toContain(
+      "Maps to 'High Yield' in the UI. Defaults to false (Standard). Setting important: true applies the subject's highYieldRevisionTarget and highYieldPracticeTarget (default 5/5 instead of 3/3 standard). Toggling from true to false clamps existing revision/practice/test counts to 3."
+    )
+
+    const studyUpdate117 = release117.manifest.actions.find(
+      (action) => action.key === "study.update"
+    )!
+    const studyUpdateProps = studyUpdate117.inputSchema.properties as Record<
+      string,
+      { description?: string }
+    >
+    expect(studyUpdateProps.highYieldRevisionTarget?.description).toBe(
+      "Target reps for High Yield topics (topics with important: true)."
+    )
+    expect(studyUpdateProps.highYieldPracticeTarget?.description).toBe(
+      "Target reps for High Yield topics (topics with important: true)."
+    )
+
+    const mock190 = artifacts.find(
+      ({ manifest }) =>
+        manifest.tool.key === "core.mock-tests" &&
+        manifest.release.version === "1.9.0"
+    )!
+    expect(mock190.capabilities["assessment.get-detail"]).toMatchObject({
+      id: "assessment.inventory.read",
+      effect: "read",
+      legacyOAuth: null,
+      legacyDeveloperKey: false,
+      oauthEligible: true,
+      developerKeyEligible: true,
+    })
+    const mockQuery190 = mock190.manifest.actions.find(
+      (a) => a.key === "assessment.query"
+    )!
+    const mockQueryProps = mockQuery190.inputSchema.properties as Record<
+      string,
+      { enum?: string[]; description?: string }
+    >
+    expect(mockQueryProps.view?.enum).toContain("assessment_detail")
+    expect(mockQueryProps.assessmentId?.description).toContain(
+      "assessment_detail"
+    )
+    expect(mockQueryProps.contextBlockId?.description).toContain(
+      "assessment_list"
+    )
+
+    const mockUpdate190 = mock190.manifest.actions.find(
+      (a) => a.key === "assessment.update"
+    )!
+    expect(mockUpdate190.inputSchema.required).toEqual([
+      "assessmentId",
+      "expectedRevision",
+    ])
+    const mockUpdateProps = mockUpdate190.inputSchema.properties as Record<
+      string,
+      { description?: string }
+    >
+    expect(mockUpdateProps.durationMinutes?.description).toContain("null")
+    expect(mockUpdateProps.title?.description).toContain("Omit")
+
+    for (const actionKey of [
+      "question.create-batch",
+      "question.update",
+      "assessment.create-with-questions",
+      "assessment.apply-paper-changes",
+    ] as const) {
+      const action = mock190.manifest.actions.find((a) => a.key === actionKey)!
+      const serialized = JSON.stringify(action.inputSchema)
+      expect(serialized).not.toContain('"textAnswer"')
+      expect(serialized).toContain("SINGLE_CHOICE")
+      expect(serialized).toContain("Exam Prep")
+    }
+    const qUpdate190 = mock190.manifest.actions.find(
+      (a) => a.key === "question.update"
+    )!
+    const qUpdateOptions = (
+      qUpdate190.inputSchema.properties as {
+        options: { items: { required?: string[] } }
+      }
+    ).options
+    expect(qUpdateOptions.items.required).toEqual(["key", "content"])
+
+    const attemptManage190 = mock190.manifest.actions.find(
+      (a) => a.key === "attempt.manage"
+    )!
+    const attemptManageProps = attemptManage190.inputSchema
+      .properties as Record<string, { description?: string }>
+    expect(attemptManageProps.expectedRevision?.description).toContain(
+      "record_answers"
+    )
+    expect(attemptManageProps.expectedAnswerRevision?.description).toContain(
+      "submit"
+    )
+    const createPaper190 = mock190.manifest.actions.find(
+      (a) => a.key === "assessment.create-with-questions"
+    )!
+    const createPaperSerialized = JSON.stringify(createPaper190.inputSchema)
+    expect(createPaperSerialized).toContain("mutually exclusive")
+    expect(createPaperSerialized).toContain("never positive")
+    expect(createPaperSerialized).toContain("shuffleQuestions")
+    const editPaper190 = mock190.manifest.actions.find(
+      (a) => a.key === "assessment.apply-paper-changes"
+    )!
+    expect(JSON.stringify(editPaper190.inputSchema)).toContain("add_existing")
+    expect(JSON.stringify(editPaper190.inputSchema)).toContain("create_and_add")
+    expect(JSON.stringify(editPaper190.inputSchema)).toContain(
+      "update_allocation"
+    )
+    expect(JSON.stringify(editPaper190.inputSchema)).toContain(
+      "remove_from_paper"
+    )
+    expect(JSON.stringify(editPaper190.inputSchema)).toContain("reorder")
+    const mock180 = artifacts.find(
+      ({ manifest }) =>
+        manifest.tool.key === "core.mock-tests" &&
+        manifest.release.version === "1.8.0"
+    )!
+    const mock180Update = mock180.manifest.actions.find(
+      (a) => a.key === "assessment.update"
+    )!
+    expect(mock180Update.inputSchema.required).toEqual([
+      "assessmentId",
+      "expectedRevision",
+      "title",
+    ])
     const caps = artifacts
       .filter(({ manifest }) =>
         ["1.12.0", "1.4.0"].includes(manifest.release.version)

@@ -56,7 +56,7 @@ const updateChapterOpSchema = z
   .object({
     op: z.literal("update-chapter"),
     chapterId: z.string().uuid(),
-    title: nonEmptyTitleSchema,
+    title: nonEmptyTitleSchema.optional(),
     summary: summarySchema,
     important: z.boolean().optional(),
   })
@@ -78,7 +78,7 @@ const updateTopicOpSchema = z
   .object({
     op: z.literal("update-topic"),
     topicId: z.string().uuid(),
-    title: nonEmptyTitleSchema,
+    title: nonEmptyTitleSchema.optional(),
     summary: summarySchema,
     important: z.boolean().optional(),
   })
@@ -144,6 +144,15 @@ type CreatedSyllabusItem = {
   blockId: string
   kind: "chapter" | "topic"
   parentId: string
+  title: string
+  summary: string | null
+  important: boolean
+  revision: number
+}
+
+type UpdatedSyllabusItem = {
+  id: string
+  type: "chapter" | "topic"
   title: string
   summary: string | null
   important: boolean
@@ -618,6 +627,8 @@ export async function applyExamPrepSyllabusInTransaction(
       },
       select: {
         id: true,
+        title: true,
+        summary: true,
         allowAgentAccess: true,
         properties: true,
         revision: true,
@@ -665,6 +676,8 @@ export async function applyExamPrepSyllabusInTransaction(
       },
       select: {
         id: true,
+        title: true,
+        summary: true,
         allowAgentAccess: true,
         properties: true,
         revision: true,
@@ -775,6 +788,7 @@ export async function applyExamPrepSyllabusInTransaction(
     }
   >()
   const created: CreatedSyllabusItem[] = []
+  const updated: UpdatedSyllabusItem[] = []
   const createdBlockIds: string[] = []
   const touchedBlockIds = new Set<string>()
 
@@ -933,7 +947,11 @@ export async function applyExamPrepSyllabusInTransaction(
 
       case "update-chapter": {
         const { chapter } = await requireChapterInScope(op.chapterId)
-        const title = op.title.trim()
+        const title = op.title !== undefined ? op.title.trim() : chapter.title
+        const nextSummary =
+          op.summary !== undefined
+            ? normalizeSummary(op.summary)
+            : (chapter.summary ?? null)
         const important =
           op.important !== undefined
             ? op.important
@@ -946,26 +964,35 @@ export async function applyExamPrepSyllabusInTransaction(
           important,
         }
 
-        const updated = await tx.block.update({
+        const updatedBlock = await tx.block.update({
           where: { id: chapter.id },
           data: {
-            title,
-            ...(op.summary !== undefined
-              ? { summary: normalizeSummary(op.summary) }
-              : {}),
+            ...(op.title !== undefined ? { title } : {}),
+            ...(op.summary !== undefined ? { summary: nextSummary } : {}),
             properties: nextProperties as Prisma.InputJsonValue,
             revision: { increment: 1 },
           },
-          select: { revision: true },
+          select: { revision: true, title: true, summary: true },
         })
         await tx.chapterBlock.update({
           where: { blockId: chapter.id },
           data: { isImportant: important },
         })
 
-        const nextRevision = Number(updated.revision)
+        const nextRevision = Number(updatedBlock.revision)
         touchedBlockIds.add(chapter.id)
         revisionByBlockId.set(chapter.id, nextRevision)
+        updated.push({
+          id: chapter.id,
+          type: "chapter",
+          title: updatedBlock.title ?? title,
+          summary:
+            updatedBlock.summary !== undefined
+              ? updatedBlock.summary
+              : nextSummary,
+          important,
+          revision: nextRevision,
+        })
         break
       }
 
@@ -1068,7 +1095,11 @@ export async function applyExamPrepSyllabusInTransaction(
 
       case "update-topic": {
         const { topic } = await requireTopicInScope(op.topicId)
-        const title = op.title.trim()
+        const title = op.title !== undefined ? op.title.trim() : topic.title
+        const nextSummary =
+          op.summary !== undefined
+            ? normalizeSummary(op.summary)
+            : (topic.summary ?? null)
         const important =
           op.important !== undefined
             ? op.important
@@ -1090,26 +1121,35 @@ export async function applyExamPrepSyllabusInTransaction(
             }
           : { ...existingProps, important }
 
-        const updated = await tx.block.update({
+        const updatedBlock = await tx.block.update({
           where: { id: topic.id },
           data: {
-            title,
-            ...(op.summary !== undefined
-              ? { summary: normalizeSummary(op.summary) }
-              : {}),
+            ...(op.title !== undefined ? { title } : {}),
+            ...(op.summary !== undefined ? { summary: nextSummary } : {}),
             properties: nextProperties as Prisma.InputJsonValue,
             revision: { increment: 1 },
           },
-          select: { revision: true },
+          select: { revision: true, title: true, summary: true },
         })
         await tx.topicBlock.update({
           where: { blockId: topic.id },
           data: { isImportant: important },
         })
 
-        const nextRevision = Number(updated.revision)
+        const nextRevision = Number(updatedBlock.revision)
         touchedBlockIds.add(topic.id)
         revisionByBlockId.set(topic.id, nextRevision)
+        updated.push({
+          id: topic.id,
+          type: "topic",
+          title: updatedBlock.title ?? title,
+          summary:
+            updatedBlock.summary !== undefined
+              ? updatedBlock.summary
+              : nextSummary,
+          important,
+          revision: nextRevision,
+        })
         break
       }
 
@@ -1291,6 +1331,7 @@ export async function applyExamPrepSyllabusInTransaction(
     data: {
       scope: { examId, subjectId },
       created,
+      updated,
       touchedBlockIds: touchedIdsList,
       revisions,
     } as unknown as Record<string, JsonValue>,
