@@ -1,0 +1,84 @@
+# Character Arc
+
+> Character Arc (https://www.characterarc.xyz) is a free, AI-first exam preparation workspace and TCS iON–style CBT (Computer-Based Test) mock exam platform built for Indian competitive and CBT-based exams (such as GATE, JEE, NEET, SSC, Banking/IBPS/SBI, CAT, CUET, Railways/RRB, and UPSC/State PSC). Connect the AI app you already use (ChatGPT, Claude, Gemini, etc.) via MCP — Character Arc serves as your persistent visual memory, progress tracker, and realistic CBT exam room while your AI handles the heavy lifting in chat.
+
+## How to Think About Character Arc
+
+You do **not** need to manually fill forms or manage spreadsheets inside Character Arc. Just talk naturally to your favorite AI assistant:
+
+- Your AI sets up your exam syllabus, marks High Yield topics, logs daily revisions and practice, generates timed TCS iON–style CBT mock tests, and analyzes your mistakes.
+- Character Arc stores everything permanently in a clean visual workspace so your progress, weak topics, and test history never get buried inside endless chat threads.
+- **100% Free, No In-App AI or API Keys Needed:** Character Arc has no built-in paid AI paywall, does not have an in-app AI chat, and does not have BYOK or API-key settings. AI integration works by connecting external AI apps you already use (ChatGPT, Claude, Gemini, etc.) directly to Character Arc via MCP (`https://www.characterarc.xyz/api/mcp`) using OAuth / workspace access controls.
+
+## Real Features
+
+- **Exam Prep Workspace (Exam-Agnostic):** Organize any competitive or CBT-based exam (GATE, JEE, NEET, SSC, Banking/IBPS/SBI, CAT, CUET, Railways/RRB, UPSC/State PSC, or any custom syllabus) in an **Exam → Subject → Chapter → Topic** hierarchy.
+- **Standard vs High Yield Mastery Targets:** Mark core topics as High Yield (`important: true`) or Standard (`important: false`). By default, Standard topics track **3** revision and **3** practice reps while High Yield topics track **5** revision and **5** practice reps (targets are configurable per subject).
+- **Progress, Weak Topics & Test Planning:** Rep-based stage tracking (`learning`, `revision`, `practice`, `test`), weak-topic detection, deterministic priority recommendations, scheduled upcoming tests, external/offline test score logs, and dedicated exam-level, subject-level, and chapter-level test views.
+- **TCS iON–Style CBT Mock Test Engine:** Realistic Indian CBT exam room with a question palette (**Answered**, **Not Answered**, **Marked for Review**, **Answered and Marked for Review**, **Not Visited**), countdown timer, section switching, optional on-screen scientific calculator, per-section question shuffling (`shuffleQuestions`), `SINGLE_CHOICE` (MCQ), `MULTIPLE_CHOICE` (MSQ), `TRUE_FALSE`, and `NUMERIC` (NAT) questions, negative marking, and auto-grading.
+- **Post-Test Analytics:** Attempt summary, **Question Performance Heatmap**, **Attempt Mastery Matrix**, section breakdown, and worked solutions (when enabled on the published version).
+- **Automatic Evidence Feedback Loop:** Evaluated CBT mock tests linked to Exam Prep exams, subjects, chapters, or topics automatically feed test progress and weak-topic analytics.
+
+## Zero-Tech-Jargon Quick Start (For Students)
+
+1. **Create a free account** at https://www.characterarc.xyz.
+2. **Connect Character Arc to your AI app** (ChatGPT, Claude, Gemini, etc.) using the MCP endpoint `https://www.characterarc.xyz/api/mcp` with OAuth / workspace consent. (No API keys to copy or buy.)
+3. **Just chat with your AI** to build your syllabus, log daily study, or create a timed CBT mock test link. Open Character Arc whenever you want to view visual progress or sit a realistic CBT test.
+
+### Example Prompts You Can Say to Your AI
+
+- *"Set up my GATE CS syllabus in Character Arc, mark high-weightage topics as High Yield, and show me my subjects."*
+- *"Aaj maine OS mein CPU Scheduling aur Deadlocks revise kiya aur 25 PYQs practice kiye — update my Character Arc progress."*
+- *"Make a 15-question timed TCS iON–style chapter mock test on Operating Systems Memory Management with +2 / -0.67 marking and give me the test link."*
+- *"Mera SSC CGL Quantitative Aptitude test ka result aa gaya: 38/50. Log this external test score in Character Arc."*
+- *"I just submitted my last CBT mock test — analyze my mistakes, negative-marking loss, and weak topics, then tell me what to revise tomorrow."*
+- *"Based on my Character Arc progress, what should I study and test this week?"*
+
+## For AI Agents (MCP Quick Reference)
+
+- **MCP Endpoint:** `https://www.characterarc.xyz/api/mcp`
+- **Auth:** OAuth 2.1 with workspace consent (or scoped personal workspace agent token configured in Settings). No in-app AI or BYOK/API-key flow exists.
+- **Compact Tool Surface (23 tools):**
+
+### Exam Prep Tools (9)
+
+- `exam_query`: Read study data by `view` (`exam_list`, `exam_context`, `exam_weak_topics`, `subject_list`, `subject_context`, `subject_progress`).
+- `exam_recommendations`: Get deterministic priority recommendations for revision, focus, starting next, and test progress (`examId` required).
+- `exam_create`: Create an exam or a subject attached to an exam (`entity: "exam" | "subject"`).
+- `exam_update`: Update exam details, exam settings, shared subject metadata/weightage, subject progress targets, or detach a subject (`target`).
+- `exam_syllabus_apply`: Apply up to 50 atomic chapter/topic/subject-attachment ops (`create-chapter`, `update-chapter`, `create-topic`, `update-topic`, `reorder-chapters`, `reorder-topics`, `attach-subject`, `reorder-subjects`). `update-chapter` and `update-topic` are partial patches.
+- `exam_progress_apply`: Apply up to 50 atomic topic progress updates (`set-learning`, `set-progress`, `record-revision`, `record-practice`, `record-test`).
+- `exam_schedule_manage`: Manage scheduled study tests (`create`, `update`, `cancel`, `restore`, `complete`, `reopen`).
+- `exam_record_manage`: Log or edit external/manual chapter or subject test scores (`create`, `update`).
+- `exam_delete`: Archive/delete an exam, subject, chapter, topic, uncompleted scheduled test, or manual test record (`entity`). Confirm destructive actions with the user first.
+
+### Mock Tests Tools (14)
+
+- `mock_query`: Read assessments, details, questions (with agent-visible `targets` and no answer keys), launch URLs, or question bank summaries by `view` (`assessment_list`, `assessment_detail`, `questions`, `launch_url`, `question_list`).
+- `mock_attempt_query`: Read attempts, full graded analysis, or weak study blocks by `view` (`attempt_list`, `analysis`, `weak_topics`).
+- `mock_create_paper`: Create a draft mock test with up to 40 allocations (existing `questionId` or up to 20 inline `newQuestion` items) in one call.
+- `mock_edit_paper`: Apply up to 40 atomic paper edits (`add_existing`, `create_and_add` up to 20 inline, `update_allocation`, `remove_from_paper`, `reorder`) with `expectedRevision`.
+- `mock_update`: Partially update draft config (`title`, `instructions`, `durationMinutes`, `totalMarks`, `examBlockId`, `blueprint`, benchmarks). Omitted fields stay intact; `null` clears nullable fields.
+- `mock_draft_manage`: Rename a draft assessment or clone an accessible shared test (`operation: "rename" | "clone"`).
+- `mock_question_batch`: Create up to 20 validated bank questions atomically.
+- `mock_question_update`: Replace a bank question's content, options, answer key, explanation, and `targets`.
+- `mock_validate`: Run server-authoritative publish readiness checks (optional before publishing on the happy path).
+- `mock_publish_private`: Publish an immutable private version in a personal workspace and return the playable CBT `launchUrl`.
+- `mock_publish_workspace`: Publish an immutable version scoped to a shared workspace and return the playable CBT `launchUrl`.
+- `mock_attempt_manage`: Start/resume (`create`), save answers (`record_answers` with `expectedRevision`), or submit (`submit` with `expectedAnswerRevision`).
+- `mock_attempt_abandon`: Abandon an in-progress attempt without grading it.
+- `mock_delete`: Archive an inactive assessment or bank question while retaining history (`entity: "assessment" | "question"`).
+
+### Core Agent Guardrails
+
+- **Always discover IDs first:** Start with `exam_query` (`view: "exam_list"`), `mock_query` (`view: "assessment_list"`), or `mock_attempt_query` (`view: "attempt_list"`). Follow `data.nextCursor` when paginating.
+- **Idempotency & Concurrency:** Every mutating tool call requires a unique `_idempotencyKey` (8–128 visible ASCII chars); reuse the exact same key and arguments on retries. Honor `expectedRevision` / `expectedRevisions` optimistic locking.
+- **Student-First CBT Rule:** Do **not** use `mock_attempt_manage` to solve or submit a test on the student's behalf unless they explicitly ask to take it in chat. Normally publish with `mock_publish_private` or `mock_publish_workspace` and share the returned `launchUrl` so the student takes it in the CBT exam room.
+- **Access Boundaries:** All reads and writes respect workspace grants and per-item `allowAgentAccess` settings. Never assume missing items are deleted — they may be outside agent scope.
+
+## Public Agent Skills
+
+Attach or fetch these focused guides for minimum-call workflows:
+
+- [Exam Prep Coach Skill](https://www.characterarc.xyz/skills/exam-prep-coach.md): Syllabus onboarding, High Yield vs Standard targets, batched daily progress check-ins, external test logging, and weekly diagnostics.
+- [CBT Mock Test Builder & Reviewer Skill](https://www.characterarc.xyz/skills/mock-test-builder.md): Fastest 2-call path to publish a TCS iON–style CBT mock test, >20-question batching, question schema rules, and post-test mistake analysis.

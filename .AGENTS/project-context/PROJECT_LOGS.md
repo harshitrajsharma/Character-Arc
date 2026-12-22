@@ -17,6 +17,18 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-22 — Public `llms.txt`, Modular Agent Skills & Static Discovery Headers (`main`)
+
+- **Context & Motivation**: Added grounded public discovery documentation and attachable Markdown skills so both students clicking "Ask ChatGPT / Claude / Gemini" and connected MCP agents understand Character Arc accurately without invented features, paid tiers, or wrong tool names.
+- **Files Added / Updated**:
+  - Created [`public/llms.txt`](../../public/llms.txt) positioning Character Arc (`https://www.characterarc.xyz`) as a free, India-first, exam-agnostic TCS iON–style CBT mock exam and AI-first exam prep workspace (citing GATE, JEE, NEET, SSC, Banking/IBPS/SBI, CAT, CUET, Railways/RRB, and UPSC/State PSC strictly as examples), explicitly stating there is no in-app AI chat or BYOK/API-key setting, including a 3-step zero-jargon student quick start + 6 English/Hinglish prompts, indexing all 23 compact MCP wire names (`9` Exam Prep + `14` Mock Tests) with core guardrails, and linking to both public skills.
+  - Created [`public/skills/exam-prep-coach.md`](../../public/skills/exam-prep-coach.md) and [`public/skills/mock-test-builder.md`](../../public/skills/mock-test-builder.md) with YAML frontmatter, exact `exam_query` / `mock_query` / `mock_attempt_query` view rules, minimum-call workflows (batched syllabus/progress, 2-call `<=20` question publish returning `launchUrl`, `>20` `create_and_add` batching, post-test analysis), question payload rules, and student-first guardrails.
+  - Updated [`next.config.ts`](../../next.config.ts) `headers()` to serve `/llms.txt` as `text/plain; charset=utf-8` and `/skills/:path*` as `text/markdown; charset=utf-8` with `Cache-Control: public, max-age=3600` and `Access-Control-Allow-Origin: *`.
+  - Updated [`app/layout.tsx`](../../app/layout.tsx) `metadata.alternates.types` to expose `<link rel="alternate" type="text/plain" href="/llms.txt" title="Character Arc LLMs Guide" />` via Next.js's Metadata API.
+  - Added [`tests/mcp/public-llms-contract.test.ts`](../../tests/mcp/public-llms-contract.test.ts) (using `bun:test`, matching the repository test runner) verifying file existence, exact `exam_*`/`mock_*` alignment against `COMPACT_MCP_WIRE_NAMES` (plus `study.query` view and `study.update` target enums), skill URL resolution, YAML frontmatter, and explicit no-in-app-AI / no-BYOK disclosures.
+- **Verification**:
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 14 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `917 pass, 0 fail`, `6660 expect() calls` across `140` files).
+
 ### 2026-12-22 — Mock Tests Partial Updates, Readback Parity, `core.mock-tests@1.9.0` & MCP `initialize.instructions` (`main`)
 
 - **Context & Motivation**: Fixed silent null-wiping in `assessment.update` (`mock_update`), added `assessment_detail` and agent-visible question `targets` readback parity, shipped immutable `core.mock-tests@1.9.0` with comprehensive JSON Schema descriptions (keeping `1.4.0`–`1.8.0` untouched), and upgraded MCP `initialize.instructions` for minimum-call authoring with student-first CBT guardrails.

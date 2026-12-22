@@ -53,6 +53,11 @@ export const metadata: Metadata = {
   },
   description: "Build your lore, skills, goals and next moves with AI.",
   manifest: "/manifest.webmanifest",
+  alternates: {
+    types: {
+      "text/plain": [{ url: "/llms.txt", title: "Character Arc LLMs Guide" }],
+    },
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
