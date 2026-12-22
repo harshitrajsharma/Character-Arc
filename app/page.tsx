@@ -6,10 +6,10 @@ import { LandingPage } from "@/components/landing/landing-page"
 
 export const metadata: Metadata = {
   title: {
-    absolute: "Character Arc — your exam preparation, connected",
+    absolute: "Character Arc — AI-First Exam Prep & CBT Mock Tests",
   },
   description:
-    "Keep your syllabus, subject tests and attempt history together. Prepare with Exam Prep and Assessments, and connect a compatible AI agent when you need help.",
+    "Free exam preparation workspace and TCS iON–style CBT mock exam room for Indian competitive exams. Chat with ChatGPT, Claude, or Gemini to track your syllabus, log revisions, and launch mock tests — no API keys needed.",
 }
 
 export default async function HomePage() {

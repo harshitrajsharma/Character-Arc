@@ -1,78 +1,69 @@
 import {
-  BookOpenIcon,
-  FilePlus2Icon,
-  ClipboardCheckIcon,
-  ArrowRightIcon,
+  MessageSquareTextIcon,
+  PlugZapIcon,
+  UserPlusIcon,
 } from "lucide-react"
 import { LandingContainer } from "@/components/landing/primitives"
 
 const steps = [
   {
-    title: "Start with a subject",
+    title: "Create your free workspace",
     description:
-      "Organize exams, chapters and topics into a syllabus you can actually work through.",
-    icon: BookOpenIcon,
-    detail: "Know where to begin",
+      "Sign up in seconds with no paid tiers and no API keys to buy or paste.",
+    icon: UserPlusIcon,
   },
   {
-    title: "Build a test in context",
+    title: "Connect your AI app once",
     description:
-      "Create a draft or link an existing assessment. Add questions and open the test from its subject.",
-    icon: FilePlus2Icon,
-    detail: "Keep practice close to the syllabus",
+      "Link ChatGPT, Claude, Gemini, or any compatible AI app to your workspace in a couple of clicks.",
+    icon: PlugZapIcon,
   },
   {
-    title: "Review, then move forward",
+    title: "Chat to plan, open the app to track & test",
     description:
-      "Continue unfinished attempts, revisit evaluated answers and keep your full test history.",
-    icon: ClipboardCheckIcon,
-    detail: "Have a record to learn from",
+      "Your AI handles syllabus updates and mock test creation; you open Character Arc to see progress and take timed CBT exams.",
+    icon: MessageSquareTextIcon,
   },
-]
+] as const
 
 export function LandingHowItWorks() {
   return (
     <section
       id="workflow"
       aria-labelledby="workflow-title"
-      className="scroll-mt-24 border-y border-border"
+      className="scroll-mt-24 border-y border-border bg-muted/40"
     >
       <LandingContainer className="py-16 sm:py-20">
-        <div className="grid gap-5 lg:grid-cols-[0.95fr_1.05fr] lg:gap-14">
-          <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
-            The connected study loop
+        <div className="max-w-2xl">
+          <p className="text-xs font-semibold tracking-widest text-brand-neon-ink uppercase">
+            How it works
           </p>
           <h2
             id="workflow-title"
-            className="max-w-xl font-heading text-3xl font-semibold text-balance sm:text-4xl"
+            className="mt-3 font-heading text-3xl font-semibold text-balance sm:text-4xl"
           >
-            From your syllabus to your next attempt.
+            Three simple steps. Zero busywork.
           </h2>
         </div>
         <ol className="mt-12 grid gap-8 md:grid-cols-3 md:gap-10">
           {steps.map((step, index) => (
             <li
               key={step.title}
-              className="min-w-0 border-t border-border pt-5"
+              className="min-w-0 rounded-2xl border border-border bg-card p-6"
             >
               <div className="flex items-center justify-between gap-3">
-                <span className="font-mono text-xs text-muted-foreground">
+                <span className="font-mono text-xs font-medium text-muted-foreground">
                   0{index + 1}
                 </span>
-                <step.icon
-                  className="size-5 text-brand-violet-ink"
-                  aria-hidden="true"
-                />
+                <span className="flex size-10 items-center justify-center rounded-xl bg-brand-neon-soft text-brand-neon-ink">
+                  <step.icon className="size-5" aria-hidden="true" />
+                </span>
               </div>
-              <h3 className="mt-5 font-heading text-lg font-semibold">
+              <h3 className="mt-5 font-heading text-lg font-semibold text-foreground">
                 {step.title}
               </h3>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+              <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground">
                 {step.description}
-              </p>
-              <p className="mt-5 inline-flex items-center gap-2 text-xs font-medium">
-                <ArrowRightIcon className="size-3.5" aria-hidden="true" />
-                {step.detail}
               </p>
             </li>
           ))}

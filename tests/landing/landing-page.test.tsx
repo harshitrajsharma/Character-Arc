@@ -1,0 +1,112 @@
+// @ts-expect-error Bun supplies this module in test runs.
+import { describe, expect, mock, test } from "bun:test"
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { join } from "node:path"
+import { renderToStaticMarkup } from "react-dom/server"
+
+mock.module("server-only", () => ({}))
+
+const { ASK_AI_LINKS, ASK_AI_PROMPT } = await import(
+  "@/components/landing/landing-ask-ai"
+)
+const { LANDING_SCREENSHOTS } = await import(
+  "@/components/landing/landing-feature-walkthrough"
+)
+const { LandingPage } = await import("@/components/landing/landing-page")
+const { metadata } = await import("@/app/page")
+
+const escapeHtml = (value: string) => value.replace(/&/g, "&amp;")
+
+describe("redesigned public landing page", () => {
+  test("metadata reflects AI-first Indian CBT positioning", () => {
+    expect(metadata.title).toEqual({
+      absolute: "Character Arc — AI-First Exam Prep & CBT Mock Tests",
+    })
+    expect(metadata.description).toContain("TCS iON")
+    expect(metadata.description).toContain("no API keys")
+  })
+
+  test("renders unified hero with inline Ask your AI card, screenshots, 3-step workflow, and footer links", () => {
+    const html = renderToStaticMarkup(<LandingPage />)
+
+    // Hero copy & CTAs
+    expect(html).toContain(
+      "Free · Built for Indian competitive &amp; CBT exams · No API keys"
+    )
+    expect(html).toContain("track a whole exam")
+    expect(html).toContain("inside endless AI chats.")
+    expect(html).toContain("Chat with ChatGPT, Claude, or Gemini")
+    expect(html).toContain("Start free")
+    expect(html).toContain("See features")
+    expect(html).toContain('href="/signup"')
+    expect(html).toContain('href="#product"')
+
+    // No coming-soon demo placeholder
+    expect(html).not.toContain("coming soon")
+
+    // Inline #ask-ai card inside hero with URL-encoded llms.txt prompt links
+    const encoded = encodeURIComponent(ASK_AI_PROMPT)
+    expect(ASK_AI_PROMPT).toContain("https://www.characterarc.xyz/llms.txt")
+    expect(ASK_AI_LINKS.chatgpt).toBe(`https://chatgpt.com/?q=${encoded}`)
+    expect(ASK_AI_LINKS.claude).toBe(`https://claude.ai/new?q=${encoded}`)
+    expect(ASK_AI_LINKS.perplexity).toBe(
+      `https://www.perplexity.ai/search?q=${encoded}`
+    )
+    expect(html).toContain('id="ask-ai"')
+    expect(html).toContain("Not sure how it fits your exam?")
+    expect(html).toContain(`href="${ASK_AI_LINKS.chatgpt}"`)
+    expect(html).toContain(`href="${ASK_AI_LINKS.claude}"`)
+    expect(html).toContain(`href="${ASK_AI_LINKS.perplexity}"`)
+    expect(html).toContain("Gemini")
+    expect(html).toContain("Copy prompt")
+
+    // Public llms.txt & skill links
+    expect(html).toContain('href="/llms.txt"')
+    expect(html).toContain('href="/skills/exam-prep-coach.md"')
+    expect(html).toContain('href="/skills/mock-test-builder.md"')
+
+    // Real-screenshot walkthrough with theme-aware light/dark PNGs
+    expect(html).toContain('id="product"')
+    expect(LANDING_SCREENSHOTS).toHaveLength(4)
+    for (const shot of LANDING_SCREENSHOTS) {
+      expect(html).toContain(escapeHtml(shot.title))
+      const lightDiskPath = join(
+        process.cwd(),
+        "public",
+        shot.lightSrc.replace(/^\//, "")
+      )
+      const darkDiskPath = join(
+        process.cwd(),
+        "public",
+        shot.darkSrc.replace(/^\//, "")
+      )
+      expect(existsSync(lightDiskPath)).toBe(true)
+      expect(existsSync(darkDiskPath)).toBe(true)
+      expect(statSync(lightDiskPath).size).toBeGreaterThan(0)
+      expect(statSync(darkDiskPath).size).toBeGreaterThan(0)
+      expect(html).toContain(`src="${shot.lightSrc}"`)
+      expect(html).toContain(`src="${shot.darkSrc}"`)
+    }
+    expect(html).toContain("dark:hidden")
+    expect(html).toContain("dark:block")
+
+    // 3-step flow & nav section IDs
+    expect(html).toContain('id="workflow"')
+    expect(html).toContain("Create your free workspace")
+    expect(html).toContain("Connect your AI app once")
+    expect(html).toContain("Chat to plan, open the app to track &amp; test")
+
+    // No broken anchor or hardcoded hex color in landing markup
+    expect(html).not.toContain("#agents")
+    expect(html).not.toContain("#0000ff")
+  })
+
+  test("landing components use semantic design tokens without hardcoded hex colors", () => {
+    const dir = join(process.cwd(), "components", "landing")
+    const files = readdirSync(dir).filter((name) => name.endsWith(".tsx"))
+    for (const file of files) {
+      const content = readFileSync(join(dir, file), "utf8")
+      expect(content).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+    }
+  })
+})

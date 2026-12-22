@@ -24,22 +24,22 @@ export function LandingNav() {
           className="hidden items-center gap-7 text-sm font-medium text-muted-foreground md:flex"
         >
           <Link
+            href="#ask-ai"
+            className="inline-flex min-h-11 items-center rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Ask your AI
+          </Link>
+          <Link
             href="#product"
             className="inline-flex min-h-11 items-center rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
-            The workspace
+            Features
           </Link>
           <Link
             href="#workflow"
             className="inline-flex min-h-11 items-center rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             How it works
-          </Link>
-          <Link
-            href="#agents"
-            className="inline-flex min-h-11 items-center rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            Use with AI
           </Link>
         </nav>
         <nav aria-label="Account" className="flex shrink-0 items-center gap-1">
@@ -57,7 +57,7 @@ export function LandingNav() {
             href="/signup"
             className={buttonVariants({ size: "sm", className: "min-h-11" })}
           >
-            Get started
+            Start free
           </Link>
         </nav>
       </LandingContainer>

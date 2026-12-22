@@ -1,10 +1,9 @@
+import { LandingFeatureWalkthrough } from "@/components/landing/landing-feature-walkthrough"
 import { LandingFinalCta } from "@/components/landing/landing-final-cta"
 import { LandingFooter } from "@/components/landing/landing-footer"
 import { LandingHero } from "@/components/landing/landing-hero"
 import { LandingHowItWorks } from "@/components/landing/landing-how-it-works"
 import { LandingNav } from "@/components/landing/landing-nav"
-import { LandingPrinciples } from "@/components/landing/landing-principles"
-import { LandingToolsStrip } from "@/components/landing/landing-tools-strip"
 
 export function LandingPage() {
   return (
@@ -18,9 +17,8 @@ export function LandingPage() {
       <LandingNav />
       <main id="main-content" className="min-w-0 flex-1">
         <LandingHero />
+        <LandingFeatureWalkthrough />
         <LandingHowItWorks />
-        <LandingToolsStrip />
-        <LandingPrinciples />
         <LandingFinalCta />
       </main>
       <LandingFooter />

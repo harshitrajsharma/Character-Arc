@@ -17,6 +17,33 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-22 — Theme-Aware Banking Exams Landing Screenshots & Cleanup (`main`)
+
+- **Context & Motivation**: Replaced the landing page placeholder cards in `LandingFeatureWalkthrough` (`#product`) with 8 real, high-DPI (`1440×900` @ `2x`) light/dark screenshots captured via Playwright against a disposable **Banking Exams (IBPS PO & SBI PO 2026–27)** demo workspace.
+- **Screenshots Captured (`public/landing/`)**:
+  - `01-workspace-dashboard-light.png` / `01-workspace-dashboard-dark.png` (326.8 KB / 306.3 KB): Workspace Home showing `IBPS PO & SBI PO 2026–27`, 4 subjects, 26 topics, `182 days left`, stage bars, Test trajectory chart, Ready to take mock, and Upcoming test.
+  - `02-subject-syllabus-light.png` / `02-subject-syllabus-dark.png` (395.7 KB / 371.6 KB): `Quantitative Aptitude` syllabus (`Revise` tab) with `Data Interpretation` expanded (`68%`, `High yield`) displaying topic rep counters (`4/5`, `3/5`, `3/3`, `1/3`) and collapsed sibling chapters.
+  - `03-cbt-exam-room-light.png` / `03-cbt-exam-room-dark.png` (194.2 KB / 197.3 KB): Live TCS iON–style CBT attempt on `"IBPS PO Prelims — Quant & Reasoning Mini Mock"` with timer, section switcher (`All (10)`, `Quantitative Aptitude (5)`, `Reasoning Ability (5)`), `+1.00 / -0.25` marking, and 4-state palette (`5` Answered, `1` Not Answered, `1` Marked for Review, `1` Answered & Marked, `2` Not Visited). Note: the CBT exam room intentionally keeps its authentic light exam-room palette in both modes.
+  - `04-attempt-analysis-light.png` / `04-attempt-analysis-dark.png` (342.6 KB / 319.8 KB): Evaluated attempt analysis (`5.5 / 10`, `55%`, `75%` accuracy, `-0.5` negative marks lost, `8 / 10` attempted, `2` skipped, Question Performance Heatmap).
+- **UI/UX & Verification**:
+  - Updated [`components/landing/landing-feature-walkthrough.tsx`](../../components/landing/landing-feature-walkthrough.tsx) `LANDING_SCREENSHOTS` to use `lightSrc`/`darkSrc` and render both `<img>` tags with `block dark:hidden` / `hidden dark:block` (zero hydration flicker; graceful placeholder fallback preserved when either PNG is absent; `loading="lazy"`, `decoding="async"`).
+  - Updated [`tests/landing/landing-page.test.tsx`](../../tests/landing/landing-page.test.tsx) to assert all 8 PNG files exist, are non-empty, and render with `dark:hidden` / `dark:block`.
+  - Visually inspected all 8 PNGs (zero login redirects, zero blank screens, zero Next.js dev badges). Deleted the temporary capture script and verified every disposable Supabase Auth user, profile, workspace, block, assessment, question, and attempt row was completely purged (`0` remaining across all checked tables).
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 14 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `920 pass, 0 fail`, `6733 expect() calls` across `141` files).
+
+### 2026-12-22 — Public Landing Page Redesign for Indian Competitive & CBT Exams (`main`)
+
+- **Context & Motivation**: Redesigned `app/page.tsx` and `components/landing/*` so non-technical Indian competitive exam aspirants immediately understand the AI-first + TCS iON–style CBT model (chat with ChatGPT/Claude/Gemini, zero API keys/BYOK, Character Arc stores the visual syllabus, progress, and CBT exam room).
+- **Design System & Components**:
+  - Replaced the 2-column synthetic hero with a centered editorial hero (`LandingHero`) and 16:9 `LandingDemoVideo` (`HERO_VIDEO_CONFIG` supporting a future `youtube-nocookie.com/embed/...` URL with lazy loading, or an intentional preview frame pointing to `#ask-ai`).
+  - Added client component `LandingAskAi` (`#ask-ai`) reusing `public/brand/assistants/{chatgpt,claude,gemini}.svg`, with URL-encoded `https://www.characterarc.xyz/llms.txt` prompt links for ChatGPT, Claude, and Perplexity, clipboard handoff + inline notice for Gemini, `Copy prompt` button, and links to `/llms.txt`, `/skills/exam-prep-coach.md`, and `/skills/mock-test-builder.md`.
+  - Added `LandingFeatureWalkthrough` (`#product`) with `LANDING_SCREENSHOTS` for the 4 real screenshots under `public/landing/` (`01-workspace-dashboard.png`, `02-subject-syllabus.png`, `03-cbt-exam-room.png`, `04-attempt-analysis.png`), checking `fs.existsSync` server-side so missing PNGs render intentional placeholder preview cards with the expected filename badge and zero broken `<img>` tags.
+  - Tightened `LandingHowItWorks` (`#workflow`) to 3 zero-jargon steps; aligned `LandingNav` (`Ask your AI`, `Features`, `How it works` while preserving `CharacterArcLogo`), `LandingFinalCta`, `LandingFooter` (replacing the hardcoded `bg-[#0000ff]` nested `<footer>` with a `bg-brand-neon` `<div>` band and adding `llms.txt` / skill links, with `dark:brightness-100` on the footer wordmark), and `app/page.tsx` metadata.
+  - Deleted unused `landing-workspace-preview.tsx`, `landing-tools-strip.tsx`, and `landing-principles.tsx` after verifying zero external imports.
+- **Verification**:
+  - Added [`tests/landing/landing-page.test.tsx`](../../tests/landing/landing-page.test.tsx) verifying metadata, hero, video placeholder, `#ask-ai` links, `/llms.txt` + `/skills/*.md` links, walkthrough placeholders, 3-step workflow, and absence of hardcoded hex colors in `components/landing/*.tsx`.
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 14 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `920 pass, 0 fail`, `6708 expect() calls` across `141` files).
+
 ### 2026-12-22 — Public `llms.txt`, Modular Agent Skills & Static Discovery Headers (`main`)
 
 - **Context & Motivation**: Added grounded public discovery documentation and attachable Markdown skills so both students clicking "Ask ChatGPT / Claude / Gemini" and connected MCP agents understand Character Arc accurately without invented features, paid tiers, or wrong tool names.

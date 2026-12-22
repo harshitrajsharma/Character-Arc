@@ -1,55 +1,60 @@
 import Link from "next/link"
-import { ArrowDownIcon, ArrowRightIcon, BookOpenIcon } from "lucide-react"
+import { ArrowDownIcon, ArrowRightIcon, SparklesIcon } from "lucide-react"
 import { buttonVariants } from "@/components/ui/button"
+import { LandingAskAi } from "@/components/landing/landing-ask-ai"
 import { LandingContainer } from "@/components/landing/primitives"
-import { LandingWorkspacePreview } from "@/components/landing/landing-workspace-preview"
 
 export function LandingHero() {
   return (
-    <section aria-labelledby="landing-title">
-      <LandingContainer className="grid items-center gap-12 pt-14 pb-16 sm:gap-16 sm:pt-20 sm:pb-24 lg:grid-cols-[0.95fr_1.05fr] lg:gap-14 lg:pt-24 lg:pb-28">
-        <div className="min-w-0">
-          <p className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-brand-violet-ink">
-            <BookOpenIcon className="size-4" aria-hidden="true" />A home for
-            your exam preparation
+    <section
+      aria-labelledby="landing-title"
+      className="border-b border-border"
+    >
+      <LandingContainer className="pt-10 pb-14 sm:pt-12 sm:pb-16 lg:pt-14">
+        <div className="mx-auto flex max-w-4xl flex-col items-center text-center">
+          <p className="inline-flex min-h-8 items-center gap-2 rounded-full border border-brand-neon-line bg-brand-neon-soft px-3.5 py-1 text-xs font-medium text-brand-neon-ink sm:text-sm">
+            <SparklesIcon className="size-3.5 shrink-0" aria-hidden="true" />
+            Free · Built for Indian competitive &amp; CBT exams · No API keys
           </p>
           <h1
             id="landing-title"
-            className="max-w-xl font-heading text-5xl leading-[1.08] font-semibold text-balance sm:text-6xl xl:text-[64px]"
+            className="mt-5 font-heading text-4xl leading-[1.08] font-semibold tracking-tight text-balance text-foreground sm:text-5xl lg:text-[56px]"
           >
-            Prepare with purpose.
-            <span className="mt-2 block text-brand-violet-ink">
-              Keep it connected.
+            You can&apos;t track a whole exam
+            <span className="block text-brand-neon-ink">
+              inside endless AI chats.
             </span>
           </h1>
-          <p className="mt-6 max-w-lg text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
-            Your syllabus, subject tests and attempts belong together. Character
-            Arc gives them one workspace, so you can pick up the work and see
-            what comes next.
+          <p className="mt-4 max-w-2xl text-base leading-relaxed text-pretty text-muted-foreground sm:text-lg">
+            Chat with ChatGPT, Claude, or Gemini — Character Arc is the visual
+            progress tracker and TCS iON–style CBT exam room your AI updates for
+            you.
           </p>
-          <div className="mt-8 flex flex-col gap-3 min-[400px]:flex-row">
+          <div className="mt-6 flex w-full flex-col justify-center gap-3 min-[420px]:w-auto min-[420px]:flex-row">
             <Link
               href="/signup"
-              className={buttonVariants({ size: "lg", className: "min-h-12" })}
-            >
-              Create your workspace <ArrowRightIcon data-icon="inline-end" />
-            </Link>
-            <Link
-              href="#workflow"
               className={buttonVariants({
-                variant: "ghost",
                 size: "lg",
-                className: "min-h-12",
+                className: "min-h-11 px-6",
               })}
             >
-              See how it works <ArrowDownIcon data-icon="inline-end" />
+              Start free
+              <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
+            </Link>
+            <Link
+              href="#product"
+              className={buttonVariants({
+                variant: "outline",
+                size: "lg",
+                className: "min-h-11 px-6",
+              })}
+            >
+              See features
+              <ArrowDownIcon data-icon="inline-end" aria-hidden="true" />
             </Link>
           </div>
-          <p className="mt-5 text-sm text-muted-foreground">
-            Use it yourself. Connect an AI agent when you need one.
-          </p>
         </div>
-        <LandingWorkspacePreview />
+        <LandingAskAi />
       </LandingContainer>
     </section>
   )
