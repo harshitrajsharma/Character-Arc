@@ -117,7 +117,7 @@ function NavbarDayBackdrop() {
     <div
       aria-hidden="true"
       className={[
-        "pointer-events-none absolute inset-x-0 top-0 -z-10 h-40 w-full",
+        "pointer-events-none absolute inset-x-0 top-0 -z-10 h-60 w-full",
         "transition-opacity duration-700 ease-out motion-reduce:transition-none",
         "[--navbar-start-mix:40%] [--navbar-end-mix:20%]",
         "dark:[--navbar-start-mix:20%] dark:[--navbar-end-mix:10%]",

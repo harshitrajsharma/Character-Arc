@@ -116,7 +116,7 @@ export function LandingFeatureWalkthrough() {
                     reverse && "lg:order-2"
                   )}
                 >
-                  <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
+                  <div className="relative aspect-16/10 w-full overflow-hidden rounded-none border border-border bg-card shadow-xs">
                     {hasImages ? (
                       <>
                         {/* eslint-disable-next-line @next/next/no-img-element */}
