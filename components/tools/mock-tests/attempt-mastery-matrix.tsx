@@ -376,24 +376,24 @@ export function AttemptMasteryMatrix({
             <div
               role="region"
               aria-label="Targeted drills list"
-              className="w-full overflow-x-auto"
+              className="w-full"
             >
-              <Table className="w-full min-w-[640px]">
+              <Table className="w-full min-w-[680px] md:table-fixed">
                 <TableHeader>
                   <TableRow className="border-b border-border hover:bg-transparent">
                     <TableHead className="px-4 py-3 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase sm:px-6">
                       Drill
                     </TableHead>
-                    <TableHead className="px-3 py-3 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    <TableHead className="w-[104px] px-3 py-3 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Format
                     </TableHead>
-                    <TableHead className="px-3 py-3 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    <TableHead className="w-[116px] px-3 py-3 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Latest score
                     </TableHead>
-                    <TableHead className="px-3 py-3 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    <TableHead className="w-[116px] px-3 py-3 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
                       Created
                     </TableHead>
-                    <TableHead className="px-4 py-3 text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase sm:px-6">
+                    <TableHead className="w-[180px] px-4 py-3 text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase sm:px-6">
                       Actions
                     </TableHead>
                   </TableRow>
@@ -415,18 +415,19 @@ export function AttemptMasteryMatrix({
                         key={drill.id}
                         className="border-b border-border last:border-b-0 hover:bg-muted/35"
                       >
-                        <TableCell className="px-4 py-3.5 sm:px-6">
-                          <div className="flex flex-col items-start gap-1">
+                        <TableCell className="min-w-0 px-4 py-3.5 whitespace-normal sm:px-6">
+                          <div className="flex max-w-[380px] min-w-0 flex-col items-start gap-1">
                             <Link
                               href={workspaceRoutes.mockTests.detail(
                                 workspaceSlug,
                                 drill.id
                               )}
-                              className="text-sm font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                              title={drill.title}
+                              className="line-clamp-2 max-w-full break-words text-sm leading-snug font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                             >
                               {drill.title}
                             </Link>
-                            <span className="inline-flex items-center rounded-full border border-border bg-surface-inset px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                            <span className="inline-flex max-w-full items-center truncate rounded-full border border-border bg-surface-inset px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                               {formatDrillBadgeLabel(drill.categories)}
                             </span>
                           </div>

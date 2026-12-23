@@ -304,6 +304,12 @@ describe("AttemptMasteryMatrix component", () => {
       />
     )
     expect(drillsTabHtml).not.toContain("Attempt take window pagination")
+    expect(drillsTabHtml).toContain("md:table-fixed")
+    expect(drillsTabHtml).toContain("whitespace-normal")
+    expect(drillsTabHtml).toContain("line-clamp-2")
+    expect(drillsTabHtml).toContain(
+      'title="IBPS Mock — Custom Drill (2 Qs)"'
+    )
     expect(drillsTabHtml).toContain("IBPS Mock — Custom Drill (2 Qs)")
     expect(drillsTabHtml).toContain("Mixed: Gaps + Skipped")
     expect(drillsTabHtml).toContain("1 / 2")
