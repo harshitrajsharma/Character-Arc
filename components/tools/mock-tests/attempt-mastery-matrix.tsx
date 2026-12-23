@@ -13,11 +13,14 @@ import {
   ChevronUpIcon,
   MinusCircleIcon,
   MinusIcon,
+  PlayIcon,
+  PlusIcon,
   TrendingUpIcon,
   XCircleIcon,
   XIcon,
 } from "lucide-react"
 import { AssessmentPanel } from "@/components/tools/mock-tests/detail/assessment-panel"
+import { CreateTargetedDrillDialog } from "@/components/tools/mock-tests/create-targeted-drill-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Table,
@@ -28,7 +31,10 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+import { DEFAULT_APP_TIMEZONE } from "@/lib/dates/timezone"
 import { withSubjectReturn } from "@/lib/tools/exam-prep/assessment-study-context"
+import { formatNumber } from "@/lib/tools/mock-tests/kind-labels"
+import { formatDrillBadgeLabel } from "@/lib/tools/mock-tests/targeted-drill"
 import {
   MASTERY_MATRIX_DEFAULT_ROW_LIMIT,
   filterMasteryRows,
@@ -43,11 +49,13 @@ export type AttemptMasteryMatrixProps = {
   model: AttemptMasteryMatrixModel
   workspaceSlug: string
   subjectReturnHref?: string | null
+  sourceAttemptId?: string | null
   enableQuestionJump?: boolean
   earlierPageHref?: string | null
   newerPageHref?: string | null
   initialFilter?: MasteryFilter
   initialShowAll?: boolean
+  initialTab?: "full" | "drills"
 }
 
 type MasteryPresentation = {
@@ -151,22 +159,42 @@ function jumpToReviewQuestion(questionId: string) {
   }, 50)
 }
 
+function formatShortDate(iso: string): string {
+  const date = new Date(iso)
+  if (!Number.isFinite(date.getTime())) return "—"
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: DEFAULT_APP_TIMEZONE,
+  })
+}
+
 export function AttemptMasteryMatrix({
   model,
   workspaceSlug,
   subjectReturnHref,
+  sourceAttemptId = null,
   enableQuestionJump = false,
   earlierPageHref = null,
   newerPageHref = null,
   initialFilter = "all",
   initialShowAll = false,
+  initialTab = "full",
 }: AttemptMasteryMatrixProps) {
   const [filter, setFilter] = useState<MasteryFilter>(initialFilter)
   const [showAll, setShowAll] = useState<boolean>(initialShowAll)
+  const [activeTab, setActiveTab] = useState<"full" | "drills">(initialTab)
+  const [drillDialogOpen, setDrillDialogOpen] = useState(false)
 
   if (model.totalTakes === 0 || model.rows.length === 0) {
     return null
   }
+
+  const targetedDrills = model.targetedDrills ?? []
+  const canCreateDrill = model.canCreateDrill === true
+  const showTabToggle = canCreateDrill || targetedDrills.length > 0
+  const effectiveTab = showTabToggle ? activeTab : "full"
 
   const filteredRows = filterMasteryRows(model.rows, filter)
   const { visibleRows, hiddenCount } = sliceMasteryRows(
@@ -176,11 +204,15 @@ export function AttemptMasteryMatrix({
   )
 
   const subtitle =
-    model.totalTakes === 1
-      ? "Question-by-question outcomes across your evaluated attempt."
-      : model.totalPages > 1
-        ? `Showing Takes ${model.windowStartTake}–${model.windowEndTake} of ${model.totalTakes} evaluated attempts.`
-        : `Comparing ${model.totalTakes} evaluated attempts from Take ${model.windowStartTake} to Take ${model.windowEndTake}.`
+    effectiveTab === "drills"
+      ? targetedDrills.length === 0
+        ? "Practice focused mini assessments built from selected question categories."
+        : `${targetedDrills.length} targeted ${targetedDrills.length === 1 ? "drill" : "drills"} created from this assessment.`
+      : model.totalTakes === 1
+        ? "Question-by-question outcomes across your evaluated attempt."
+        : model.totalPages > 1
+          ? `Showing Takes ${model.windowStartTake}–${model.windowEndTake} of ${model.totalTakes} evaluated attempts.`
+          : `Comparing ${model.totalTakes} evaluated attempts from Take ${model.windowStartTake} to Take ${model.windowEndTake}.`
 
   return (
     <AssessmentPanel aria-labelledby="attempt-mastery-matrix-heading">
@@ -200,13 +232,57 @@ export function AttemptMasteryMatrix({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {model.takes.length > 2 ? (
+          {effectiveTab === "full" && model.takes.length > 2 ? (
             <span className="text-[11px] text-muted-foreground sm:hidden">
               Swipe horizontally to compare takes
             </span>
           ) : null}
 
-          {model.totalPages > 1 && (earlierPageHref || newerPageHref) ? (
+          {showTabToggle ? (
+            <div
+              role="tablist"
+              aria-label="Attempt mastery view"
+              className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-inset p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTab === "full"}
+                onClick={() => setActiveTab("full")}
+                className={cn(
+                  "inline-flex min-h-10 items-center rounded-md px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                  effectiveTab === "full"
+                    ? "bg-card text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                Full attempts
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveTab === "drills"}
+                onClick={() => setActiveTab("drills")}
+                className={cn(
+                  "inline-flex min-h-10 items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                  effectiveTab === "drills"
+                    ? "bg-card text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span>Targeted drills</span>
+                {targetedDrills.length > 0 ? (
+                  <span className="rounded-full border border-border bg-surface-inset px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground tabular-nums">
+                    {targetedDrills.length}
+                  </span>
+                ) : null}
+              </button>
+            </div>
+          ) : null}
+
+          {effectiveTab === "full" &&
+          model.totalPages > 1 &&
+          (earlierPageHref || newerPageHref) ? (
             <nav
               aria-label="Attempt take window pagination"
               className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-inset p-1 text-xs tabular-nums"
@@ -258,44 +334,212 @@ export function AttemptMasteryMatrix({
         </div>
       </div>
 
-      {/* Filter chips */}
-      <div
-        role="group"
-        aria-label="Filter matrix questions by mastery diagnosis"
-        className="flex flex-wrap items-center gap-1.5 border-b border-border bg-surface-inset/50 px-4 py-3 sm:px-6"
-      >
-        {FILTER_OPTIONS.map((option) => {
-          const count = model.counts[option.countKey]
-          const active = filter === option.id
-          return (
-            <button
-              key={option.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => {
-                setFilter(option.id)
-                setShowAll(false)
-              }}
-              className={cn(
-                "inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-                active
-                  ? option.activeClass
-                  : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground"
-              )}
-            >
-              <span>{option.label}</span>
-              <span
-                className={cn(
-                  "font-mono text-[11px] tabular-nums",
-                  active ? "opacity-90" : "text-muted-foreground"
-                )}
+      {effectiveTab === "drills" ? (
+        targetedDrills.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 p-8 text-center">
+            <p className="max-w-sm text-sm text-muted-foreground">
+              No targeted drills created from this assessment yet. Build a
+              focused mini test from persistent gaps, regressions, or skipped
+              questions.
+            </p>
+            {canCreateDrill ? (
+              <Button
+                type="button"
+                size="sm"
+                className="min-h-10 gap-1.5"
+                onClick={() => setDrillDialogOpen(true)}
               >
-                {count}
+                <PlusIcon aria-hidden="true" className="size-3.5" />
+                New drill
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          <div className="divide-y divide-border">
+            <div className="flex items-center justify-between gap-3 bg-surface-inset/50 px-4 py-2.5 sm:px-6">
+              <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                Child drills
               </span>
-            </button>
-          )
-        })}
-      </div>
+              {canCreateDrill ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-10 gap-1.5 text-xs"
+                  onClick={() => setDrillDialogOpen(true)}
+                >
+                  <PlusIcon aria-hidden="true" className="size-3.5" />
+                  New drill
+                </Button>
+              ) : null}
+            </div>
+            <div
+              role="region"
+              aria-label="Targeted drills list"
+              className="w-full overflow-x-auto"
+            >
+              <Table className="w-full min-w-[640px]">
+                <TableHeader>
+                  <TableRow className="border-b border-border hover:bg-transparent">
+                    <TableHead className="px-4 py-3 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase sm:px-6">
+                      Drill
+                    </TableHead>
+                    <TableHead className="px-3 py-3 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Format
+                    </TableHead>
+                    <TableHead className="px-3 py-3 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Latest score
+                    </TableHead>
+                    <TableHead className="px-3 py-3 text-left text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      Created
+                    </TableHead>
+                    <TableHead className="px-4 py-3 text-right text-[11px] font-semibold tracking-wider text-muted-foreground uppercase sm:px-6">
+                      Actions
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {targetedDrills.map((drill) => {
+                    const startHref = workspaceRoutes.mockTests.start(
+                      workspaceSlug,
+                      drill.id
+                    )
+                    const analysisHref = drill.latestAttempt
+                      ? workspaceRoutes.mockTests.analysis(
+                          workspaceSlug,
+                          drill.latestAttempt.attemptId
+                        )
+                      : null
+                    return (
+                      <TableRow
+                        key={drill.id}
+                        className="border-b border-border last:border-b-0 hover:bg-muted/35"
+                      >
+                        <TableCell className="px-4 py-3.5 sm:px-6">
+                          <div className="flex flex-col items-start gap-1">
+                            <Link
+                              href={workspaceRoutes.mockTests.detail(
+                                workspaceSlug,
+                                drill.id
+                              )}
+                              className="text-sm font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                            >
+                              {drill.title}
+                            </Link>
+                            <span className="inline-flex items-center rounded-full border border-border bg-surface-inset px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                              {formatDrillBadgeLabel(drill.categories)}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="px-3 py-3.5 font-mono text-xs text-muted-foreground tabular-nums">
+                          {drill.questionCount}{" "}
+                          {drill.questionCount === 1 ? "Q" : "Qs"} ·{" "}
+                          {drill.durationMinutes !== null
+                            ? `${drill.durationMinutes}m`
+                            : "Untimed"}
+                        </TableCell>
+                        <TableCell className="px-3 py-3.5 text-xs tabular-nums">
+                          {drill.latestAttempt &&
+                          drill.latestAttempt.score !== null &&
+                          drill.latestAttempt.maxScore !== null ? (
+                            <span className="font-mono font-semibold text-foreground">
+                              {formatNumber(drill.latestAttempt.score)} /{" "}
+                              {formatNumber(drill.latestAttempt.maxScore)}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">
+                              Not taken yet
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell className="px-3 py-3.5 text-xs text-muted-foreground tabular-nums">
+                          {formatShortDate(drill.createdAt)}
+                        </TableCell>
+                        <TableCell className="px-4 py-3.5 text-right sm:px-6">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {analysisHref ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="min-h-10 text-xs"
+                                render={<Link href={analysisHref} />}
+                              >
+                                Analysis
+                              </Button>
+                            ) : null}
+                            <Button
+                              size="sm"
+                              className="min-h-10 gap-1.5 text-xs"
+                              render={<Link href={startHref} />}
+                            >
+                              <PlayIcon
+                                aria-hidden="true"
+                                className="size-3"
+                              />
+                              {drill.latestAttempt ? "Retake" : "Start"}
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </div>
+        )
+      ) : (
+        <>
+          {/* Filter chips */}
+          <div
+            role="group"
+            aria-label="Filter matrix questions by mastery diagnosis"
+            className="flex flex-wrap items-center gap-1.5 border-b border-border bg-surface-inset/50 px-4 py-3 sm:px-6"
+          >
+            {FILTER_OPTIONS.map((option) => {
+              const count = model.counts[option.countKey]
+              const active = filter === option.id
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setFilter(option.id)
+                    setShowAll(false)
+                  }}
+                  className={cn(
+                    "inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                    active
+                      ? option.activeClass
+                      : "border-border bg-card text-muted-foreground hover:bg-accent hover:text-foreground"
+                  )}
+                >
+                  <span>{option.label}</span>
+                  <span
+                    className={cn(
+                      "font-mono text-[11px] tabular-nums",
+                      active ? "opacity-90" : "text-muted-foreground"
+                    )}
+                  >
+                    {count}
+                  </span>
+                </button>
+              )
+            })}
+            {canCreateDrill ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="ml-auto min-h-10 gap-1.5 text-xs"
+                onClick={() => setDrillDialogOpen(true)}
+              >
+                <PlusIcon aria-hidden="true" className="size-3.5" />
+                New drill
+              </Button>
+            ) : null}
+          </div>
 
       {/* Matrix Table or Empty Filter State */}
       {visibleRows.length === 0 ? (
@@ -552,6 +796,24 @@ export function AttemptMasteryMatrix({
                         <span className="pl-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
                           {row.mastery.detailLabel}
                         </span>
+                        {row.latestDrillOutcome ? (
+                          <Link
+                            href={workspaceRoutes.mockTests.analysis(
+                              workspaceSlug,
+                              row.latestDrillOutcome.drillAttemptId
+                            )}
+                            className={cn(
+                              "pl-0.5 text-[11px] font-medium hover:underline focus-visible:outline-2 focus-visible:outline-ring",
+                              row.latestDrillOutcome.status === "remediated"
+                                ? "text-brand-cyan-ink"
+                                : "text-destructive"
+                            )}
+                          >
+                            {row.latestDrillOutcome.status === "remediated"
+                              ? "Remediated in drill"
+                              : "Missed in drill"}
+                          </Link>
+                        ) : null}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -589,6 +851,18 @@ export function AttemptMasteryMatrix({
             )}
           </Button>
         </div>
+      ) : null}
+        </>
+      )}
+
+      {canCreateDrill && drillDialogOpen ? (
+        <CreateTargetedDrillDialog
+          open={drillDialogOpen}
+          onOpenChange={setDrillDialogOpen}
+          workspaceSlug={workspaceSlug}
+          model={model}
+          sourceAttemptId={sourceAttemptId}
+        />
       ) : null}
     </AssessmentPanel>
   )

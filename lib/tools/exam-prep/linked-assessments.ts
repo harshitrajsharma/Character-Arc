@@ -2,6 +2,7 @@ import "server-only"
 
 import { prisma } from "@/lib/prisma"
 import { getWorkspaceIdentity } from "@/lib/workspaces/workspace-access"
+import { isDrillAssessment } from "@/lib/tools/mock-tests/targeted-drill"
 import type {
   SubjectLinkedAssessment,
   SubjectWithRelations,
@@ -80,6 +81,7 @@ export async function getSubjectAssessmentData(
       status: true,
       durationMinutes: true,
       totalMarks: true,
+      blueprint: true,
       block: { select: { title: true, revision: true } },
       _count: {
         select: {
@@ -119,7 +121,10 @@ export async function getSubjectAssessmentData(
     },
   })
 
-  const linked = assessments.slice(0, 100).map((assessment) => {
+  const nonDrillAssessments = assessments.filter(
+    (assessment) => !isDrillAssessment(assessment.blueprint)
+  )
+  const linked = nonDrillAssessments.slice(0, 100).map((assessment) => {
     const targets = assessment.questions.flatMap(
       ({ question }) => question.targets
     )
@@ -175,7 +180,7 @@ export async function getSubjectAssessmentData(
   return {
     assessments: linked,
     available: true,
-    hasMore: assessments.length > 100,
+    hasMore: nonDrillAssessments.length > 100,
   }
 }
 
@@ -185,6 +190,7 @@ export type ExamLevelAssessmentRow = {
   status: SubjectLinkedAssessment["status"]
   durationMinutes: number | null
   totalMarks: unknown
+  blueprint?: unknown
   block: {
     title: string
     revision: unknown
@@ -215,6 +221,7 @@ export function mapExamLevelAssessments(
       (assessment) =>
         assessment.examBlockId === examId &&
         assessment.status !== "ARCHIVED" &&
+        !isDrillAssessment(assessment.blueprint) &&
         (assessment.block.status === undefined ||
           assessment.block.status === "ACTIVE") &&
         (assessment.block.archivedAt === undefined ||
@@ -288,6 +295,7 @@ export async function getExamLevelAssessmentData(
       status: true,
       durationMinutes: true,
       totalMarks: true,
+      blueprint: true,
       block: {
         select: { title: true, revision: true, status: true, archivedAt: true },
       },
@@ -326,10 +334,16 @@ export async function getExamLevelAssessmentData(
     },
   })
 
+  const nonDrillAssessments = assessments.filter(
+    (assessment) => !isDrillAssessment(assessment.blueprint)
+  )
   return {
-    assessments: mapExamLevelAssessments(examId, assessments.slice(0, 100)),
+    assessments: mapExamLevelAssessments(
+      examId,
+      nonDrillAssessments.slice(0, 100)
+    ),
     available: true,
-    hasMore: assessments.length > 100,
+    hasMore: nonDrillAssessments.length > 100,
   }
 }
 

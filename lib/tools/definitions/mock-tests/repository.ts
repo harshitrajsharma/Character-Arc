@@ -27,6 +27,11 @@ import {
   readPublishedQuestion,
 } from "@/lib/tools/mock-tests/publication"
 import { scrambleQuestionsBySection } from "@/lib/tools/mock-tests/attempt-shuffle"
+import {
+  isDrillAssessment,
+  readDrillMeta,
+  type AssessmentDrillMeta,
+} from "@/lib/tools/mock-tests/targeted-drill"
 import { buildAnalysis, type AnalysisDoc } from "./calculations/analysis"
 import type { QuestionKind } from "./calculations/scoring"
 import {
@@ -333,7 +338,7 @@ export async function getMockTestsOverview(
     `/workspace/${encodeURIComponent(workspaceSlug)}`
   )
 
-  const [blocks, recentAttemptsData, communityAssessments] = await Promise.all([
+  const [rawBlocks, recentAttemptsData, communityAssessments] = await Promise.all([
     includeWorkspacePapers
       ? prisma.block.findMany({
           where: {
@@ -387,7 +392,7 @@ export async function getMockTestsOverview(
             },
           },
           orderBy: { updatedAt: "desc" },
-          take: 50,
+          take: 100,
         })
       : [],
     prisma.attempt.findMany({
@@ -409,6 +414,10 @@ export async function getMockTestsOverview(
     }),
     shouldIncludeCommunity ? getCommunityMockTests() : Promise.resolve([]),
   ])
+
+  const blocks = rawBlocks
+    .filter((block) => !isDrillAssessment(block.assessmentDetails?.blueprint))
+    .slice(0, 50)
 
   const assessmentIds = blocks.map((block) => block.id)
   const [attemptCountsData, evaluatedAttemptsData] = assessmentIds.length
@@ -1116,7 +1125,14 @@ export const getAttemptAnalysis = cache(
     workspaceId: string,
     attemptId: string,
     userId: string
-  ): Promise<(AnalysisDoc & { isShared: boolean }) | null> => {
+  ): Promise<
+    | (AnalysisDoc & {
+        isShared: boolean
+        drillMeta?: AssessmentDrillMeta | null
+        drillParent?: { id: string; title: string } | null
+      })
+    | null
+  > => {
     const parsed = z.uuid().safeParse(attemptId)
     if (!parsed.success) return null
 
@@ -1334,6 +1350,20 @@ export const getAttemptAnalysis = cache(
         ? attemptBlockProps.distinctionBenchmark
         : 70
 
+    const drillMeta = isShared
+      ? null
+      : readDrillMeta(attempt.assessment.blueprint)
+    const drillParentRow = drillMeta
+      ? await prisma.block.findFirst({
+          where: {
+            id: drillMeta.parentAssessmentId,
+            workspaceId,
+            archivedAt: null,
+          },
+          select: { id: true, title: true },
+        })
+      : null
+
     return {
       ...buildAnalysis({
         attemptId: attempt.id,
@@ -1352,6 +1382,10 @@ export const getAttemptAnalysis = cache(
         distinctionBenchmark,
       }),
       isShared,
+      drillMeta,
+      drillParent: drillParentRow
+        ? { id: drillParentRow.id, title: drillParentRow.title }
+        : null,
     }
   }
 )
@@ -1773,6 +1807,7 @@ export const getCommunityMockTests = cache(
     const items: CommunityMockTestItem[] = []
 
     for (const row of rows) {
+      if (isDrillAssessment(row.blueprint)) continue
       const blueprintObj =
         row.blueprint &&
         typeof row.blueprint === "object" &&

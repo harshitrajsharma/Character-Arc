@@ -17,6 +17,47 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-23 — Targeted Drills in Attempt Mastery Matrix (`main`)
+
+- **Context & Motivation**: Added custom timed **Targeted Drills** directly inside the **Attempt Mastery Matrix** without modifying the Prisma schema, tool manifests, or release fingerprints. Child drill metadata lives in `assessment.blueprint.drill`, child drills set `examBlockId: null`, and drills are excluded from dashboard, community, linkable-catalog, and Exam Prep linked-assessment lists so full-paper metrics and Exam Prep counts remain unpolluted.
+- **Helpers & Server Action**:
+  - Created [`lib/tools/mock-tests/targeted-drill.ts`](../../lib/tools/mock-tests/targeted-drill.ts) with pure helpers: `readDrillMeta`, `isDrillAssessment`, `formatDrillTitle`, `formatDrillBadgeLabel`, `computeProportionalDurationMinutes`, `selectDrillQuestionIds`, and `computeLatestDrillOutcomes`.
+  - Created [`lib/tools/mock-tests/actions/targeted-drill-actions.ts`](../../lib/tools/mock-tests/actions/targeted-drill-actions.ts) (`createTargetedDrillAction`): validates with Zod, authorizes via `getMockTestsWriteContext`, blocks drill-of-a-drill and non-parent question IDs, creates child `Block` + `Assessment` (`examBlockId: null`) + `AssessmentQuestion` rows in a transaction, publishes immediately via `publishAssessmentVersion` (updating `status: "PUBLISHED"` and `publishedAt`; note `Assessment` has no `currentVersionId` column in Prisma schema), revalidates parent detail/analysis paths, and returns `{ drillAssessmentId, launchUrl }`.
+- **List Exclusions & Parent Back-Links**:
+  - Filtered `!isDrillAssessment(blueprint)` in `getMockTestsOverview` and `getCommunityMockTests` ([`repository.ts`](../../lib/tools/definitions/mock-tests/repository.ts)), `queryUnassignedAssessmentCatalog` ([`assessment-actions.ts`](../../lib/tools/exam-prep/actions/assessment-actions.ts)), and `getSubjectAssessmentData` / `getExamLevelAssessmentData` / `mapExamLevelAssessments` ([`linked-assessments.ts`](../../lib/tools/exam-prep/linked-assessments.ts)).
+  - Resolved `drillMeta` and `drillParent` in `getAssessmentOverviewAction` ([`assessment-overview-actions.ts`](../../lib/tools/mock-tests/actions/assessment-overview-actions.ts)) and `getAttemptAnalysis` ([`repository.ts`](../../lib/tools/definitions/mock-tests/repository.ts)), rendering `"Part of {Parent Title}"` back-links on [`mock-test-detail-view.tsx`](../../components/tools/mock-tests/mock-test-detail-view.tsx) and the Attempt Analysis page.
+- **Mastery Matrix Loader & UI**:
+  - Extended `AttemptMasteryMatrixModel` and `MasteryQuestionRow` ([`attempt-mastery-matrix.ts`](../../lib/tools/mock-tests/attempt-mastery-matrix.ts)) with optional backward-compatible fields (`canCreateDrill`, `parentTitle`, `parentDurationMinutes`, `targetedDrills`, `latestDrillOutcome`).
+  - Updated `loadAttemptMasteryMatrix` ([`attempt-mastery-loader.ts`](../../lib/tools/mock-tests/attempt-mastery-loader.ts)) with a guarded `tx.assessment?.findMany` lookup to load child drills, latest evaluated attempts, and per-question `latestDrillOutcome` without mutating primary full-paper `mastery.status` or `takes`.
+  - Created [`create-targeted-drill-dialog.tsx`](../../components/tools/mock-tests/create-targeted-drill-dialog.tsx) and updated [`attempt-mastery-matrix.tsx`](../../components/tools/mock-tests/attempt-mastery-matrix.tsx) with the header segmented toggle (`Full attempts` | `Targeted drills` with count badge), `New drill` button on the filter pill row and empty state, `Remediated in drill` (`text-brand-cyan-ink`) / `Missed in drill` (`text-destructive`) sub-labels linking to drill analysis, and the `Targeted drills` list/table panel. Used `DEFAULT_APP_TIMEZONE` for hydration-safe date formatting and semantic Tailwind tokens only.
+- **Verification**:
+  - Added [`tests/tools/mock-tests/targeted-drill.test.ts`](../../tests/tools/mock-tests/targeted-drill.test.ts) and expanded [`tests/tools/attempt-mastery-matrix-ui.test.tsx`](../../tests/tools/attempt-mastery-matrix-ui.test.tsx) (mocking the `"use server"` action module for Bun SSR isolation).
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 14 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `933 pass, 0 fail`, `6825 expect() calls` across `143` files).
+
+### 2026-12-23 — "Review with AI" Embedded in Scorecard, Perplexity Removed & 2×2 Mobile Metrics (`main`)
+
+- **Context & Motivation**: Integrated the **"Review this attempt with AI"** strip directly inside `AnalysisScorecard` as Segment 3 (below the 4 metrics grid and above the Question Performance Heatmap), removed the Perplexity button, and switched the 4 scorecard metrics to a compact `2×2` grid on mobile and tablet.
+- **Files Updated**:
+  - [`components/tools/mock-tests/analysis-ai-prompt-bar.tsx`](../../components/tools/mock-tests/analysis-ai-prompt-bar.tsx): Added `variant?: "standalone" | "embedded"` (`embedded` renders a `div role="region"` with `border-t border-border bg-muted/20` and aligned `px-5 py-4 sm:px-6` padding), and removed `PerplexityMark` / Perplexity button (leaving Claude, ChatGPT, and Gemini).
+  - [`lib/tools/mock-tests/ai-review-prompt.ts`](../../lib/tools/mock-tests/ai-review-prompt.ts): Removed `perplexity` from `buildAttemptReviewLinks`.
+  - [`components/tools/mock-tests/analysis-scorecard.tsx`](../../components/tools/mock-tests/analysis-scorecard.tsx): Added optional `aiReviewBar?: ReactNode` slot rendered as Segment 3 between the metrics grid and Question Performance Heatmap (now Segment 4); changed metrics grid to `grid-cols-2 lg:grid-cols-4` with proper hairline dividers, `p-4 sm:p-5`, `text-xl sm:text-2xl`, and `gap-2` + `truncate` headers with `shrink-0` icons.
+  - [`app/(app)/workspace/[workspaceSlug]/assessments/attempts/[attemptId]/analysis/page.tsx`](../../app/(app)/workspace/[workspaceSlug]/assessments/attempts/[attemptId]/analysis/page.tsx): Passed `<AnalysisAiPromptBar variant="embedded" />` into `<AnalysisScorecard aiReviewBar={...} />` when evaluated.
+  - [`tests/tools/mock-tests/analysis-ai-prompt-bar.test.tsx`](../../tests/tools/mock-tests/analysis-ai-prompt-bar.test.tsx): Asserted Perplexity removal, embedded placement between metrics and heatmap, and `grid-cols-2 border-t border-border lg:grid-cols-4`.
+- **Verification**:
+  - Visually verified updated desktop dark/light and scrolled mobile dark/light screenshots (all 4 metric labels fit cleanly in `2×2` with zero truncation; temp capture script deleted, disposable demo rows & auth user purged).
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 14 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `926 pass, 0 fail`, `6771 expect() calls` across `142` files).
+
+### 2026-12-23 — "Review with AI" Action Strip on Attempt Analysis (`main`)
+
+- **Context & Motivation**: Added a compact, Supabase-style horizontal **"Review this attempt with AI"** strip on the Attempt Analysis page pre-filled with the exact `attemptId`, `assessmentId`, `assessmentTitle`, and `takeNumber` (derived from `masteryMatrix.takes`) so students can launch their AI assistant and review an evaluated attempt in a single `mock_attempt_query` MCP call.
+- **Files Added / Updated**:
+  - Created [`lib/tools/mock-tests/ai-review-prompt.ts`](../../lib/tools/mock-tests/ai-review-prompt.ts) (`buildAttemptReviewPrompt` + `buildAttemptReviewLinks`) as the single source of truth for the pre-filled prompt and Claude/ChatGPT/Perplexity/Gemini launch URLs.
+  - Created [`components/tools/mock-tests/analysis-ai-prompt-bar.tsx`](../../components/tools/mock-tests/analysis-ai-prompt-bar.tsx) using semantic Tailwind tokens only (no hardcoded hex colors, faint `--border` grid backdrop, full light/dark parity, `size-10 min-h-10 min-w-10` touch targets), Base UI `Tooltip` hover labels, reused `/brand/assistants/{claude,chatgpt,gemini}.svg` assets plus a monochrome inline Perplexity mark, Gemini clipboard handoff with inline `role="status"` notice + `sonner` toast, and primary `Copy prompt` button swapping to `Copied` for 2 seconds.
+  - Wired `<AnalysisAiPromptBar />` into [`app/(app)/workspace/[workspaceSlug]/assessments/attempts/[attemptId]/analysis/page.tsx`](../../app/(app)/workspace/[workspaceSlug]/assessments/attempts/[attemptId]/analysis/page.tsx) right below the attempt header banner when `analysis.status === "EVALUATED"`.
+  - Added [`tests/tools/mock-tests/analysis-ai-prompt-bar.test.tsx`](../../tests/tools/mock-tests/analysis-ai-prompt-bar.test.tsx) covering prompt formatting (`Take #N` vs `attempt`), URL encoding, SSR markup/touch targets, and semantic-token enforcement.
+- **Verification**:
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 14 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `925 pass, 0 fail`, `6766 expect() calls` across `142` files).
+
 ### 2026-12-22 — Theme-Aware Banking Exams Landing Screenshots & Cleanup (`main`)
 
 - **Context & Motivation**: Replaced the landing page placeholder cards in `LandingFeatureWalkthrough` (`#product`) with 8 real, high-DPI (`1440×900` @ `2x`) light/dark screenshots captured via Playwright against a disposable **Banking Exams (IBPS PO & SBI PO 2026–27)** demo workspace.

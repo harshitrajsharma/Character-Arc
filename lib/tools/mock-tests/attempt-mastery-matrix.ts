@@ -1,5 +1,9 @@
 import type { QuestionKind } from "@/lib/tools/definitions/mock-tests/calculations/scoring"
 import { formatDuration, formatNumber } from "./kind-labels"
+import type {
+  LatestDrillOutcome,
+  TargetedDrillSummary,
+} from "./targeted-drill"
 
 export const MASTERY_MATRIX_PAGE_SIZE = 8
 export const MASTERY_MATRIX_DEFAULT_ROW_LIMIT = 12
@@ -118,6 +122,7 @@ export type MasteryQuestionRow = {
   cells: MasteryTakeCell[]
   officialKeyDisplay: string | null
   mastery: MasteryDiagnosis
+  latestDrillOutcome?: LatestDrillOutcome | null
 }
 
 export type MasteryCounts = {
@@ -144,6 +149,10 @@ export type AttemptMasteryMatrixModel = {
   takes: MasteryTakeHeader[]
   rows: MasteryQuestionRow[]
   counts: MasteryCounts
+  canCreateDrill?: boolean
+  parentTitle?: string
+  parentDurationMinutes?: number | null
+  targetedDrills?: TargetedDrillSummary[]
 }
 
 const QUESTION_KIND_BADGES: Record<QuestionKind, string> = {

@@ -23,6 +23,7 @@ import {
   resolveOwningExamIdFromStudyBlock,
 } from "../coverage-context"
 import { SCORE_TREND_LIMIT } from "../score-trend"
+import { readDrillMeta } from "../targeted-drill"
 
 const schema = z.object({
   workspaceSlug: workspaceSlugSchema,
@@ -319,12 +320,28 @@ export async function getAssessmentOverviewAction(input: {
           submittedAt: row.submittedAt?.toISOString() ?? null,
         }
       }
+      const drillMeta = readDrillMeta(paper.blueprint)
+      const drillParentRow = drillMeta
+        ? await tx.block.findFirst({
+            where: {
+              id: drillMeta.parentAssessmentId,
+              workspaceId,
+              archivedAt: null,
+            },
+            select: { id: true, title: true },
+          })
+        : null
+
       return {
         canWrite: context.role !== "VIEWER",
         assessment: {
           id: assessmentId,
           title: paper.block.title,
           summary: paper.block.summary,
+          drillMeta,
+          drillParent: drillParentRow
+            ? { id: drillParentRow.id, title: drillParentRow.title }
+            : null,
           status:
             paper.status === "ARCHIVED" ||
             paper.block.archivedAt ||

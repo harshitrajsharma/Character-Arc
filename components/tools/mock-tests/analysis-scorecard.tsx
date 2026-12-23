@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import {
   CheckIcon,
   ClockIcon,
@@ -47,6 +47,7 @@ interface AnalysisScorecardProps {
     | "passingBenchmark"
     | "distinctionBenchmark"
   >
+  aiReviewBar?: ReactNode
 }
 
 const correctVerdictClass =
@@ -55,7 +56,10 @@ const incorrectVerdictClass = "bg-destructive text-destructive-foreground"
 const skippedVerdictClass =
   "border border-border bg-muted text-muted-foreground"
 
-export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
+export function AnalysisScorecard({
+  analysis,
+  aiReviewBar,
+}: AnalysisScorecardProps) {
   const [selectedSection, setSelectedSection] = useState<string | null>(null)
 
   const totalQuestions = analysis.questions.length
@@ -165,14 +169,14 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
       </div>
 
       {/* ── SEGMENT 2: 4 Core CBT Metric Grid ── */}
-      <div className="grid grid-cols-1 border-t border-border sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 border-t border-border lg:grid-cols-4">
         {/* 1. Accuracy */}
-        <div className="space-y-1 border-b border-border p-5 sm:border-r sm:border-b-0 lg:border-r">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-semibold">Accuracy</span>
-            <TrendingUpIcon className="size-3.5 text-emerald-500" />
+        <div className="space-y-1 border-r border-b border-border p-4 sm:p-5 lg:border-b-0">
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="truncate font-semibold">Accuracy</span>
+            <TrendingUpIcon className="size-3.5 shrink-0 text-emerald-500" />
           </div>
-          <div className="font-mono text-2xl font-bold text-foreground">
+          <div className="font-mono text-xl font-bold text-foreground sm:text-2xl">
             {analysis.accuracy !== null ? `${analysis.accuracy}%` : "—"}
           </div>
           <p className="text-[11px] text-muted-foreground">
@@ -181,12 +185,12 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
         </div>
 
         {/* 2. Negative Marks Lost */}
-        <div className="space-y-1 border-b border-border p-5 sm:border-b-0 lg:border-r">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-semibold">Negative Marks Lost</span>
-            <TrendingDownIcon className="size-3.5 text-destructive" />
+        <div className="space-y-1 border-b border-border p-4 sm:p-5 lg:border-r lg:border-b-0">
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="truncate font-semibold">Negative Marks Lost</span>
+            <TrendingDownIcon className="size-3.5 shrink-0 text-destructive" />
           </div>
-          <div className="font-mono text-2xl font-bold text-destructive">
+          <div className="font-mono text-xl font-bold text-destructive sm:text-2xl">
             -{formatNumber(analysis.negativeMarksLost)}
           </div>
           <p className="text-[11px] text-muted-foreground">
@@ -195,12 +199,12 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
         </div>
 
         {/* 3. Total Time Elapsed */}
-        <div className="space-y-1 border-b border-border p-5 sm:border-r sm:border-b-0">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-semibold">Total Time Elapsed</span>
-            <ClockIcon className="size-3.5 text-muted-foreground" />
+        <div className="space-y-1 border-r border-border p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="truncate font-semibold">Total Time Elapsed</span>
+            <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
           </div>
-          <div className="font-mono text-2xl font-bold text-foreground">
+          <div className="font-mono text-xl font-bold text-foreground sm:text-2xl">
             {formatDuration(analysis.totalTimeSpentSeconds)}
           </div>
           <p className="text-[11px] text-muted-foreground">
@@ -210,12 +214,12 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
         </div>
 
         {/* 4. Questions Attempted */}
-        <div className="space-y-1 p-5">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span className="font-semibold">Questions Attempted</span>
-            <TargetIcon className="size-3.5 text-sky-500" />
+        <div className="space-y-1 p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="truncate font-semibold">Questions Attempted</span>
+            <TargetIcon className="size-3.5 shrink-0 text-sky-500" />
           </div>
-          <div className="font-mono text-2xl font-bold text-foreground">
+          <div className="font-mono text-xl font-bold text-foreground sm:text-2xl">
             {attemptedCount}
             <span className="ml-1 text-sm font-normal text-muted-foreground">
               / {totalQuestions}
@@ -230,7 +234,10 @@ export function AnalysisScorecard({ analysis }: AnalysisScorecardProps) {
         </div>
       </div>
 
-      {/* ── SEGMENT 3: Question Performance Heatmap Matrix ── */}
+      {/* ── SEGMENT 3: Review This Attempt with AI ── */}
+      {aiReviewBar ?? null}
+
+      {/* ── SEGMENT 4: Question Performance Heatmap Matrix ── */}
       <div className="space-y-4 border-t border-border p-5 sm:p-6">
         <div className="flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
           <div>

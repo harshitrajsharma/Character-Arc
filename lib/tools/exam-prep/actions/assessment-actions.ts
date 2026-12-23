@@ -17,6 +17,7 @@ import {
   subjectAssessmentScopeSchema,
 } from "../assessment-study-context"
 import { assertAssessmentLinkOperation } from "../exam-test-validation"
+import { isDrillAssessment } from "@/lib/tools/mock-tests/targeted-drill"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 
 const scopeSchema = subjectAssessmentScopeSchema.extend({
@@ -61,18 +62,15 @@ async function queryUnassignedAssessmentCatalog(
         : {}),
     },
   }
-  const total = await prisma.assessment.count({ where })
-  const totalPages = Math.max(1, Math.ceil(total / 20))
-  const page = Math.min(requestedPage, totalPages)
-  const papers = await prisma.assessment.findMany({
+  const allPapers = await prisma.assessment.findMany({
     where,
     orderBy: [{ block: { updatedAt: "desc" } }, { blockId: "asc" }],
-    skip: (page - 1) * 20,
-    take: 20,
+    take: 200,
     select: {
       blockId: true,
       status: true,
       durationMinutes: true,
+      blueprint: true,
       block: { select: { title: true, revision: true } },
       _count: {
         select: {
@@ -81,6 +79,13 @@ async function queryUnassignedAssessmentCatalog(
       },
     },
   })
+  const nonDrillPapers = allPapers.filter(
+    (paper) => !isDrillAssessment(paper.blueprint)
+  )
+  const total = nonDrillPapers.length
+  const totalPages = Math.max(1, Math.ceil(total / 20))
+  const page = Math.min(requestedPage, totalPages)
+  const papers = nonDrillPapers.slice((page - 1) * 20, page * 20)
   return {
     items: papers.map((paper): SubjectAssessmentCandidate => ({
       id: paper.blockId,

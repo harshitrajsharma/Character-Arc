@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
+import { ArrowLeftIcon } from "lucide-react"
 import { toast } from "sonner"
 import { updateAssessmentAgentAccessAction } from "@/lib/tools/mock-tests/actions/assessment-actions"
 import { AssessmentOverviewCard } from "./detail/assessment-overview-card"
@@ -89,6 +90,20 @@ export function MockTestDetailView({
         >
           Subject tests
         </Button>
+      ) : null}
+      {assessment.drillParent ? (
+        <Link
+          href={workspaceRoutes.mockTests.detail(
+            workspaceSlug,
+            assessment.drillParent.id
+          )}
+          className="inline-flex min-h-10 w-fit max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <ArrowLeftIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="truncate">
+            Part of {assessment.drillParent.title}
+          </span>
+        </Link>
       ) : null}
       <AssessmentOverviewCard
         assessment={assessment}

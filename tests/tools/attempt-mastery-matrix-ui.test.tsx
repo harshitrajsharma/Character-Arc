@@ -1,12 +1,22 @@
 // @ts-expect-error Bun supplies this module at test runtime.
-import { describe, expect, test } from "bun:test"
+import { describe, expect, mock, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { AttemptMasteryMatrix } from "@/components/tools/mock-tests/attempt-mastery-matrix"
 import {
   buildAttemptMasteryMatrix,
   type AttemptMasteryMatrixModel,
   type MasteryQuestionDefinitionInput,
 } from "@/lib/tools/mock-tests/attempt-mastery-matrix"
+
+mock.module("@/lib/tools/mock-tests/actions/targeted-drill-actions", () => ({
+  createTargetedDrillAction: async () => ({
+    drillAssessmentId: "drill-1",
+    launchUrl: "/assessments/start/demo-ws/drill-1",
+  }),
+}))
+
+const { AttemptMasteryMatrix } = await import(
+  "@/components/tools/mock-tests/attempt-mastery-matrix"
+)
 
 function buildModel({
   takeCount = 2,
@@ -208,5 +218,110 @@ describe("AttemptMasteryMatrix component", () => {
       "No questions match the selected mastery filter."
     )
     expect(emptyFilterHtml).toContain("Show all questions")
+  })
+
+  test("renders header segmented toggle, New drill trigger visibility, and drill-outcome sub-labels", () => {
+    const baseModel = buildModel({ takeCount: 2, questionCount: 4 })
+
+    // Hidden when canCreateDrill is false and there are no drills.
+    const hiddenHtml = renderToStaticMarkup(
+      <AttemptMasteryMatrix model={baseModel} workspaceSlug="demo-ws" />
+    )
+    expect(hiddenHtml).not.toContain('role="tablist"')
+    expect(hiddenHtml).not.toContain("New drill")
+
+    const modelWithDrills: AttemptMasteryMatrixModel = {
+      ...baseModel,
+      canCreateDrill: true,
+      parentDurationMinutes: 20,
+      targetedDrills: [
+        {
+          id: "drill-1",
+          title: "IBPS Mock — Custom Drill (2 Qs)",
+          categories: ["persistent_gap", "unattempted"],
+          sections: ["quant"],
+          questionCount: 2,
+          durationMinutes: 10,
+          createdAt: "2026-12-23T10:00:00.000Z",
+          latestAttempt: {
+            attemptId: "drill-attempt-1",
+            score: 1,
+            maxScore: 2,
+            submittedAt: "2026-12-23T10:15:00.000Z",
+          },
+        },
+      ],
+      rows: baseModel.rows.map((row, idx) =>
+        idx === 1
+          ? {
+              ...row,
+              latestDrillOutcome: {
+                status: "remediated" as const,
+                drillAssessmentId: "drill-1",
+                drillAttemptId: "drill-attempt-1",
+                submittedAt: "2026-12-23T10:15:00.000Z",
+              },
+            }
+          : idx === 2
+            ? {
+                ...row,
+                latestDrillOutcome: {
+                  status: "missed" as const,
+                  drillAssessmentId: "drill-1",
+                  drillAttemptId: "drill-attempt-1",
+                  submittedAt: "2026-12-23T10:15:00.000Z",
+                },
+              }
+            : row
+      ),
+    }
+
+    const fullTabHtml = renderToStaticMarkup(
+      <AttemptMasteryMatrix model={modelWithDrills} workspaceSlug="demo-ws" />
+    )
+    expect(fullTabHtml).toContain('role="tablist"')
+    expect(fullTabHtml).toContain("Full attempts")
+    expect(fullTabHtml).toContain("Targeted drills")
+    expect(fullTabHtml).toContain("New drill")
+    expect(fullTabHtml).toContain("Remediated in drill")
+    expect(fullTabHtml).toContain("text-brand-cyan-ink")
+    expect(fullTabHtml).toContain("Missed in drill")
+    expect(fullTabHtml).toContain("text-destructive")
+    expect(fullTabHtml).toContain(
+      "/workspace/demo-ws/assessments/attempts/drill-attempt-1/analysis"
+    )
+    // Primary full-paper status remains intact alongside sub-label.
+    expect(fullTabHtml).toContain("Persistent gap")
+    expect(fullTabHtml).toContain("Regression")
+
+    // Targeted drills tab shows drill table and hides take-window pagination.
+    const drillsTabHtml = renderToStaticMarkup(
+      <AttemptMasteryMatrix
+        model={{ ...modelWithDrills, totalPages: 2, hasEarlierTakes: true }}
+        workspaceSlug="demo-ws"
+        earlierPageHref="/workspace/demo-ws/assessments/assessment-1?masteryPage=2"
+        initialTab="drills"
+      />
+    )
+    expect(drillsTabHtml).not.toContain("Attempt take window pagination")
+    expect(drillsTabHtml).toContain("IBPS Mock — Custom Drill (2 Qs)")
+    expect(drillsTabHtml).toContain("Mixed: Gaps + Skipped")
+    expect(drillsTabHtml).toContain("1 / 2")
+    expect(drillsTabHtml).toContain("Retake")
+    expect(drillsTabHtml).toContain("Analysis")
+    expect(drillsTabHtml).toContain("/assessments/start/demo-ws/drill-1")
+
+    // Empty state on Targeted drills tab when no drills exist yet.
+    const emptyDrillsHtml = renderToStaticMarkup(
+      <AttemptMasteryMatrix
+        model={{ ...baseModel, canCreateDrill: true, targetedDrills: [] }}
+        workspaceSlug="demo-ws"
+        initialTab="drills"
+      />
+    )
+    expect(emptyDrillsHtml).toContain(
+      "No targeted drills created from this assessment yet."
+    )
+    expect(emptyDrillsHtml).toContain("New drill")
   })
 })

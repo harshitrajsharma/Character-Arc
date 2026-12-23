@@ -3,11 +3,14 @@ import type {
   RecentAttemptItem,
   SectionDefinition,
 } from "@/lib/tools/definitions/mock-tests/repository"
+import type { AssessmentDrillMeta } from "@/lib/tools/mock-tests/targeted-drill"
 
 export type AssessmentOverview = Omit<
   AssessmentDetail,
   "questions" | "sections" | "isPublishable"
 > & {
+  drillMeta?: AssessmentDrillMeta | null
+  drillParent?: { id: string; title: string } | null
   questionMarks: number
   penalty: { minimum: number; maximum: number }
   sections: Array<SectionDefinition & { questionCount: number; marks: number }>

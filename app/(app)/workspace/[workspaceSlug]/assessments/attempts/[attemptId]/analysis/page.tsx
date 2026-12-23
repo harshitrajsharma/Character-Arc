@@ -2,7 +2,7 @@ import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context
 import type { Metadata } from "next"
 import { notFound, unstable_rethrow } from "next/navigation"
 import Link from "next/link"
-import { ClockIcon, FileTextIcon } from "lucide-react"
+import { ArrowLeftIcon, ClockIcon, FileTextIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -24,6 +24,7 @@ import {
   getWorkspaceIdentity,
   requireActiveToolInstallation,
 } from "@/lib/workspaces/workspace-access"
+import { AnalysisAiPromptBar } from "@/components/tools/mock-tests/analysis-ai-prompt-bar"
 import { AnalysisReviewList } from "@/components/tools/mock-tests/analysis-review-list"
 import { AnalysisScorecard } from "@/components/tools/mock-tests/analysis-scorecard"
 import { WeakTopicsRemediation } from "@/components/tools/mock-tests/weak-topics-remediation"
@@ -165,6 +166,11 @@ export default async function AttemptAnalysisPage({
         )
       : null
   const isEvaluated = analysis.status === "EVALUATED"
+  const currentTakeNumber =
+    masteryMatrix?.takes.find((take) => take.isCurrentAttempt)?.takeNumber ??
+    masteryMatrix?.takes.find((take) => take.attemptId === attemptId)
+      ?.takeNumber ??
+    null
 
   // Compute total questions for section table footer
   const totalQuestions = analysis.questions.length
@@ -214,6 +220,20 @@ export default async function AttemptAnalysisPage({
             >
               {isEvaluated ? "Evaluated" : "In Evaluation"}
             </Badge>
+            {analysis.drillParent ? (
+              <Link
+                href={workspaceRoutes.mockTests.detail(
+                  workspaceSlug,
+                  analysis.drillParent.id
+                )}
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <ArrowLeftIcon aria-hidden="true" className="size-3 shrink-0" />
+                <span className="max-w-[240px] truncate">
+                  Part of {analysis.drillParent.title}
+                </span>
+              </Link>
+            ) : null}
           </div>
 
           {/* Assessment Title as Primary H1 */}
@@ -279,9 +299,22 @@ export default async function AttemptAnalysisPage({
         </div>
       </div>
 
-      {/* 2. CBT SCORECARD, TELEMETRY & QUESTION HEATMAP (Monolithic Segmented Card) */}
+      {/* 2. CBT SCORECARD, TELEMETRY, AI REVIEW & QUESTION HEATMAP (Monolithic Segmented Card) */}
       <UnconfirmedAnswerNotice attemptId={attemptId} />
-      <AnalysisScorecard analysis={analysis} />
+      <AnalysisScorecard
+        analysis={analysis}
+        aiReviewBar={
+          isEvaluated ? (
+            <AnalysisAiPromptBar
+              attemptId={analysis.attemptId}
+              assessmentId={analysis.assessmentId}
+              assessmentTitle={analysis.assessmentTitle}
+              takeNumber={currentTakeNumber}
+              variant="embedded"
+            />
+          ) : undefined
+        }
+      />
 
       {/* 4. SECTIONAL PERFORMANCE BREAKDOWN */}
       {analysis.sections.length > 0 ? (
@@ -430,6 +463,7 @@ export default async function AttemptAnalysisPage({
           model={masteryMatrix}
           workspaceSlug={workspaceSlug}
           subjectReturnHref={study?.returnHref}
+          sourceAttemptId={analysis.attemptId}
           enableQuestionJump
           earlierPageHref={masteryEarlierHref}
           newerPageHref={masteryNewerHref}

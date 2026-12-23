@@ -14,6 +14,13 @@ import {
   type MasteryVerdictInput,
 } from "./attempt-mastery-matrix"
 import { readPublishedQuestion } from "./publication"
+import {
+  computeLatestDrillOutcomes,
+  isDrillAssessment,
+  readDrillMeta,
+  type DrillAttemptVerdictSource,
+  type TargetedDrillSummary,
+} from "./targeted-drill"
 
 function toNum(value: unknown): number | null {
   if (value === null || value === undefined) return null
@@ -104,6 +111,9 @@ export async function loadAttemptMasteryMatrix(
           assessment: {
             select: {
               workspaceId: true,
+              durationMinutes: true,
+              blueprint: true,
+              block: { select: { title: true } },
             },
           },
           version: {
@@ -128,7 +138,12 @@ export async function loadAttemptMasteryMatrix(
         : null
 
       const assessmentWorkspaceId = latestAttempt.assessment.workspaceId
+      const parentBlueprint = latestAttempt.assessment.blueprint
+      const parentDurationMinutes =
+        latestAttempt.assessment.durationMinutes ?? null
+      const parentTitle = latestAttempt.assessment.block?.title ?? ""
       const isShared = assessmentWorkspaceId !== input.workspaceId
+      const canCreateDrill = !isShared && !isDrillAssessment(parentBlueprint)
       const blockedByCurrent =
         currentAttempt?.version?.revealSolutions === false
       const blockedByLatest = latestAttempt.version?.revealSolutions === false
@@ -362,7 +377,7 @@ export async function loadAttemptMasteryMatrix(
         })
       )
 
-      return buildAttemptMasteryMatrix({
+      const matrix = buildAttemptMasteryMatrix({
         assessmentId: input.assessmentId,
         allTakes,
         takeNumberOffset,
@@ -374,6 +389,153 @@ export async function loadAttemptMasteryMatrix(
         currentAttemptId: input.currentAttemptId ?? null,
         requestedPage: input.takePage ?? null,
       })
+
+      if (!matrix) return null
+
+      let targetedDrills: TargetedDrillSummary[] = []
+      const latestDrillOutcomeByQuestion = new Map<
+        string,
+        NonNullable<(typeof matrix.rows)[number]["latestDrillOutcome"]>
+      >()
+
+      // Guard optional delegate so mocked-tx security unit tests remain unaffected.
+      if (canCreateDrill && typeof tx.assessment?.findMany === "function") {
+        const childAssessments = await tx.assessment.findMany({
+          where: {
+            workspaceId: input.workspaceId,
+            status: { not: "ARCHIVED" },
+            block: {
+              workspaceId: input.workspaceId,
+              status: "ACTIVE",
+              archivedAt: null,
+            },
+            blueprint: {
+              path: ["drill", "parentAssessmentId"],
+              equals: input.assessmentId,
+            },
+          },
+          orderBy: [{ block: { createdAt: "desc" } }],
+          select: {
+            blockId: true,
+            durationMinutes: true,
+            blueprint: true,
+            block: { select: { title: true, createdAt: true } },
+            _count: { select: { questions: true } },
+            attempts: {
+              where: {
+                workspaceId: input.workspaceId,
+                userId: input.userId,
+                status: "EVALUATED",
+              },
+              orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+              take: 1,
+              select: {
+                id: true,
+                score: true,
+                maxScore: true,
+                submittedAt: true,
+                startedAt: true,
+                responses: {
+                  select: { questionId: true, isCorrect: true },
+                },
+              },
+            },
+          },
+        })
+
+        const drillVerdictSources: DrillAttemptVerdictSource[] = []
+        targetedDrills = childAssessments
+          .flatMap((child) => {
+            const meta = readDrillMeta(child.blueprint)
+            if (!meta || meta.parentAssessmentId !== input.assessmentId) {
+              return []
+            }
+            const latestAttemptRow = child.attempts[0] ?? null
+            const submittedAt =
+              latestAttemptRow?.submittedAt ?? latestAttemptRow?.startedAt
+            if (latestAttemptRow && submittedAt) {
+              drillVerdictSources.push({
+                drillAssessmentId: child.blockId,
+                drillAttemptId: latestAttemptRow.id,
+                submittedAt,
+                verdicts: latestAttemptRow.responses.map((response) => ({
+                  questionId: response.questionId,
+                  isCorrect: response.isCorrect,
+                })),
+              })
+            }
+            return [
+              {
+                id: child.blockId,
+                title: child.block.title,
+                categories: meta.categories,
+                sections: meta.sections ?? [],
+                questionCount: child._count.questions,
+                durationMinutes: child.durationMinutes,
+                createdAt: meta.createdAt || child.block.createdAt.toISOString(),
+                latestAttempt:
+                  latestAttemptRow && submittedAt
+                    ? {
+                        attemptId: latestAttemptRow.id,
+                        score: toNum(latestAttemptRow.score),
+                        maxScore: toNum(latestAttemptRow.maxScore),
+                        submittedAt: submittedAt.toISOString(),
+                      }
+                    : null,
+              } satisfies TargetedDrillSummary,
+            ]
+          })
+          .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+
+        if (drillVerdictSources.length > 0) {
+          const verdictKeySet = new Set(
+            verdicts.map((v) => `${v.attemptId}:${v.questionId}`)
+          )
+          const rowsWithFullPaperTime = matrix.rows.map((row) => {
+            let latestFullPaperTakeAtMs = 0
+            for (const take of chronological) {
+              const inVersion = take.versionId
+                ? questionsByVersion.get(take.versionId)?.has(row.questionId) ??
+                  false
+                : true
+              const hasVerdict = verdictKeySet.has(
+                `${take.id}:${row.questionId}`
+              )
+              if (!inVersion && !hasVerdict) continue
+              const ms = (take.submittedAt ?? take.startedAt).getTime()
+              if (ms > latestFullPaperTakeAtMs) {
+                latestFullPaperTakeAtMs = ms
+              }
+            }
+            return {
+              questionId: row.questionId,
+              mastery: row.mastery,
+              latestFullPaperTakeAtMs,
+            }
+          })
+
+          const computed = computeLatestDrillOutcomes({
+            rows: rowsWithFullPaperTime,
+            drillAttempts: drillVerdictSources,
+          })
+          for (const [qId, outcome] of computed) {
+            latestDrillOutcomeByQuestion.set(qId, outcome)
+          }
+        }
+      }
+
+      return {
+        ...matrix,
+        canCreateDrill,
+        parentTitle,
+        parentDurationMinutes,
+        targetedDrills,
+        rows: matrix.rows.map((row) => ({
+          ...row,
+          latestDrillOutcome:
+            latestDrillOutcomeByQuestion.get(row.questionId) ?? null,
+        })),
+      }
     },
     { isolationLevel: "ReadCommitted" }
   )
