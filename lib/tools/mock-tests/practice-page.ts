@@ -5,7 +5,6 @@ import { prisma } from "@/lib/prisma"
 import { getMockTestsActionContext } from "@/lib/tools/definitions/mock-tests/action-context"
 import { readQuestionMetadata } from "./question-metadata"
 import {
-  countAllMatchingPracticeQuestions,
   getPracticeInsights,
   getPracticeSessionDetail,
   listPracticeSessions,
@@ -21,14 +20,8 @@ export type PracticeFilterBlockOption = {
 export async function getPracticeHubData(workspaceSlug: string) {
   const context = await getMockTestsActionContext(workspaceSlug)
 
-  const [
-    sessions,
-    insights,
-    questionMetaRows,
-    blockRows,
-    parentEdges,
-    totalQuestionCount,
-  ] = await Promise.all([
+  const [sessions, insights, questionMetaRows, blockRows, parentEdges] =
+    await Promise.all([
     listPracticeSessions(prisma, {
       workspaceId: context.workspaceId,
       workspaceSlug: context.workspaceSlug,
@@ -85,12 +78,9 @@ export async function getPracticeHubData(workspaceSlug: string) {
         fromBlock: { select: { title: true } },
       },
     }),
-    countAllMatchingPracticeQuestions(prisma, {
-      workspaceId: context.workspaceId,
-      userId: context.userId,
-      filters: {},
-    }),
   ])
+
+  const totalQuestionCount = questionMetaRows.length
 
   const tagCounts = new Map<string, number>()
   let pyqCount = 0

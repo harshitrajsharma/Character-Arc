@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState, useTransition } from "react"
+import { useEffect, useMemo, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -135,7 +135,8 @@ export function PracticeHubView({
   const [matchingCount, setMatchingCount] = useState<number>(totalQuestionCount)
   const [counting, setCounting] = useState(false)
 
-  const filters = useMemo(
+  const didMountRef = useRef(false)
+  const countFilters = useMemo(
     () => ({
       ...(selectedBlockIds.length > 0 ? { blockIds: selectedBlockIds } : {}),
       pyq,
@@ -143,29 +144,36 @@ export function PracticeHubView({
       ...(difficulties.length > 0 ? { difficulties } : {}),
       ...(kinds.length > 0 ? { kinds } : {}),
       historyStatus,
+    }),
+    [selectedBlockIds, pyq, selectedTags, difficulties, kinds, historyStatus]
+  )
+  const prevCountFiltersRef = useRef(countFilters)
+
+  const filters = useMemo(
+    () => ({
+      ...countFilters,
       order,
       limit,
     }),
-    [
-      selectedBlockIds,
-      pyq,
-      selectedTags,
-      difficulties,
-      kinds,
-      historyStatus,
-      order,
-      limit,
-    ]
+    [countFilters, order, limit]
   )
 
   useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true
+      prevCountFiltersRef.current = countFilters
+      return
+    }
+    if (prevCountFiltersRef.current === countFilters) return
+    prevCountFiltersRef.current = countFilters
+
     let cancelled = false
     const timer = setTimeout(async () => {
       setCounting(true)
       try {
         const res = await previewPracticeCountAction({
           workspaceSlug,
-          filters,
+          filters: countFilters,
         })
         if (!cancelled) setMatchingCount(res.count)
       } catch {
@@ -178,7 +186,7 @@ export function PracticeHubView({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [workspaceSlug, filters])
+  }, [workspaceSlug, countFilters])
 
   const filteredBlocks = useMemo(() => {
     const q = blockSearch.trim().toLowerCase()

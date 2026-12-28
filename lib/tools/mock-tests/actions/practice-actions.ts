@@ -96,14 +96,8 @@ export async function submitPracticeCheckAction(
         }),
       { timeout: 15_000 }
     )
-    revalidatePath(workspaceRoutes.mockTests.practice(parsed.workspaceSlug))
-    if (parsed.sessionId) {
-      revalidatePath(
-        workspaceRoutes.mockTests.practiceSession(
-          parsed.workspaceSlug,
-          parsed.sessionId
-        )
-      )
+    if (result.sessionCompleted) {
+      revalidatePath(workspaceRoutes.mockTests.practice(parsed.workspaceSlug))
     }
     return { ok: true as const, ...result }
   } catch (error) {

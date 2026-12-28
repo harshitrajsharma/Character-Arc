@@ -17,6 +17,18 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-28 — Practice Room Speed & Keyboard-First UX Polish (`main`)
+
+- **Context & Motivation**: Removed redundant server round-trips and RSC re-fetches across the Practice Room Hub and Runner and added keyboard-first controls with zero Prisma schema, MCP manifest, or release fingerprint changes.
+- **Changes**:
+  - [`practice-actions.ts`](../../lib/tools/mock-tests/actions/practice-actions.ts): removed `revalidatePath` on the active Practice Runner route inside `submitPracticeCheckAction` and only revalidate the Practice Hub route when `result.sessionCompleted` is true.
+  - [`practice-hub-view.tsx`](../../components/tools/mock-tests/practice-hub-view.tsx): added `didMountRef` + `prevCountFiltersRef` so initial mount reuses SSR `totalQuestionCount` (including StrictMode double-mount), and split memoized `countFilters` (excluding `order` and `limit`) so changing count (`10/20/30/50`) or order triggers zero DB preview calls.
+  - [`practice-page.ts`](../../lib/tools/mock-tests/practice-page.ts): removed the duplicate `countAllMatchingPracticeQuestions(..., filters: {})` query from `Promise.all` in `getPracticeHubData` and derived `totalQuestionCount = questionMetaRows.length`.
+  - [`practice-runner.tsx`](../../components/tools/mock-tests/practice-runner.tsx): added a single `window` `keydown` listener (via `keyHandlerRef` updated in `useEffect` for `react-hooks/refs` compliance) supporting `1`–`9` / `a`–`i` choice selection/toggling on unchecked choice questions, `Enter` to check (including inside the single-line NAT input `#practice-numeric-answer`) or advance when checked, and `ArrowLeft`/`ArrowRight` navigation (disabled on summary view, modifier keys, and form inputs/buttons/links where appropriate). Added a subtle muted desktop hint row (`hidden sm:flex`) below the action bar.
+- **Verification**:
+  - Confirmed zero changes to `prisma/schema.prisma`, `lib/tools/definitions/mock-tests/manifest.ts`, and `lib/tools/trusted-release-fingerprints.json`.
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 16 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `950 pass, 0 fail`, `7158 expect() calls` across `145` files).
+
 ### 2026-12-28 — Practice Room, Per-Question Practice History, Unified Evidence & Agent Sessions (`core.mock-tests@1.11.0`, `main`)
 
 - **Context & Motivation**: Added a fast, distraction-free **Practice Room** backed by 2 lean tables (`practice_sessions`, `question_practice_logs`), unified `TopicProgress` weak-area evidence across Mock Tests and Practice Room, and 2 compact MCP tools (`practice_create_session`, `practice_query`) in `core.mock-tests@1.11.0` without mutating prior manifests (`1.4.0`–`1.10.0`), their fingerprints, or creating `Assessment`/`Attempt` rows for practice sessions.

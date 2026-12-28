@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState, useTransition } from "react"
+import { useEffect, useMemo, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
@@ -207,6 +207,107 @@ export function PracticeRunner({
       }
     })
   }
+
+  const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
+
+  useEffect(() => {
+    keyHandlerRef.current = (event: KeyboardEvent) => {
+      if (showSummary || !activeQuestion) return
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName
+      const isNumericInput = target?.id === "practice-numeric-answer"
+      const isFormField =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        Boolean(target?.isContentEditable)
+
+      if (event.key === "Enter") {
+        if (isFormField) {
+          if (isNumericInput && !activeCheck) {
+            const hasAnswer = Boolean(activeResponse.answerText.trim())
+            if (hasAnswer) {
+              event.preventDefault()
+              handleCheck()
+            }
+          }
+          return
+        }
+        if (tag === "BUTTON" || tag === "A") return
+        if (!activeCheck) {
+          const isChoice = isChoiceKind(activeQuestion.kind)
+          const hasAnswer = isChoice
+            ? activeResponse.selectedKeys.length > 0
+            : Boolean(activeResponse.answerText.trim())
+          if (hasAnswer) {
+            event.preventDefault()
+            handleCheck()
+          }
+        } else {
+          event.preventDefault()
+          moveNext()
+        }
+        return
+      }
+
+      if (isFormField) return
+
+      if (event.key === "ArrowLeft") {
+        if (activeIndex > 0) {
+          event.preventDefault()
+          jumpTo(activeIndex - 1)
+        }
+        return
+      }
+      if (event.key === "ArrowRight") {
+        if (activeIndex < questions.length - 1) {
+          event.preventDefault()
+          jumpTo(activeIndex + 1)
+        }
+        return
+      }
+
+      if (activeCheck || !isChoiceKind(activeQuestion.kind)) return
+
+      let matchedKey: string | undefined
+      if (/^[1-9]$/.test(event.key)) {
+        const idx = Number(event.key) - 1
+        matchedKey = activeQuestion.options[idx]?.key
+      } else if (/^[a-i]$/i.test(event.key)) {
+        const upper = event.key.toUpperCase()
+        matchedKey = activeQuestion.options.find(
+          (opt) => opt.key.toUpperCase() === upper
+        )?.key
+      }
+
+      if (!matchedKey) return
+      event.preventDefault()
+      setResponsesById((prev) => {
+        const current = prev[activeQuestion.id] ?? EMPTY_RESPONSE
+        const nextKeys =
+          activeQuestion.kind === "MULTIPLE_CHOICE"
+            ? current.selectedKeys.includes(matchedKey)
+              ? current.selectedKeys.filter((k) => k !== matchedKey)
+              : [...current.selectedKeys, matchedKey]
+            : [matchedKey]
+        return {
+          ...prev,
+          [activeQuestion.id]: {
+            ...current,
+            selectedKeys: nextKeys,
+          },
+        }
+      })
+    }
+  })
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => keyHandlerRef.current(event)
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [])
 
   function handleRetryMissed() {
     if (retrying || stats.missed.length === 0) return
@@ -718,6 +819,31 @@ export function PracticeRunner({
               </div>
             </div>
           )}
+
+          <p className="hidden items-center justify-end gap-3 text-[11px] text-muted-foreground sm:flex">
+            {!activeCheck &&
+            isChoiceKind(activeQuestion.kind) &&
+            activeQuestion.options.length > 0 ? (
+              <span>
+                <kbd className="rounded border border-border bg-muted/50 px-1.5 py-0.5 font-sans font-medium text-foreground/80">
+                  1–{Math.min(activeQuestion.options.length, 9)}
+                </kbd>{" "}
+                select
+              </span>
+            ) : null}
+            <span>
+              <kbd className="rounded border border-border bg-muted/50 px-1.5 py-0.5 font-sans font-medium text-foreground/80">
+                Enter
+              </kbd>{" "}
+              check / next
+            </span>
+            <span>
+              <kbd className="rounded border border-border bg-muted/50 px-1.5 py-0.5 font-sans font-medium text-foreground/80">
+                ← →
+              </kbd>{" "}
+              navigate
+            </span>
+          </p>
         </article>
       ) : null}
     </div>
