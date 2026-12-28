@@ -13,6 +13,7 @@ import {
   type QuestionKind,
   type ScoredResponse,
 } from "./scoring"
+import type { QuestionMetadata } from "@/lib/tools/mock-tests/question-metadata"
 
 export type AnalysisQuestionRow = {
   questionId: string
@@ -22,6 +23,7 @@ export type AnalysisQuestionRow = {
   kind: QuestionKind
   stem: string
   difficulty: number | null
+  metadata?: QuestionMetadata
   marks: number
   negativeMarks: number
   options: Array<{ key: string; content: string }>

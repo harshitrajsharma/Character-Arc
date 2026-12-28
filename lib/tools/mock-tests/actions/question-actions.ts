@@ -13,6 +13,10 @@ import {
   type AssessmentQuestionAuthoring,
 } from "../question-authoring"
 import {
+  questionSourceMetaSchema,
+  questionTagsSchema,
+} from "../question-metadata"
+import {
   getMockTestsActionContext,
   getMockTestsWriteContext,
 } from "@/lib/tools/definitions/mock-tests/action-context"
@@ -51,6 +55,8 @@ const questionPayloadSchema = z.object({
   numericAnswer: z.number().nullable().optional(),
   textAnswer: z.string().trim().max(20000).nullable().optional(),
   explanation: z.string().trim().max(40000).nullable().optional(),
+  source: questionSourceMetaSchema.nullable().optional(),
+  tags: questionTagsSchema.optional(),
   targets: z
     .array(
       z.object({
@@ -264,6 +270,8 @@ export async function createQuestionAction(
       numericAnswer: parsed.numericAnswer ?? null,
       textAnswer: parsed.textAnswer ?? null,
       explanation: parsed.explanation ?? null,
+      ...(parsed.source !== undefined ? { source: parsed.source } : {}),
+      ...(parsed.tags !== undefined ? { tags: parsed.tags } : {}),
       targets: (parsed.targets ?? []).map((target) => ({
         blockId: target.blockId,
         weight: target.weight ?? 100,
@@ -307,6 +315,8 @@ export async function updateQuestionAction(
       numericAnswer: parsed.numericAnswer ?? null,
       textAnswer: parsed.textAnswer ?? null,
       explanation: parsed.explanation ?? null,
+      ...(parsed.source !== undefined ? { source: parsed.source } : {}),
+      ...(parsed.tags !== undefined ? { tags: parsed.tags } : {}),
       targets: (parsed.targets ?? []).map((target) => ({
         blockId: target.blockId,
         weight: target.weight ?? 100,
@@ -383,6 +393,8 @@ const publicQuestionSchema = z.object({
   position: z.number(),
   marks: z.number().nullable(),
   negativeMarks: z.number().nullable(),
+  source: questionSourceMetaSchema.nullable().optional(),
+  tags: questionTagsSchema.optional(),
   options: z.array(z.object({ key: z.string(), content: z.string() })),
 })
 

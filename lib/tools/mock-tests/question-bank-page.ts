@@ -4,6 +4,10 @@ import type { Prisma, QuestionKind } from "@/generated/prisma/client"
 import { requireMockTestsAuthoringAccess } from "@/lib/tools/definitions/mock-tests/action-context"
 import { prisma } from "@/lib/prisma"
 import type { QuestionBankItem } from "@/lib/tools/definitions/mock-tests/repository"
+import {
+  normalizeQuestionTag,
+  readQuestionMetadata,
+} from "./question-metadata"
 
 export type BuilderQuestionBankPageData = Omit<
   QuestionBankPageData,
@@ -25,6 +29,8 @@ export type QuestionBankPageData = {
     type: string
     difficulty: string
     usage: string
+    pyq: "ALL" | "PYQ" | "NON_PYQ"
+    tag: string
     sort: string
   }
 }
@@ -58,6 +64,11 @@ export function parseQuestionBankSearchParams(raw: SearchParams) {
         "ALL"
       ),
       usage: allowed("usage", ["ALL", "REUSED", "UNUSED"], "ALL"),
+      pyq: allowed("pyq", ["ALL", "PYQ", "NON_PYQ"], "ALL") as
+        | "ALL"
+        | "PYQ"
+        | "NON_PYQ",
+      tag: normalizeQuestionTag(value("tag")),
       sort: allowed(
         "sort",
         ["newest", "oldest", "updated", "diff_desc", "diff_asc", "reused"],
@@ -107,6 +118,33 @@ export async function getQuestionBankPage(
     where.difficulty = Number(filters.difficulty)
   if (filters.usage === "REUSED") where.assessments = { some: {} }
   if (filters.usage === "UNUSED") where.assessments = { none: {} }
+  const andConditions: Prisma.QuestionWhereInput[] = []
+  if (filters.pyq === "PYQ") {
+    andConditions.push({
+      metadata: { path: ["source", "isPyq"], equals: true },
+    })
+  } else if (filters.pyq === "NON_PYQ") {
+    // PostgreSQL JSONB path equality excludes missing keys under NOT, so
+    // exclude matching PYQ IDs explicitly to keep `{}` and `isPyq: false` rows.
+    const pyqRows = await prisma.question.findMany({
+      where: {
+        ...base,
+        metadata: { path: ["source", "isPyq"], equals: true },
+      },
+      select: { id: true },
+    })
+    if (pyqRows.length > 0) {
+      andConditions.push({ id: { notIn: pyqRows.map((row) => row.id) } })
+    }
+  }
+  if (filters.tag) {
+    andConditions.push({
+      metadata: { path: ["tags"], array_contains: [filters.tag] },
+    })
+  }
+  if (andConditions.length > 0) {
+    where.AND = andConditions
+  }
   if (filters.q) {
     const contains = { contains: filters.q, mode: "insensitive" as const }
     where.OR = [
@@ -159,6 +197,7 @@ export async function getQuestionBankPage(
       kind: true,
       stem: true,
       difficulty: true,
+      metadata: true,
       status: true,
       createdAt: true,
       updatedAt: true,
@@ -185,6 +224,7 @@ export async function getQuestionBankPage(
     kind: row.kind as QuestionBankItem["kind"],
     stem: row.stem,
     difficulty: row.difficulty,
+    metadata: readQuestionMetadata(row.metadata),
     status: row.status.toLowerCase() as QuestionBankItem["status"],
     options: row.options,
     answerKeys: (row.solution?.correctOptions ?? []).map(

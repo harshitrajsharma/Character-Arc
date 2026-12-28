@@ -56,23 +56,30 @@ describe("Phase 1 capability and release integrity", () => {
       ["1.7.0", 36],
       ["1.8.0", 36],
       ["1.9.0", 37],
+      ["1.10.0", 37],
     ])
     const consolidatedCaps = artifacts
       .filter(({ manifest }) =>
-        ["1.15.0", "1.16.0", "1.17.0", "1.7.0", "1.8.0", "1.9.0"].includes(
-          manifest.release.version
-        )
+        [
+          "1.15.0",
+          "1.16.0",
+          "1.17.0",
+          "1.7.0",
+          "1.8.0",
+          "1.9.0",
+          "1.10.0",
+        ].includes(manifest.release.version)
       )
       .flatMap(({ capabilities }) => Object.values(capabilities))
     expect(
       consolidatedCaps.filter((action) => action.legacyOAuth === "read")
-    ).toHaveLength(39)
+    ).toHaveLength(46)
     expect(
       consolidatedCaps.filter((action) => action.legacyOAuth === "write")
-    ).toHaveLength(24)
+    ).toHaveLength(29)
     expect(
       consolidatedCaps.filter((action) => action.legacyDeveloperKey)
-    ).toHaveLength(192)
+    ).toHaveLength(217)
     const release116 = artifacts.find(
       ({ manifest }) =>
         manifest.tool.key === "core.exam-prep" &&

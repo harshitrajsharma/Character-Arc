@@ -21,6 +21,7 @@ import {
   type SubjectProgressPolicyInput,
 } from "@/lib/tools/exam-prep/progress/policy"
 import { calculateSubjectTestProgress } from "@/lib/tools/exam-prep/calculations/test-records"
+import { readQuestionMetadata } from "@/lib/tools/mock-tests/question-metadata"
 
 export type AgentReadKind =
   | "exam.list"
@@ -963,20 +964,26 @@ export function createAgentReadExecutor(
             stem: true,
             kind: true,
             difficulty: true,
+            metadata: true,
             updatedAt: true,
             _count: { select: { options: true } },
           },
         })
         const page = pageBlocks(rows, args.limit)
         result = {
-          items: page.items.map((row) => ({
-            id: row.id,
-            stemPreview: row.stem.slice(0, 400),
-            kind: row.kind,
-            difficulty: row.difficulty,
-            updatedAt: row.updatedAt.toISOString(),
-            optionCount: row._count.options,
-          })),
+          items: page.items.map((row) => {
+            const metadata = readQuestionMetadata(row.metadata)
+            return {
+              id: row.id,
+              stemPreview: row.stem.slice(0, 400),
+              kind: row.kind,
+              difficulty: row.difficulty,
+              source: metadata.source ?? null,
+              tags: metadata.tags ?? [],
+              updatedAt: row.updatedAt.toISOString(),
+              optionCount: row._count.options,
+            }
+          }),
           nextCursor: page.nextCursor,
         }
       }

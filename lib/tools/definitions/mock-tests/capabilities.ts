@@ -578,3 +578,7 @@ export const mockTestsErgonomicsCapabilities = {
     ],
   ]),
 }
+
+export const mockTestsQuestionTagsCapabilities = {
+  ...mockTestsErgonomicsCapabilities,
+}

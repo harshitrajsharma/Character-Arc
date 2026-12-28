@@ -47,6 +47,7 @@ import {
   publishAssessmentVersion,
   readPublishedQuestion,
 } from "./mock-tests/publication"
+import { readQuestionMetadata } from "./mock-tests/question-metadata"
 import { freezeAttempts } from "./mock-tests/submission"
 import { scheduleAssessmentWorkerWakeUp } from "./mock-tests/worker-wakeup"
 import {
@@ -656,6 +657,7 @@ export const executeMockTestsAssessmentGetQuestions = {
                 kind: true,
                 stem: true,
                 difficulty: true,
+                metadata: true,
                 options: {
                   orderBy: { position: "asc" },
                   select: { key: true, content: true },
@@ -690,25 +692,30 @@ export const executeMockTestsAssessmentGetQuestions = {
           data: {
             assessmentId: actionInput.assessmentId,
             title: assessment.block.title,
-            questions: configs.map((config) => ({
-              questionId: config.questionId,
-              kind: config.question.kind,
-              stem: config.question.stem,
-              difficulty: config.question.difficulty,
-              section: config.section,
-              position: config.position,
-              marks: num(config.marks),
-              negativeMarks: num(config.negativeMarks),
-              options: config.question.options.map((option) => ({
-                key: option.key,
-                content: option.content,
-              })),
-              targets: (config.question.targets ?? []).map((target) => ({
-                blockId: target.blockId,
-                weight: num(target.weight),
-                isPrimary: target.isPrimary,
-              })),
-            })),
+            questions: configs.map((config) => {
+              const metadata = readQuestionMetadata(config.question.metadata)
+              return {
+                questionId: config.questionId,
+                kind: config.question.kind,
+                stem: config.question.stem,
+                difficulty: config.question.difficulty,
+                source: (metadata.source ?? null) as JsonValue,
+                tags: (metadata.tags ?? []) as JsonValue,
+                section: config.section,
+                position: config.position,
+                marks: num(config.marks),
+                negativeMarks: num(config.negativeMarks),
+                options: config.question.options.map((option) => ({
+                  key: option.key,
+                  content: option.content,
+                })),
+                targets: (config.question.targets ?? []).map((target) => ({
+                  blockId: target.blockId,
+                  weight: num(target.weight),
+                  isPrimary: target.isPrimary,
+                })),
+              }
+            }),
           },
         }
       })
@@ -3276,6 +3283,7 @@ export const executeMockTestsAttemptGetAnalysis = {
                     kind: true,
                     stem: true,
                     difficulty: true,
+                    metadata: true,
                     options: {
                       orderBy: { position: "asc" },
                       select: { id: true, key: true, content: true },
@@ -3354,12 +3362,18 @@ export const executeMockTestsAttemptGetAnalysis = {
         const hideSolutions =
           shared || attempt.version?.revealSolutions === false
         const questions = attempt.responses.map((response) => {
-          const question =
-            versionQuestions.get(response.questionId) ?? response.question
+          const pub = versionQuestions.get(response.questionId)
+          const question = pub ?? response.question
           const config = configByQuestion.get(response.questionId)
           const optionIdToKey = new Map(
             question.options.map((option) => [option.id, option.key])
           )
+          const metadata =
+            pub?.metadata !== undefined
+              ? readQuestionMetadata(pub.metadata)
+              : readQuestionMetadata(
+                  (response.question as { metadata?: unknown }).metadata
+                )
           return {
             questionId: question.id,
             position: config?.position ?? 0,
@@ -3367,6 +3381,8 @@ export const executeMockTestsAttemptGetAnalysis = {
             kind: question.kind,
             stem: question.stem,
             difficulty: question.difficulty,
+            source: (metadata.source ?? null) as JsonValue,
+            tags: (metadata.tags ?? []) as JsonValue,
             marks: num(config?.marks) ?? 0,
             negativeMarks: num(config?.negativeMarks) ?? 0,
             options: question.options.map((option) => ({

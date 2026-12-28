@@ -13,6 +13,8 @@ import {
 } from "react"
 import {
   CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
   CircleCheckBigIcon,
   CircleDotIcon,
   ColumnsIcon,
@@ -22,6 +24,7 @@ import {
   ListChecksIcon,
   Loader2Icon,
   PlusIcon,
+  TagIcon,
   XIcon,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -45,6 +48,20 @@ import {
 } from "@/lib/tools/mock-tests/question-authoring"
 import { reportSaveError } from "@/components/tools/mock-tests/save-error"
 import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
+import {
+  QUESTION_SOURCE_EXAM_MAX,
+  QUESTION_SOURCE_LABEL_MAX,
+  QUESTION_SOURCE_SHIFT_MAX,
+  QUESTION_SOURCE_YEAR_MAX,
+  QUESTION_SOURCE_YEAR_MIN,
+  QUESTION_TAGS_MAX_COUNT,
+  QUESTION_TAG_MAX_LENGTH,
+  formatQuestionSourceBadge,
+  normalizeQuestionMetadata,
+  parseQuestionTagsInput,
+  type QuestionMetadata,
+} from "@/lib/tools/mock-tests/question-metadata"
 import {
   Field,
   FieldDescription,
@@ -170,6 +187,7 @@ export function QuestionForm({
     stem: string
     kind: string
     difficulty: number | null
+    metadata?: QuestionMetadata | null
     options: Array<{ key: string; content: string }>
     answerKeys: string[]
     numericAnswer: number | null
@@ -254,6 +272,49 @@ export function QuestionForm({
   const [targets, setTargets] = useState<LinkedSyllabusItem[]>(
     initial?.targets ?? []
   )
+  const initialSource = initial?.metadata?.source ?? null
+  const initialTags = initial?.metadata?.tags ?? []
+  const hasInitialMetadata = Boolean(
+    initialSource?.isPyq ||
+      initialSource?.exam ||
+      initialSource?.year != null ||
+      initialSource?.shift ||
+      initialSource?.label ||
+      initialTags.length > 0
+  )
+  const [showSourceTags, setShowSourceTags] = useState(hasInitialMetadata)
+  const [isPyq, setIsPyq] = useState(Boolean(initialSource?.isPyq))
+  const [sourceExam, setSourceExam] = useState(initialSource?.exam ?? "")
+  const [sourceYear, setSourceYear] = useState(
+    initialSource?.year != null ? String(initialSource.year) : ""
+  )
+  const [sourceShift, setSourceShift] = useState(initialSource?.shift ?? "")
+  const [sourceLabel, setSourceLabel] = useState(initialSource?.label ?? "")
+  const [tagsInput, setTagsInput] = useState(initialTags.join(", "))
+  const parsedTags = useMemo(
+    () => parseQuestionTagsInput(tagsInput),
+    [tagsInput]
+  )
+  const parsedSourceYear = useMemo(() => {
+    const trimmed = sourceYear.trim()
+    if (!trimmed) return null
+    const parsed = Number(trimmed)
+    return Number.isInteger(parsed) ? parsed : Number.NaN
+  }, [sourceYear])
+  const previewSourceBadge = useMemo(
+    () =>
+      formatQuestionSourceBadge({
+        isPyq,
+        exam: sourceExam,
+        year:
+          parsedSourceYear !== null && Number.isInteger(parsedSourceYear)
+            ? parsedSourceYear
+            : null,
+        shift: sourceShift,
+        label: sourceLabel,
+      }),
+    [isPyq, sourceExam, parsedSourceYear, sourceShift, sourceLabel]
+  )
   const [showExplanation, setShowExplanation] = useState(
     Boolean(initial?.explanation || assessmentContext)
   )
@@ -274,6 +335,12 @@ export function QuestionForm({
     textAnswer,
     explanation,
     targets,
+    isPyq,
+    sourceExam,
+    sourceYear,
+    sourceShift,
+    sourceLabel,
+    tagsInput,
   })
   const [initialFingerprint] = useState(fingerprint)
   const dirty = isEdit
@@ -284,6 +351,12 @@ export function QuestionForm({
         numericAnswer ||
         answerKeys.length ||
         targets.length ||
+        isPyq ||
+        sourceExam.trim() ||
+        sourceYear.trim() ||
+        sourceShift.trim() ||
+        sourceLabel.trim() ||
+        tagsInput.trim() ||
         (kind !== "TRUE_FALSE" &&
           options.some((option) => hasRichContent(option.content)))
       )
@@ -446,8 +519,45 @@ export function QuestionForm({
     if (explanation.length > EXPLANATION_MAX_HTML) {
       return "The explanation is too long — simplify it."
     }
+    if (sourceExam.trim().length > QUESTION_SOURCE_EXAM_MAX) {
+      return `Exam name must be ${QUESTION_SOURCE_EXAM_MAX} characters or fewer.`
+    }
+    if (
+      sourceYear.trim() !== "" &&
+      (!Number.isInteger(parsedSourceYear) ||
+        parsedSourceYear === null ||
+        parsedSourceYear < QUESTION_SOURCE_YEAR_MIN ||
+        parsedSourceYear > QUESTION_SOURCE_YEAR_MAX)
+    ) {
+      return `Year must be an integer between ${QUESTION_SOURCE_YEAR_MIN} and ${QUESTION_SOURCE_YEAR_MAX}.`
+    }
+    if (sourceShift.trim().length > QUESTION_SOURCE_SHIFT_MAX) {
+      return `Shift / Set must be ${QUESTION_SOURCE_SHIFT_MAX} characters or fewer.`
+    }
+    if (sourceLabel.trim().length > QUESTION_SOURCE_LABEL_MAX) {
+      return `Source label must be ${QUESTION_SOURCE_LABEL_MAX} characters or fewer.`
+    }
+    if (parsedTags.length > QUESTION_TAGS_MAX_COUNT) {
+      return `Add at most ${QUESTION_TAGS_MAX_COUNT} tags.`
+    }
+    if (parsedTags.some((tag) => tag.length > QUESTION_TAG_MAX_LENGTH)) {
+      return `Each tag must be ${QUESTION_TAG_MAX_LENGTH} characters or fewer.`
+    }
     return null
-  }, [stem, kind, numericAnswer, options, answerKeys, explanation])
+  }, [
+    stem,
+    kind,
+    numericAnswer,
+    options,
+    answerKeys,
+    explanation,
+    sourceExam,
+    sourceYear,
+    parsedSourceYear,
+    sourceShift,
+    sourceLabel,
+    parsedTags,
+  ])
 
   const submitQuestion = useCallback(
     async (addAnother = false) => {
@@ -485,6 +595,26 @@ export function QuestionForm({
         return
       }
 
+      const normalizedMeta = normalizeQuestionMetadata({
+        source: {
+          isPyq,
+          exam: sourceExam,
+          year:
+            parsedSourceYear !== null && Number.isInteger(parsedSourceYear)
+              ? parsedSourceYear
+              : null,
+          shift: sourceShift,
+          label: sourceLabel,
+        },
+        tags: parsedTags,
+      })
+      const shouldIncludeSource = Boolean(
+        hasInitialMetadata || normalizedMeta.source
+      )
+      const shouldIncludeTags = Boolean(
+        hasInitialMetadata || normalizedMeta.tags
+      )
+
       const payload = {
         stem: hasRichContent(stem) ? stem.trim() : "",
         kind: kind as (typeof KIND_OPTIONS)[number]["value"],
@@ -502,6 +632,8 @@ export function QuestionForm({
         numericAnswer: kind === "NUMERIC" ? Number(numericAnswer) : null,
         textAnswer: null,
         explanation: hasRichContent(explanation) ? explanation.trim() : null,
+        ...(shouldIncludeSource ? { source: normalizedMeta.source ?? null } : {}),
+        ...(shouldIncludeTags ? { tags: normalizedMeta.tags ?? [] } : {}),
         targets: targets.map((target) => ({
           blockId: target.blockId,
           weight: target.weight,
@@ -631,6 +763,13 @@ export function QuestionForm({
               setTextAnswer("")
               setExplanation("")
               setTargets([])
+              setIsPyq(false)
+              setSourceExam("")
+              setSourceYear("")
+              setSourceShift("")
+              setSourceLabel("")
+              setTagsInput("")
+              setShowSourceTags(false)
               if (!context) setShowExplanation(false)
               setSubmitAttempted(false)
               setIdempotencyKey(createIdempotencyKey())
@@ -678,6 +817,14 @@ export function QuestionForm({
       numericAnswer,
       explanation,
       targets,
+      isPyq,
+      sourceExam,
+      sourceYear,
+      parsedSourceYear,
+      sourceShift,
+      sourceLabel,
+      parsedTags,
+      hasInitialMetadata,
       idempotencyKey,
       validate,
       workspaceSlug,
@@ -1024,6 +1171,183 @@ export function QuestionForm({
                 })}
               </div>
             ) : null}
+            <div className="rounded-xl border border-border bg-muted/20">
+              <button
+                type="button"
+                className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-4 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                aria-expanded={showSourceTags}
+                aria-controls="question-source-tags-region"
+                onClick={() => setShowSourceTags((open) => !open)}
+              >
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <TagIcon
+                    className="size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span className="text-sm font-medium">
+                    Source &amp; Tags{" "}
+                    <span className="font-normal text-muted-foreground">
+                      (optional)
+                    </span>
+                  </span>
+                  {previewSourceBadge ? (
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        "h-auto py-0.5 text-xs whitespace-normal",
+                        isPyq
+                          ? "border-brand-amber-line bg-brand-amber-soft text-brand-amber-ink"
+                          : "text-muted-foreground"
+                      )}
+                    >
+                      {previewSourceBadge}
+                    </Badge>
+                  ) : null}
+                  {parsedTags.length > 0 ? (
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {parsedTags.length}{" "}
+                      {parsedTags.length === 1 ? "tag" : "tags"}
+                    </span>
+                  ) : null}
+                </span>
+                {showSourceTags ? (
+                  <ChevronUpIcon
+                    className="size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ChevronDownIcon
+                    className="size-4 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+              <div
+                id="question-source-tags-region"
+                hidden={!showSourceTags}
+                className="border-t border-border p-4"
+              >
+                <FieldGroup className="gap-4">
+                  <div className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2">
+                    <div className="min-w-0">
+                      <label
+                        htmlFor="question-is-pyq"
+                        className="text-sm font-medium"
+                      >
+                        Previous Year Question (PYQ)
+                      </label>
+                      <p className="text-xs text-muted-foreground">
+                        Mark official past-paper questions for easy filtering.
+                      </p>
+                    </div>
+                    <Switch
+                      id="question-is-pyq"
+                      checked={isPyq}
+                      onCheckedChange={(checked) => setIsPyq(Boolean(checked))}
+                    />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="question-source-exam">
+                        Exam
+                      </FieldLabel>
+                      <Input
+                        id="question-source-exam"
+                        value={sourceExam}
+                        onChange={(event) => setSourceExam(event.target.value)}
+                        maxLength={QUESTION_SOURCE_EXAM_MAX}
+                        placeholder="e.g., GATE CSIT"
+                        className="h-11 bg-background"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="question-source-year">
+                        Year
+                      </FieldLabel>
+                      <Input
+                        id="question-source-year"
+                        type="number"
+                        inputMode="numeric"
+                        min={QUESTION_SOURCE_YEAR_MIN}
+                        max={QUESTION_SOURCE_YEAR_MAX}
+                        value={sourceYear}
+                        onChange={(event) => setSourceYear(event.target.value)}
+                        placeholder="e.g., 2024"
+                        className="h-11 bg-background"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="question-source-shift">
+                        Shift / Set
+                      </FieldLabel>
+                      <Input
+                        id="question-source-shift"
+                        value={sourceShift}
+                        onChange={(event) => setSourceShift(event.target.value)}
+                        maxLength={QUESTION_SOURCE_SHIFT_MAX}
+                        placeholder="e.g., Set 1"
+                        className="h-11 bg-background"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="question-source-label">
+                        Source label
+                      </FieldLabel>
+                      <Input
+                        id="question-source-label"
+                        value={sourceLabel}
+                        onChange={(event) => setSourceLabel(event.target.value)}
+                        maxLength={QUESTION_SOURCE_LABEL_MAX}
+                        placeholder="e.g., GO Classes Quiz 4"
+                        className="h-11 bg-background"
+                      />
+                    </Field>
+                  </div>
+                  <Field>
+                    <FieldLabel htmlFor="question-tags">Tags</FieldLabel>
+                    <Input
+                      id="question-tags"
+                      value={tagsInput}
+                      onChange={(event) => setTagsInput(event.target.value)}
+                      placeholder="e.g., algorithms, dp, graphs"
+                      className="h-11 bg-background"
+                    />
+                    <FieldDescription>
+                      Comma-separated lowercase tags ({parsedTags.length} /{" "}
+                      {QUESTION_TAGS_MAX_COUNT}, max {QUESTION_TAG_MAX_LENGTH}{" "}
+                      chars each).
+                    </FieldDescription>
+                    {parsedTags.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {parsedTags.map((tag) => (
+                          <Badge
+                            key={tag}
+                            variant="secondary"
+                            className="h-auto gap-1 bg-muted py-0.5 pr-1 font-normal text-muted-foreground"
+                          >
+                            <span>{tag}</span>
+                            <button
+                              type="button"
+                              aria-label={`Remove tag ${tag}`}
+                              className="flex size-5 items-center justify-center rounded-full hover:bg-background"
+                              onClick={() =>
+                                setTagsInput(
+                                  parsedTags
+                                    .filter((candidate) => candidate !== tag)
+                                    .join(", ")
+                                )
+                              }
+                            >
+                              <XIcon className="size-3" aria-hidden="true" />
+                            </button>
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : null}
+                  </Field>
+                </FieldGroup>
+              </div>
+            </div>
           </section>
           <section
             aria-labelledby="question-stem-label"

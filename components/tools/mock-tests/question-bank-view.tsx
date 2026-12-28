@@ -46,6 +46,7 @@ import {
 import { PaginationControls } from "@/components/shared/pagination-controls"
 import { FilterSelectField } from "@/components/shared/filter-select-field"
 import { QuestionMetadata, QuestionStem } from "./questions/question-view"
+import { QuestionSourceTags } from "./questions/question-source-tags"
 import { QuestionInspectionView } from "./questions/question-inspection-view"
 import { QuestionCard } from "./questions/question-card"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
@@ -78,6 +79,11 @@ const usageOptions = [
   { value: "ALL", label: "All questions" },
   { value: "REUSED", label: "Used in papers" },
   { value: "UNUSED", label: "Not used yet" },
+]
+const pyqOptions = [
+  { value: "ALL", label: "All sources" },
+  { value: "PYQ", label: "PYQs only" },
+  { value: "NON_PYQ", label: "Non-PYQ" },
 ]
 const sortOptions = [
   { value: "newest", label: "Newest first" },
@@ -115,6 +121,8 @@ export function QuestionBankView({
     type: typeFilter,
     difficulty: difficultyFilter,
     usage: usageFilter,
+    pyq: pyqFilter,
+    tag: tagFilter,
     sort: sortBy,
   } = pageData.filters
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
@@ -122,9 +130,11 @@ export function QuestionBankView({
   const stats = pageData.stats
   const filteredQuestions = bank
   const filterCount =
-    [typeFilter, difficultyFilter, usageFilter].filter(
+    [typeFilter, difficultyFilter, usageFilter, pyqFilter].filter(
       (value) => value !== "ALL"
-    ).length + (sortBy !== "newest" ? 1 : 0)
+    ).length +
+    (tagFilter ? 1 : 0) +
+    (sortBy !== "newest" ? 1 : 0)
   const hasActiveFilters = Boolean(query.trim()) || filterCount > 0
   function navigate(changes: Record<string, string>, resetPage = true) {
     const params = new URLSearchParams(searchParams.toString())
@@ -381,6 +391,15 @@ export function QuestionBankView({
               items={difficultyOptions}
               onChange={(value) => navigate({ difficulty: value })}
             />
+            <FilterSelectField
+              density="compact"
+              disabled={pending}
+              id={id + "-pyq"}
+              label="Source"
+              value={pyqFilter}
+              items={pyqOptions}
+              onChange={(value) => navigate({ pyq: value })}
+            />
             <div className="col-span-2 min-w-0 lg:col-span-1">
               <FilterSelectField
                 density="compact"
@@ -393,7 +412,18 @@ export function QuestionBankView({
               />
             </div>
             {hasActiveFilters ? (
-              <div className="col-span-2 flex items-end lg:col-span-1">
+              <div className="col-span-2 flex flex-wrap items-end gap-2 lg:col-span-4">
+                {tagFilter ? (
+                  <Button
+                    variant="outline"
+                    className="h-11 sm:h-9"
+                    onClick={() => navigate({ tag: "" })}
+                    aria-label={`Clear tag filter ${tagFilter}`}
+                  >
+                    Tag: {tagFilter}
+                    <XIcon data-icon="inline-end" aria-hidden="true" />
+                  </Button>
+                ) : null}
                 <Button
                   variant="ghost"
                   className="h-11 sm:h-9"
@@ -470,6 +500,10 @@ export function QuestionBankView({
                                 : `Level ${item.difficulty}`}
                             </span>
                           </div>
+                          <QuestionSourceTags
+                            metadata={item.metadata}
+                            maxTags={3}
+                          />
                           {!expanded ? (
                             <QuestionStem
                               stem={item.stem}

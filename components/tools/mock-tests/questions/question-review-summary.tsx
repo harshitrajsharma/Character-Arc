@@ -9,6 +9,7 @@ import {
   QuestionSummary,
   QuestionStem,
 } from "./question-view"
+import { QuestionSourceTags } from "./question-source-tags"
 import {
   isChoiceKind,
   type QuestionAllocation,
@@ -70,6 +71,7 @@ export function QuestionReviewSummary({
   awardedMarks,
   timeLabel,
   expanded,
+  sourceTags,
 }: {
   question: QuestionContent
   allocation: QuestionAllocation
@@ -79,6 +81,7 @@ export function QuestionReviewSummary({
   awardedMarks: number
   timeLabel?: string
   expanded: boolean
+  sourceTags?: React.ReactNode
 }) {
   const answered =
     response.selectedKeys.length > 0 || Boolean(response.answerText.trim())
@@ -138,6 +141,11 @@ export function QuestionReviewSummary({
           </span>
         ) : null}
       </div>
+      {sourceTags !== undefined ? (
+        sourceTags
+      ) : (
+        <QuestionSourceTags metadata={question.metadata} maxTags={3} />
+      )}
       {!expanded ? (
         <dl className="grid min-w-0 gap-3 border-t border-border pt-3 sm:grid-cols-2">
           <div className="grid min-w-0 gap-1">

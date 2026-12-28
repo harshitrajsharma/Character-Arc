@@ -11,14 +11,14 @@ Character Arc is free and has **no in-app AI chat or BYOK/API-key settings** —
 
 ## Compact Mock Tests Tools
 
-- `mock_query` — read `assessment_list`, `assessment_detail`, `questions` (with agent-visible `targets` and no answer keys), `launch_url`, or `question_list`
+- `mock_query` — read `assessment_list`, `assessment_detail`, `questions` (with agent-visible `targets`, `source`, `tags`, and no answer keys), `launch_url`, or `question_list` (includes `source` and `tags`)
 - `mock_attempt_query` — read `attempt_list`, `analysis` (full graded review), or `weak_topics`
 - `mock_create_paper` — atomically create a draft test with up to 40 allocations (existing `questionId` or up to 20 inline `newQuestion` items)
 - `mock_edit_paper` — apply up to 40 ordered paper edits (`add_existing`, `create_and_add` up to 20 inline, `update_allocation`, `remove_from_paper`, `reorder`)
 - `mock_update` — true partial patch for draft config (omit to keep current values; `null` clears nullable fields; echoes updated config)
 - `mock_draft_manage` — `rename` a draft or `clone` an accessible shared test
 - `mock_question_batch` — create up to 20 standalone bank questions atomically
-- `mock_question_update` — replace a bank question's stem, options, answer key, explanation, and `targets`
+- `mock_question_update` — replace a bank question's stem, options, answer key, explanation, `targets`, `source`, and `tags`
 - `mock_validate` — run server-authoritative readiness checks (optional on the happy path)
 - `mock_publish_private` — publish an immutable private version in a **personal** workspace and return `launchUrl`
 - `mock_publish_workspace` — publish an immutable version scoped to a **shared** workspace and return `launchUrl`
@@ -73,6 +73,8 @@ Character Arc is free and has **no in-app AI chat or BYOK/API-key settings** —
 - `marks`: non-negative number, max **2 decimal places**.
 - `negativeMarks`: **`0` or negative**, max **2 decimal places** (e.g. `-0.33` for `-1/3`, `-0.67` for `-2/3`, `-0.5`, `-1`). **Never pass a positive number.**
 - `explanation`: Markdown/LaTeX worked solution shown in post-submission review (unless `revealSolutions: false` on publish).
+- `source`: optional PYQ/source provenance object (`{ isPyq?: boolean, exam?: string | null, year?: integer | null, shift?: string | null, label?: string | null }`, `year` in `1950..2100`, `exam` ≤ 80 chars, `shift` ≤ 40 chars, `label` ≤ 120 chars; pass `null` to clear on update).
+- `tags`: optional array of up to 10 trimmed lowercase tags (each 1–40 chars; duplicates removed).
 - `targets`: array of `{ blockId, weight, isPrimary? }` where `blockId` is an active agent-visible Exam Prep block UUID and `weight` is `0–100`.
 
 ## Exact `mock_query` & `mock_attempt_query` Views

@@ -1,9 +1,12 @@
+import type { QuestionMetadata } from "@/lib/tools/mock-tests/question-metadata"
+
 /** Presentation DTOs only: no repository, editor or persistence dependencies. */
 export type QuestionContent = {
   id?: string
   kind: string
   stem: string
   difficulty?: number | null
+  metadata?: QuestionMetadata
   options: ReadonlyArray<{ key: string; content: string }>
   topicTitles?: readonly string[]
 }

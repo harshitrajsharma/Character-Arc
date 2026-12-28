@@ -16,6 +16,7 @@ import {
   mockTestsConsolidatedCapabilities,
   mockTestsErgonomicsCapabilities,
   mockTestsQuestionShuffleCapabilities,
+  mockTestsQuestionTagsCapabilities,
 } from "./definitions/mock-tests/capabilities"
 import {
   examPrepAuthoringManifest,
@@ -35,6 +36,7 @@ import {
   mockTestsErgonomicsManifest,
   mockTestsManifest,
   mockTestsQuestionShuffleManifest,
+  mockTestsQuestionTagsManifest,
 } from "@/lib/tools/definitions/mock-tests/manifest"
 import { isToolPaused } from "@/lib/tools/availability"
 
@@ -44,7 +46,7 @@ const firstPartyManifests = new Map([
     examPrepSchemaErgonomicsManifest.tool.key,
     examPrepSchemaErgonomicsManifest,
   ],
-  [mockTestsErgonomicsManifest.tool.key, mockTestsErgonomicsManifest],
+  [mockTestsQuestionTagsManifest.tool.key, mockTestsQuestionTagsManifest],
 ])
 
 export function getFirstPartyToolManifest(toolKey: string) {
@@ -140,6 +142,11 @@ const releaseArtifacts = [
     capabilities: mockTestsErgonomicsCapabilities,
     handlerVersion: "1.9.0",
   },
+  {
+    manifest: mockTestsQuestionTagsManifest,
+    capabilities: mockTestsQuestionTagsCapabilities,
+    handlerVersion: "1.10.0",
+  },
 ] satisfies TrustedToolRelease[]
 
 export type TrustedToolRelease = {
@@ -186,6 +193,13 @@ const REVIEWED_RELEASE_TRANSITIONS: Readonly<
     ["1.6.0", "1.9.0"],
     ["1.7.0", "1.9.0"],
     ["1.8.0", "1.9.0"],
+    ["1.4.0", "1.10.0"],
+    ["1.4.1", "1.10.0"],
+    ["1.5.0", "1.10.0"],
+    ["1.6.0", "1.10.0"],
+    ["1.7.0", "1.10.0"],
+    ["1.8.0", "1.10.0"],
+    ["1.9.0", "1.10.0"],
   ],
   "core.exam-prep": [
     ["1.12.0", "1.14.0"],

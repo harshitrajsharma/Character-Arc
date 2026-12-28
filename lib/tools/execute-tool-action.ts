@@ -719,6 +719,12 @@ handlers.set("core.mock-tests@1.9.0:assessment.get-detail", {
   handlerVersion: executeMockTestsAssessmentGetDetail.handlerVersion,
   execute: executeMockTestsAssessmentGetDetail.execute,
 })
+for (const [key, binding] of [...handlers.entries()]) {
+  if (key.startsWith("core.mock-tests@1.9.0:")) {
+    const actionKey = key.slice("core.mock-tests@1.9.0:".length)
+    handlers.set(`core.mock-tests@1.10.0:${actionKey}`, binding)
+  }
+}
 
 type ConsolidatedDispatchRoute = {
   discriminator: "view" | "entity" | "target" | "operation"

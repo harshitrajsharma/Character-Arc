@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils"
 import { QuestionView } from "./questions/question-view"
 import { QuestionCard } from "./questions/question-card"
 import { QuestionReviewSummary } from "./questions/question-review-summary"
+import { QuestionSourceTags } from "./questions/question-source-tags"
 import { formatDuration } from "@/lib/tools/mock-tests/kind-labels"
 import type { AnalysisQuestionRow } from "@/lib/tools/definitions/mock-tests/calculations/analysis"
 
@@ -389,6 +390,12 @@ export function AnalysisReviewList({
                         question.timeSpentSeconds !== null
                           ? formatDuration(question.timeSpentSeconds)
                           : undefined
+                      }
+                      sourceTags={
+                        <QuestionSourceTags
+                          metadata={question.metadata}
+                          maxTags={3}
+                        />
                       }
                       expanded={isExpanded}
                     />

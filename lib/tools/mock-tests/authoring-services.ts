@@ -9,6 +9,13 @@ import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { activeExamPrepBlock, assertAssessmentStudyContext } from "../exam-prep/assessment-study-validation"
 import { lockAssessmentPaper, requireUnusedPaper } from "./paper-lock"
 import { readPublishedQuestion } from "./publication"
+import {
+  mergeQuestionMetadata,
+  normalizeQuestionMetadata,
+  readQuestionMetadata,
+  validateQuestionMetadataFields,
+  type QuestionSourceMeta,
+} from "./question-metadata"
 import { equivalentQuestionRevision } from "./question-revision"
 import { REVISION_CONFLICT_MESSAGE } from "./revision-conflict"
 
@@ -50,6 +57,8 @@ export type QuestionPayload = {
   numericAnswer?: number | null
   textAnswer?: string | null
   explanation?: string | null
+  source?: QuestionSourceMeta | null
+  tags?: string[]
   targets?: Array<{ blockId: string; weight?: number; isPrimary?: boolean }>
 }
 
@@ -267,6 +276,10 @@ export function validateQuestionPayload(payload: QuestionPayload): void {
     targets.map((target) => target.blockId),
     "targets"
   )
+  validateQuestionMetadataFields({
+    source: payload.source,
+    tags: payload.tags,
+  })
 
   for (const target of targets) {
     if (
@@ -505,7 +518,10 @@ export async function createBankQuestion(
       status: "PUBLISHED",
       stem: payload.stem,
       difficulty: payload.difficulty ?? null,
-      metadata: {},
+      metadata: normalizeQuestionMetadata({
+        source: payload.source,
+        tags: payload.tags,
+      }) as Prisma.InputJsonValue,
       publishedAt: new Date(),
     },
   })
@@ -543,6 +559,7 @@ export async function updateBankQuestion(
       id: true,
       kind: true,
       stem: true,
+      metadata: true,
       options: {
         orderBy: { position: "asc" },
         select: { id: true, key: true, content: true, position: true },
@@ -612,12 +629,22 @@ export async function updateBankQuestion(
     effectivePayload = { ...payload, ...previousContent }
   }
 
+  const shouldUpdateMetadata =
+    payload.source !== undefined || payload.tags !== undefined
+  const nextMetadata = shouldUpdateMetadata
+    ? (mergeQuestionMetadata(existing.metadata, {
+        source: payload.source,
+        tags: payload.tags,
+      }) as Prisma.InputJsonValue)
+    : undefined
+
   await tx.question.update({
     where: { id: questionId },
     data: {
       kind: effectivePayload.kind as QuestionKind,
       stem: effectivePayload.stem,
       difficulty: payload.difficulty ?? null,
+      ...(nextMetadata !== undefined ? { metadata: nextMetadata } : {}),
     },
   })
   await replaceQuestionContent(tx, {
@@ -2120,6 +2147,7 @@ export async function validateAssessmentReadinessService(
           kind: true,
           stem: true,
           difficulty: true,
+          metadata: true,
           options: {
             orderBy: { position: "asc" },
             select: { id: true, key: true, content: true, position: true },
@@ -2304,6 +2332,7 @@ export async function validateAssessmentReadinessService(
           kind: row.question.kind,
           stem: row.question.stem,
           difficulty: row.question.difficulty,
+          metadata: readQuestionMetadata(row.question.metadata),
           options: row.question.options,
           solution: {
             numericAnswer,

@@ -75,6 +75,7 @@ export default async function EditQuestionPage({
           stem: question.stem,
           kind: question.kind,
           difficulty: question.difficulty,
+          metadata: question.metadata,
           options: question.options,
           answerKeys: question.answerKeys,
           numericAnswer: question.numericAnswer,

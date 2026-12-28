@@ -26,6 +26,10 @@ import {
   publicationAllowsCloning,
   readPublishedQuestion,
 } from "@/lib/tools/mock-tests/publication"
+import {
+  readQuestionMetadata,
+  type QuestionMetadata,
+} from "@/lib/tools/mock-tests/question-metadata"
 import { scrambleQuestionsBySection } from "@/lib/tools/mock-tests/attempt-shuffle"
 import {
   isDrillAssessment,
@@ -148,6 +152,7 @@ export type QuestionBankItem = {
   stem: string
   difficulty: number | null
   status: "draft" | "published" | "archived"
+  metadata?: QuestionMetadata
   options: Array<{ key: string; content: string }>
   answerKeys: string[]
   numericAnswer: number | null
@@ -1179,6 +1184,7 @@ export const getAttemptAnalysis = cache(
                 kind: true,
                 stem: true,
                 difficulty: true,
+                metadata: true,
                 options: {
                   orderBy: { position: "asc" },
                   select: { id: true, key: true, content: true },
@@ -1288,6 +1294,12 @@ export const getAttemptAnalysis = cache(
       const sectionTitle = sectionKey
         ? (sectionTitleByKey.get(sectionKey) ?? sectionKey)
         : null
+      const metadata =
+        pub?.metadata !== undefined
+          ? readQuestionMetadata(pub.metadata)
+          : readQuestionMetadata(
+              (response.question as { metadata?: unknown }).metadata
+            )
 
       return {
         questionId: question.id,
@@ -1297,6 +1309,7 @@ export const getAttemptAnalysis = cache(
         kind: question.kind as QuestionKind,
         stem: question.stem,
         difficulty: question.difficulty,
+        metadata,
         marks: toNumber(config?.marks ?? null) ?? 0,
         negativeMarks: toNumber(config?.negativeMarks ?? null) ?? 0,
         options: question.options.map((option) => ({
@@ -1404,6 +1417,7 @@ export type QuestionDetail = {
   stem: string
   difficulty: number | null
   status: "draft" | "published" | "archived"
+  metadata?: QuestionMetadata
   options: Array<{ key: string; content: string; position: number }>
   answerKeys: string[]
   numericAnswer: number | null
@@ -1441,6 +1455,7 @@ export const getQuestionDetail = cache(
         kind: true,
         stem: true,
         difficulty: true,
+        metadata: true,
         status: true,
         createdAt: true,
         updatedAt: true,
@@ -1477,6 +1492,7 @@ export const getQuestionDetail = cache(
       kind: question.kind as QuestionKind,
       stem: question.stem,
       difficulty: question.difficulty,
+      metadata: readQuestionMetadata(question.metadata),
       status: question.status.toLowerCase() as QuestionDetail["status"],
       options: question.options.map((option) => ({
         key: option.key,

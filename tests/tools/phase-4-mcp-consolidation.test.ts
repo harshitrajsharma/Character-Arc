@@ -248,7 +248,7 @@ const ATTEMPT_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 const QUESTION_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 
 const examRelease117 = getTrustedToolRelease("core.exam-prep", "1.17.0")!
-const mockRelease190 = getTrustedToolRelease("core.mock-tests", "1.9.0")!
+const mockRelease1100 = getTrustedToolRelease("core.mock-tests", "1.10.0")!
 
 let allowAccessBlocks = new Set<string>()
 let allowLegacyReplayLookup = false
@@ -300,7 +300,7 @@ const txMock = {
     ],
     findUnique: async ({ where }: { where: { id: string } }) => {
       const release =
-        where.id === EXAM_INST_ID ? examRelease117 : mockRelease190
+        where.id === EXAM_INST_ID ? examRelease117 : mockRelease1100
       const toolKey = release.manifest.tool.key
       return {
         id: where.id,

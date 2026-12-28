@@ -4,6 +4,7 @@ import {
   NUMERIC_ABSOLUTE_TOLERANCE,
   NUMERIC_RELATIVE_TOLERANCE,
 } from "@/lib/tools/definitions/mock-tests/calculations/scoring"
+import { readQuestionMetadata } from "./question-metadata"
 
 const versionQuestionSchema = z.object({
   id: z.uuid(),
@@ -16,6 +17,7 @@ const versionQuestionSchema = z.object({
   ]),
   stem: z.string(),
   difficulty: z.number().nullable(),
+  metadata: z.unknown().optional(),
   options: z.array(
     z.object({
       id: z.uuid(),
@@ -81,6 +83,7 @@ export async function publishAssessmentVersion(
               kind: true,
               stem: true,
               difficulty: true,
+              metadata: true,
               options: {
                 orderBy: { position: "asc" },
                 select: { id: true, key: true, content: true, position: true },
@@ -139,6 +142,7 @@ export async function publishAssessmentVersion(
       kind: question.kind,
       content: readPublishedQuestion({
         ...question,
+        metadata: readQuestionMetadata(question.metadata),
         solution: question.solution && {
           ...question.solution,
           numericAnswer: question.solution.numericAnswer?.toNumber() ?? null,
@@ -147,7 +151,7 @@ export async function publishAssessmentVersion(
           blockId,
           weight: weight.toNumber(),
         })),
-      }),
+      }) as Prisma.InputJsonValue,
     })),
   })
   return version.id

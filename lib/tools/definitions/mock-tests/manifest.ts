@@ -2414,3 +2414,115 @@ export const mockTestsErgonomicsManifest = parseToolManifest({
     },
   ],
 })
+
+// ─── Question PYQ / Source Provenance & Tags (1.10.0) ────────────────────────
+
+const questionSourceSchemaV1100 = {
+  type: ["object", "null"] as const,
+  additionalProperties: false,
+  description:
+    "Optional PYQ or source provenance metadata (pass null to clear on update).",
+  properties: {
+    isPyq: {
+      type: "boolean",
+      description:
+        "True when this question is a Previous Year Question (PYQ).",
+    },
+    exam: {
+      type: ["string", "null"] as const,
+      maxLength: 80,
+      description:
+        "Optional exam name (max 80 chars, e.g. 'GATE CSIT', 'GATE DA', 'IBPS PO').",
+    },
+    year: {
+      type: ["integer", "null"] as const,
+      minimum: 1950,
+      maximum: 2100,
+      description: "Optional exam year (integer 1950–2100, e.g. 2024).",
+    },
+    shift: {
+      type: ["string", "null"] as const,
+      maxLength: 40,
+      description:
+        "Optional paper shift or set label (max 40 chars, e.g. 'Set 1', 'Shift 2').",
+    },
+    label: {
+      type: ["string", "null"] as const,
+      maxLength: 120,
+      description:
+        "Optional free-form source label (max 120 chars, e.g. 'GO Classes Quiz 4', 'AI Practice').",
+    },
+  },
+}
+
+const questionTagsSchemaV1100 = {
+  type: "array",
+  maxItems: 10,
+  description:
+    "Optional question tags (up to 10 trimmed lowercase strings, 1–40 chars each; duplicates removed).",
+  items: {
+    type: "string",
+    minLength: 1,
+    maxLength: 40,
+  },
+}
+
+const questionMetadataPropertiesV1100 = {
+  source: questionSourceSchemaV1100,
+  tags: questionTagsSchemaV1100,
+}
+
+export const mockTestsQuestionTagsManifest = parseToolManifest({
+  ...structuredClone(mockTestsErgonomicsManifest),
+  release: {
+    version: "1.10.0",
+    schemaVersion: 1,
+  },
+  actions: structuredClone(mockTestsErgonomicsManifest.actions).map(
+    (action) => {
+      const properties = action.inputSchema.properties as Record<
+        string,
+        unknown
+      >
+      if (action.key === "question.create-batch") {
+        const itemsProp = properties.items as {
+          items: { properties: Record<string, unknown> }
+        }
+        itemsProp.items.properties = {
+          ...itemsProp.items.properties,
+          ...questionMetadataPropertiesV1100,
+        }
+      } else if (action.key === "question.update") {
+        action.inputSchema.properties = {
+          ...properties,
+          ...questionMetadataPropertiesV1100,
+        }
+      } else if (action.key === "assessment.create-with-questions") {
+        const itemsProp = properties.items as {
+          items: {
+            properties: {
+              newQuestion: { properties: Record<string, unknown> }
+            }
+          }
+        }
+        itemsProp.items.properties.newQuestion.properties = {
+          ...itemsProp.items.properties.newQuestion.properties,
+          ...questionMetadataPropertiesV1100,
+        }
+      } else if (action.key === "assessment.apply-paper-changes") {
+        const opsProp = properties.operations as {
+          items: {
+            properties: {
+              question: { properties: Record<string, unknown> }
+            }
+          }
+        }
+        opsProp.items.properties.question.properties = {
+          ...opsProp.items.properties.question.properties,
+          ...questionMetadataPropertiesV1100,
+        }
+      }
+      return action
+    }
+  ),
+})
