@@ -193,9 +193,25 @@ mock.module("@/lib/prisma", () => ({
         },
       ],
     },
+    progressEvidence: {
+      findMany: async () => [],
+    },
+    questionPracticeLog: {
+      findMany: async () => [],
+    },
+    blockRelation: {
+      findMany: async () => [],
+    },
     block: {
-      findMany: async (args: { take?: number }) => {
-        queryLog.examTake = args.take ?? null
+      findMany: async (args: {
+        take?: number
+        where?: { blockType?: { key?: string } }
+      }) => {
+        if (args.take === 6) {
+          queryLog.examTake = args.take
+        } else {
+          return []
+        }
         return [
           {
             id: "exam-1",
@@ -223,7 +239,11 @@ mock.module("@/lib/prisma", () => ({
       },
     },
     attempt: {
-      findMany: async (args: { take?: number }) => {
+      findMany: async (args: {
+        take?: number
+        where?: { status?: string | { in?: string[] } }
+      }) => {
+        if (args.where?.status !== "EVALUATED") return []
         queryLog.attemptTake = args.take ?? null
         return [
           {
@@ -259,7 +279,11 @@ mock.module("@/lib/prisma", () => ({
       findFirst: async () => null,
     },
     testRecord: {
-      findMany: async (args: { take?: number }) => {
+      findMany: async (args: {
+        take?: number
+        where?: { OR?: unknown }
+      }) => {
+        if (args.where?.OR) return []
         queryLog.testRecordTake = args.take ?? null
         return [
           {

@@ -58,6 +58,7 @@ describe("Phase 1 capability and release integrity", () => {
       ["1.9.0", 37],
       ["1.10.0", 37],
       ["1.11.0", 39],
+      ["1.12.0", 39],
     ])
     const consolidatedCaps = artifacts
       .filter(({ manifest }) =>
@@ -70,18 +71,19 @@ describe("Phase 1 capability and release integrity", () => {
           "1.9.0",
           "1.10.0",
           "1.11.0",
+          "1.12.0",
         ].includes(manifest.release.version)
       )
       .flatMap(({ capabilities }) => Object.values(capabilities))
     expect(
       consolidatedCaps.filter((action) => action.legacyOAuth === "read")
-    ).toHaveLength(53)
+    ).toHaveLength(66)
     expect(
       consolidatedCaps.filter((action) => action.legacyOAuth === "write")
-    ).toHaveLength(34)
+    ).toHaveLength(42)
     expect(
       consolidatedCaps.filter((action) => action.legacyDeveloperKey)
-    ).toHaveLength(242)
+    ).toHaveLength(306)
     const release116 = artifacts.find(
       ({ manifest }) =>
         manifest.tool.key === "core.exam-prep" &&
@@ -292,8 +294,12 @@ describe("Phase 1 capability and release integrity", () => {
       "title",
     ])
     const caps = artifacts
-      .filter(({ manifest }) =>
-        ["1.12.0", "1.4.0"].includes(manifest.release.version)
+      .filter(
+        ({ manifest }) =>
+          (manifest.tool.key === "core.exam-prep" &&
+            manifest.release.version === "1.12.0") ||
+          (manifest.tool.key === "core.mock-tests" &&
+            manifest.release.version === "1.4.0")
       )
       .flatMap(({ capabilities }) => Object.values(capabilities))
     expect(caps.filter((action) => action.legacyOAuth === "read")).toHaveLength(

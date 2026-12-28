@@ -26,7 +26,7 @@ Character Arc is free and has **no in-app AI chat or BYOK/API-key settings** —
 - `mock_attempt_abandon` — abandon an in-progress attempt without grading
 - `mock_delete` — archive an inactive assessment or bank question while retaining history
 - `practice_create_session` — create an untimed **Practice Room** session (`AGENT`-sourced, never creates an `Assessment` or `Attempt`) from explicit `questionIds` or multi-subject `blockIds` + `pyq`/`tags`/`historyStatus` filters; returns `launchUrl`
-- `practice_query` — read `insights` (summary, unified `weakTopics`, `recurringMisses`), `session_list`, or `session_detail` (never exposes unchecked answer keys)
+- `practice_query` — read `insights` (summary, unified `weakTopics`, `recurringMisses`), `session_list`, `session_detail` (never exposes unchecked answer keys), or `recent_activity` (streaks, daily breakdown, touched/stale topics, recent attempts)
 
 ## Minimum-Call Workflows
 
@@ -64,7 +64,7 @@ Character Arc is free and has **no in-app AI chat or BYOK/API-key settings** —
 
 ### 5. Daily Mixed Practice Sessions (Practice Room — Untimed, No Mock/Attempt Pollution)
 
-1. Call `practice_query` (`view: "insights"`, optional `days` / `blockIds`) to inspect practice accuracy, unified `weakTopics` (combining Mock Tests + Practice Room), and `recurringMisses`.
+1. Call `practice_query` (`view: "recent_activity"`, optional `date` `"YYYY-MM-DD"`, `month` `"YYYY-MM"`, `fromDate`/`toDate` inclusive range <=366d, `days` 1–366 default 14, `kind` `"all" | "learning" | "revision" | "practice" | "test"`, `limit` 1–200 default 50) for `range`, `streak`, `totals`, `dailyBreakdown`, exact `events` (`totalEvents`, `hasMore`), recently touched topics, stale topics ordered by oldest `lastPracticedAt`, and recent attempts — or `view: "insights"` for unified `weakTopics` and `recurringMisses`.
 2. Call `exam_query` (`view: "exam_list"` → `exam_context` → `subject_context`) to get agent-visible subject/chapter/topic UUIDs (`blockIds` automatically expand parent subjects/chapters to descendant topics).
 3. Call `practice_create_session` with a clear `title`, optional coaching `note`, and either:
    - Explicit `questionIds` (1–50, e.g. from `recurringMisses`), OR

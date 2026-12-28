@@ -30,6 +30,10 @@ import {
   parseProgressApplyInput,
 } from "./exam-prep/progress-authoring"
 import {
+  appendExamPrepActivityEvidence,
+  type ExamPrepActivityEntry,
+} from "./exam-prep/activity-log"
+import {
   applyExamPrepSyllabusInTransaction,
   parseSyllabusApplyInput,
 } from "./exam-prep/syllabus-authoring"
@@ -1942,6 +1946,11 @@ async function executeExamPrepTopicProgressMutation(args: {
     properties: Record<string, unknown>,
     now: Date
   ) => Record<string, unknown>
+  buildActivityEntry?: (
+    prevProperties: Record<string, unknown>,
+    nextProperties: Record<string, unknown>,
+    topicTitle: string
+  ) => Omit<ExamPrepActivityEntry, "topicId"> | null
 }): Promise<ToolActionResult> {
   const actorId = args.principal.actorId
   if (!actorId) {
@@ -2025,6 +2034,20 @@ async function executeExamPrepTopicProgressMutation(args: {
         ])
         if (updateResult.count !== 1) throw new Error("Topic not found.")
 
+        const activity = args.buildActivityEntry?.(
+          properties,
+          nextProperties,
+          block.title
+        )
+        if (activity) {
+          await appendExamPrepActivityEvidence(tx, {
+            workspaceId: args.input.workspaceId,
+            userId: actorId,
+            occurredAt: now,
+            entries: [{ topicId: args.topicId, ...activity }],
+          })
+        }
+
         const output = {
           rootBlockId: args.topicId,
           createdBlockIds: [],
@@ -2094,6 +2117,10 @@ export async function executeExamPrepTopicSetLearning(
           : null,
       }
     },
+    buildActivityEntry: (prev, next, topicTitle) =>
+      next.learningStatus === true && prev.learningStatus !== true
+        ? { topicTitle, stage: "learning", delta: 1 }
+        : null,
   })
 }
 
@@ -2147,6 +2174,16 @@ export async function executeExamPrepTopicSetProgress(
           : {}),
       }
     },
+    buildActivityEntry: (prev, _next, topicTitle) => {
+      const prevCount = Number(prev[progressField] ?? 0)
+      return actionInput.count > prevCount
+        ? {
+            topicTitle,
+            stage: actionInput.stage,
+            delta: actionInput.count - prevCount,
+          }
+        : null
+    },
   })
 }
 
@@ -2184,6 +2221,22 @@ export function createExamPrepTopicRecordEventExecutor(
           ...(eventField === "practiceCount"
             ? { lastPracticed: recordedAt }
             : {}),
+        }
+      },
+      buildActivityEntry: (_prev, _next, topicTitle) => {
+        const stage =
+          eventField === "revisionCount"
+            ? "revision"
+            : eventField === "practiceCount"
+              ? "practice"
+              : "test"
+        const note =
+          typeof actionInput.note === "string" ? actionInput.note : null
+        return {
+          topicTitle,
+          stage,
+          delta: 1,
+          note,
         }
       },
     })

@@ -1,5 +1,5 @@
 // @ts-expect-error Bun supplies this module at test runtime.
-import { describe, expect, test } from "bun:test"
+import { describe, expect, mock, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import WorkspaceLoading from "@/app/(app)/workspace/[workspaceSlug]/loading"
 import { ExamHorizonCard } from "@/components/workspace/exam-horizon-card"
@@ -7,7 +7,11 @@ import { ReadyTestsCard } from "@/components/workspace/ready-tests-card"
 import { TestTrajectoryCard } from "@/components/workspace/test-trajectory-card"
 import { UpcomingTestsCard } from "@/components/workspace/upcoming-tests-card"
 import { WorkspaceCockpitHeader } from "@/components/workspace/workspace-cockpit-header"
-import { WorkspaceHomeView } from "@/components/workspace/workspace-home"
+
+mock.module("server-only", () => ({}))
+const { WorkspaceHomeView } = await import(
+  "@/components/workspace/workspace-home"
+)
 import {
   buildExamHorizonSummary,
   computeTrajectoryStats,

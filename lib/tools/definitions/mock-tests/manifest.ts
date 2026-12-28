@@ -2706,3 +2706,87 @@ export const mockTestsPracticeRoomManifest = parseToolManifest({
     },
   ],
 })
+
+// ─── Study Timeline & Recent Activity Read View (1.12.0) ─────────────────────
+
+const mockTestsRecentActivityActions = structuredClone(
+  mockTestsPracticeRoomManifest.actions
+).map((action) => {
+  if (action.key !== "practice.query") return action
+  const props = action.inputSchema.properties as Record<string, unknown>
+  return {
+    ...action,
+    description:
+      "Query Practice Room: insights, session_list, session_detail (req sessionId; no unchecked keys), or recent_activity (date, month, fromDate/toDate <=366d, days 1–366, kind, limit <=200; streaks, totals, events & stale topics).",
+    inputSchema: {
+      ...action.inputSchema,
+      properties: {
+        ...props,
+        view: {
+          type: "string",
+          enum: [
+            "insights",
+            "session_list",
+            "session_detail",
+            "recent_activity",
+          ],
+          description:
+            "Selects read mode: insights, session_list, session_detail (req sessionId), or recent_activity (date, month, fromDate/toDate <=366d, days 1–366, kind, limit <=200).",
+        },
+        days: {
+          type: ["integer", "null"],
+          minimum: 1,
+          maximum: 366,
+          description:
+            "Rolling lookback window in days (insights default 30, recent_activity default 14, 1–366 when date/month/fromDate/toDate omitted; 1 = today).",
+        },
+        limit: {
+          type: ["integer", "null"],
+          minimum: 1,
+          maximum: 200,
+          description:
+            "Optional max rows (1–50 for insights/session_list; 1–200 default 50 for recent_activity events).",
+        },
+        date: {
+          type: ["string", "null"],
+          maxLength: 10,
+          description:
+            "Optional exact calendar day (YYYY-MM-DD in workspace timezone) for recent_activity; takes precedence over month, fromDate/toDate, and days.",
+        },
+        month: {
+          type: ["string", "null"],
+          maxLength: 7,
+          description:
+            "Optional calendar month (YYYY-MM) for recent_activity; expands to 1st–last day of month (precedence after date, before fromDate/toDate).",
+        },
+        fromDate: {
+          type: ["string", "null"],
+          maxLength: 10,
+          description:
+            "Optional inclusive start date (YYYY-MM-DD) for recent_activity custom range (max 366 days).",
+        },
+        toDate: {
+          type: ["string", "null"],
+          maxLength: 10,
+          description:
+            "Optional inclusive end date (YYYY-MM-DD) for recent_activity custom range (defaults to today when only fromDate is set).",
+        },
+        kind: {
+          type: "string",
+          enum: ["all", "learning", "revision", "practice", "test"],
+          description:
+            "Optional activity stage filter for recent_activity (all, learning, revision, practice, or test).",
+        },
+      },
+    },
+  }
+})
+
+export const mockTestsRecentActivityManifest = parseToolManifest({
+  ...structuredClone(mockTestsPracticeRoomManifest),
+  release: {
+    version: "1.12.0",
+    schemaVersion: 1,
+  },
+  actions: mockTestsRecentActivityActions,
+})

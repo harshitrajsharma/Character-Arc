@@ -29,6 +29,7 @@ import type {
 } from "@/lib/workspaces/workspace-home-cockpit"
 import { ExamHorizonCard } from "./exam-horizon-card"
 import { ReadyTestsCard } from "./ready-tests-card"
+import { StudyTimelineCard } from "./study-timeline-card"
 import { TestTrajectoryCard } from "./test-trajectory-card"
 import {
   UpcomingTestsCard,
@@ -125,8 +126,10 @@ export type WorkspaceHomeInput = Omit<
   | "scheduledTests"
   | "activeAttempt"
   | "pendingSubmission"
+  | "studyTimeline"
   | "mcpStatus"
 > & {
+  studyTimeline?: WorkspaceHomeData["studyTimeline"]
   greeting?: WorkspaceHomeData["greeting"]
   nowIso?: string
   exams: Array<HomeExamHorizonItem | MinimalLegacyExam>
@@ -529,6 +532,14 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
               <ExamHorizonCard key={exam.id} workspaceSlug={slug} exam={exam} />
             ))}
           </section>
+        ) : null}
+
+        {/* 3.5. Study Timeline (Calendar Heatmap, Streaks & Day Activity Feed) */}
+        {data.studyTimeline ? (
+          <StudyTimelineCard
+            workspaceSlug={slug}
+            initialData={data.studyTimeline}
+          />
         ) : null}
 
         {/* 4. Full-Width Unified Test Trajectory Segmented Card */}

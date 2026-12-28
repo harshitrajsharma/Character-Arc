@@ -1,7 +1,6 @@
 // @ts-expect-error Bun supplies this module at test runtime.
-import { describe, expect, test } from "bun:test"
+import { describe, expect, mock, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { WorkspaceHomeView } from "@/components/workspace/workspace-home"
 import { buildExamHorizonSummary } from "@/lib/workspaces/workspace-home-cockpit"
 import type { SubjectWithRelations } from "@/types/progressapp/domain"
 import {
@@ -15,6 +14,11 @@ import {
   isNavbarDestinationActive,
   resolveNavigationWorkspace,
 } from "@/components/navigation/navbar-data"
+
+mock.module("server-only", () => ({}))
+const { WorkspaceHomeView } = await import(
+  "@/components/workspace/workspace-home"
+)
 
 const data: WorkspaceHomeData = {
   workspace: {
@@ -38,6 +42,7 @@ const data: WorkspaceHomeData = {
   today: "2026-11-12",
   nowIso: "2026-11-12T06:00:00.000Z",
   scheduledTests: [],
+  studyTimeline: null,
   readyTests: [
     {
       id: "draft",

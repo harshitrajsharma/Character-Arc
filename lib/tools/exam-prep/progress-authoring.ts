@@ -5,6 +5,10 @@ import { agentStudyBlockWhere } from "@/lib/tools/agent-action-access"
 import type { JsonValue, ToolExecutionPrincipal } from "@/lib/tools/contracts"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
 import { serializeTopicProgress } from "@/lib/tools/exam-prep/progress/topic-progress-state"
+import {
+  appendExamPrepActivityEvidence,
+  type ExamPrepActivityEntry,
+} from "@/lib/tools/exam-prep/activity-log"
 import type { ExecuteToolActionInput } from "@/lib/tools/execute-tool-action"
 
 const setLearningItemSchema = z
@@ -180,6 +184,7 @@ export async function applyExamPrepProgressInTransaction(
     },
     select: {
       id: true,
+      title: true,
       allowAgentAccess: true,
       properties: true,
       revision: true,
@@ -245,10 +250,12 @@ export async function applyExamPrepProgressInTransaction(
     revision: number
     topicProgress: ReturnType<typeof serializeTopicProgress>
   }> = []
+  const activityEntries: ExamPrepActivityEntry[] = []
   const now = new Date()
 
   for (const item of updates) {
     const props = workingPropsByTopic.get(item.topicId)!
+    const topicTitle = blockById.get(item.topicId)?.title ?? "Topic"
     const postBatchRevision = preRevisionByTopic.get(item.topicId)! + 1
 
     switch (item.mode) {
@@ -265,6 +272,14 @@ export async function applyExamPrepProgressInTransaction(
             ? existingIso
             : now.toISOString()
           : null
+        if (learned && !wasLearned) {
+          activityEntries.push({
+            topicId: item.topicId,
+            topicTitle,
+            stage: "learning",
+            delta: 1,
+          })
+        }
         break
       }
 
@@ -283,6 +298,15 @@ export async function applyExamPrepProgressInTransaction(
           | "testCount"
         const prev = Number(props[progressField] ?? 0)
         props[progressField] = item.count
+
+        if (item.count > prev) {
+          activityEntries.push({
+            topicId: item.topicId,
+            topicTitle,
+            stage: item.stage,
+            delta: item.count - prev,
+          })
+        }
 
         if (item.stage === "revision" && item.count > prev) {
           props.lastRevised = now.toISOString()
@@ -315,6 +339,20 @@ export async function applyExamPrepProgressInTransaction(
           Math.min(currentCount + 1, 5)
         )
         props[progressField] = nextCount
+
+        const stage =
+          item.mode === "record-revision"
+            ? "revision"
+            : item.mode === "record-practice"
+              ? "practice"
+              : "test"
+        activityEntries.push({
+          topicId: item.topicId,
+          topicTitle,
+          stage,
+          delta: 1,
+          note: item.note ?? null,
+        })
 
         if (item.mode === "record-revision") {
           props.lastRevised = now.toISOString()
@@ -360,6 +398,13 @@ export async function applyExamPrepProgressInTransaction(
       )
     }
   }
+
+  await appendExamPrepActivityEvidence(tx, {
+    workspaceId,
+    userId: principal.actorId,
+    occurredAt: now,
+    entries: activityEntries,
+  })
 
   return {
     rootBlockId: updates[0].topicId,

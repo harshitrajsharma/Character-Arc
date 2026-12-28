@@ -17,6 +17,8 @@ import {
   getWorkspaceIdentity,
 } from "./workspace-access"
 import { getCandidateGreeting } from "./workspace-greeting"
+import { getStudyTimelineData } from "./study-timeline"
+import type { StudyTimelineMonthData } from "./study-timeline-model"
 import {
   buildExamHorizonSummary,
   mergeAndSortTrajectoryPoints,
@@ -62,6 +64,8 @@ export async function getWorkspaceHome(workspaceSlug: string) {
   const today = formatDateInTimeZone(now, timeZone)
   const todayUtcDate = parseIsoLocalDate(today)
 
+  const [todayYear, todayMonth] = today.split("-").map(Number)
+
   const [
     examsRaw,
     cbtAttemptsRaw,
@@ -72,6 +76,7 @@ export async function getWorkspaceHome(workspaceSlug: string) {
     scheduledTestsRaw,
     activeMcpConnections,
     profile,
+    studyTimeline,
   ] = await Promise.all([
     examPrep
       ? prisma.block.findMany({
@@ -314,6 +319,18 @@ export async function getWorkspaceHome(workspaceSlug: string) {
       where: { id: workspace.userId },
       select: { displayName: true },
     }),
+
+    hasExamPrep || hasAssessments
+      ? getStudyTimelineData(prisma, {
+          workspaceId: workspace.id,
+          workspaceSlug: workspace.slug,
+          userId: workspace.userId,
+          timeZone,
+          year: todayYear!,
+          month: todayMonth!,
+          now,
+        })
+      : Promise.resolve<StudyTimelineMonthData | null>(null),
   ])
 
   const batch =
@@ -511,6 +528,7 @@ export async function getWorkspaceHome(workspaceSlug: string) {
     readyTests,
     pendingSubmission,
     scheduledTests,
+    studyTimeline,
     mcpStatus: {
       activeConnections: activeMcpConnections,
     },

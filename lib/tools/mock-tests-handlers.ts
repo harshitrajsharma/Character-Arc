@@ -56,6 +56,7 @@ import {
   type CreatePracticeSessionInput,
 } from "./mock-tests/practice-service"
 import type { PracticeFilterInput } from "./mock-tests/practice-selection"
+import { getRecentStudyActivity } from "@/lib/workspaces/study-timeline"
 import { freezeAttempts } from "./mock-tests/submission"
 import { scheduleAssessmentWorkerWakeUp } from "./mock-tests/worker-wakeup"
 import {
@@ -3590,8 +3591,13 @@ export const executeMockTestsPracticeQuery = {
     handlerVersion: string
   ): Promise<ToolActionResult> => {
     const actionInput = input.input as {
-      view: "insights" | "session_list" | "session_detail"
+      view: "insights" | "session_list" | "session_detail" | "recent_activity"
       days?: number | null
+      date?: string | null
+      month?: string | null
+      fromDate?: string | null
+      toDate?: string | null
+      kind?: "all" | "learning" | "revision" | "practice" | "test" | null
       blockIds?: string[]
       limit?: number | null
       status?: "ACTIVE" | "COMPLETED"
@@ -3621,6 +3627,35 @@ export const executeMockTestsPracticeQuery = {
             where: { id: input.workspaceId },
             select: { slug: true },
           })
+          if (actionInput.view === "recent_activity") {
+            const profile = await tx.profile.findUnique({
+              where: { id: actorId },
+              select: { timezone: true },
+            })
+            let activity
+            try {
+              activity = await getRecentStudyActivity(tx, {
+                workspaceId: input.workspaceId,
+                workspaceSlug: workspace.slug,
+                userId: actorId,
+                timeZone: profile?.timezone ?? null,
+                days: actionInput.days ?? 14,
+                date: actionInput.date ?? null,
+                month: actionInput.month ?? null,
+                fromDate: actionInput.fromDate ?? null,
+                toDate: actionInput.toDate ?? null,
+                kind: actionInput.kind ?? "all",
+                limit: actionInput.limit ?? 50,
+                agentOnly,
+              })
+            } catch (err) {
+              throw new ToolActionExecutionError(
+                err instanceof Error ? err.message : "Invalid date parameters.",
+                "INVALID_INPUT"
+              )
+            }
+            return { data: activity as unknown as Record<string, JsonValue> }
+          }
           if (actionInput.view === "session_list") {
             const sessions = await listPracticeSessions(tx, {
               workspaceId: input.workspaceId,

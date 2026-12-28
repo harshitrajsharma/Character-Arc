@@ -256,7 +256,7 @@ const ATTEMPT_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 const QUESTION_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 
 const examRelease117 = getTrustedToolRelease("core.exam-prep", "1.17.0")!
-const mockRelease1110 = getTrustedToolRelease("core.mock-tests", "1.11.0")!
+const mockRelease1110 = getTrustedToolRelease("core.mock-tests", "1.12.0")!
 
 let allowAccessBlocks = new Set<string>()
 let allowLegacyReplayLookup = false

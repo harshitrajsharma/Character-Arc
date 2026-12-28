@@ -9,7 +9,13 @@ import { validateToolActionInput } from "@/lib/tools/action-contract"
 import {
   mockTestsPracticeRoomManifest,
   mockTestsQuestionTagsManifest,
+  mockTestsRecentActivityManifest,
 } from "@/lib/tools/definitions/mock-tests/manifest"
+import { appendExamPrepActivityEvidence } from "@/lib/tools/exam-prep/activity-log"
+import {
+  getRecentStudyActivity,
+  resolveRecentActivityWindow,
+} from "@/lib/workspaces/study-timeline"
 import {
   rebuildTopicProgressForBlocks,
   writeAttemptEvidence,
@@ -632,5 +638,451 @@ describe("Practice Room services & core.mock-tests@1.11.0 contract", () => {
     expect(html).toContain("PYQ Mixed Drill")
     expect(html).toContain("3 / 5 solved")
     expect(html).toContain(">Resume<")
+  })
+
+  test("core.mock-tests@1.12.0 validates recent_activity while leaving 1.11.0 untouched", () => {
+    expect(
+      validateToolActionInput(
+        mockTestsRecentActivityManifest,
+        "practice.query",
+        { view: "recent_activity", days: 366, kind: "revision", limit: 200 }
+      ).success
+    ).toBe(true)
+
+    expect(
+      validateToolActionInput(
+        mockTestsRecentActivityManifest,
+        "practice.query",
+        { view: "recent_activity", date: "2026-12-28", limit: 50 }
+      ).success
+    ).toBe(true)
+
+    expect(
+      validateToolActionInput(
+        mockTestsRecentActivityManifest,
+        "practice.query",
+        { view: "recent_activity", month: "2026-12", kind: "practice" }
+      ).success
+    ).toBe(true)
+
+    expect(
+      validateToolActionInput(
+        mockTestsRecentActivityManifest,
+        "practice.query",
+        {
+          view: "recent_activity",
+          fromDate: "2026-01-01",
+          toDate: "2026-12-31",
+        }
+      ).success
+    ).toBe(true)
+
+    expect(
+      validateToolActionInput(
+        mockTestsRecentActivityManifest,
+        "practice.query",
+        { view: "recent_activity", month: "2026-123" }
+      ).success
+    ).toBe(false)
+
+    expect(
+      validateToolActionInput(
+        mockTestsRecentActivityManifest,
+        "practice.query",
+        { view: "recent_activity", kind: "invalid_stage" }
+      ).success
+    ).toBe(false)
+
+    expect(
+      validateToolActionInput(
+        mockTestsRecentActivityManifest,
+        "practice.query",
+        { view: "recent_activity", days: 367 }
+      ).success
+    ).toBe(false)
+
+    expect(
+      validateToolActionInput(
+        mockTestsPracticeRoomManifest,
+        "practice.query",
+        { view: "recent_activity" }
+      ).success
+    ).toBe(false)
+  })
+
+  test("exam-prep.* ProgressEvidence rows are excluded from TopicProgress math", async () => {
+    const stored: Array<{
+      workspaceId: string
+      userId: string
+      blockId: string
+      attemptId: string | null
+      sourceType: string
+      evidenceKey: string
+      numericValue: number
+      maxValue: number | null
+      occurredAt: Date
+    }> = []
+
+    let upserted: Record<string, unknown> | null = null
+    const txStub = {
+      progressEvidence: {
+        createMany: async ({
+          data,
+        }: {
+          data: typeof stored
+        }) => {
+          stored.push(...data)
+          return { count: data.length }
+        },
+        groupBy: async ({
+          where,
+        }: {
+          where: { OR: Array<{ sourceType: string; evidenceKey: string }> }
+        }) => {
+          const allowed = new Set(
+            where.OR.map((clause) => `${clause.sourceType}:${clause.evidenceKey}`)
+          )
+          const matching = stored.filter((row) =>
+            allowed.has(`${row.sourceType}:${row.evidenceKey}`)
+          )
+          if (matching.length === 0) return []
+          return [
+            {
+              blockId: BLOCK_A,
+              _sum: {
+                numericValue: matching.reduce((s, r) => s + r.numericValue, 0),
+                maxValue: matching.reduce((s, r) => s + (r.maxValue ?? 0), 0),
+              },
+              _count: { _all: matching.length },
+              _max: { occurredAt: new Date("2026-12-28T05:00:00.000Z") },
+            },
+          ]
+        },
+      },
+      topicProgress: {
+        upsert: async ({ create }: { create: Record<string, unknown> }) => {
+          upserted = create
+          return create
+        },
+      },
+    }
+
+    await appendExamPrepActivityEvidence(txStub as never, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      occurredAt: new Date("2026-12-28T05:00:00.000Z"),
+      entries: [
+        { topicId: BLOCK_A, topicTitle: "Paging", stage: "learning", delta: 1 },
+        { topicId: BLOCK_A, topicTitle: "Paging", stage: "revision", delta: 2 },
+      ],
+    })
+    expect(stored).toHaveLength(2)
+    expect(stored.map((r) => r.evidenceKey)).toEqual([
+      "exam-prep.learning",
+      "exam-prep.revision",
+    ])
+
+    await rebuildTopicProgressForBlocks(txStub as never, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      blockIds: [BLOCK_A],
+      fallbackOccurredAt: new Date("2026-12-28T05:00:00.000Z"),
+    })
+    expect(upserted).toBeNull()
+  })
+
+  test("getRecentStudyActivity returns streaks, daily breakdown, touched/stale topics, and honors agentOnly", async () => {
+    const now = new Date("2026-12-28T12:00:00.000Z")
+    const TOPIC_PUBLIC = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    const TOPIC_HIDDEN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    const SUBJ = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+
+    const dbStub = {
+      progressEvidence: {
+        findMany: async ({
+          where,
+        }: {
+          where: { block?: { allowAgentAccess?: boolean } }
+        }) => {
+          const all = [
+            {
+              id: "ev-1",
+              blockId: TOPIC_PUBLIC,
+              evidenceKey: "exam-prep.revision",
+              occurredAt: new Date("2026-12-28T08:00:00.000Z"),
+              allowAgentAccess: true,
+            },
+            {
+              id: "ev-2",
+              blockId: TOPIC_HIDDEN,
+              evidenceKey: "exam-prep.learning",
+              occurredAt: new Date("2026-12-27T08:00:00.000Z"),
+              allowAgentAccess: false,
+            },
+          ]
+          return where.block?.allowAgentAccess
+            ? all.filter((r) => r.allowAgentAccess)
+            : all
+        },
+      },
+      questionPracticeLog: {
+        findMany: async () => [
+          {
+            isCorrect: true,
+            occurredAt: new Date("2026-12-28T09:00:00.000Z"),
+            question: { targets: [{ blockId: TOPIC_PUBLIC }] },
+          },
+          {
+            isCorrect: false,
+            occurredAt: new Date("2026-12-28T09:05:00.000Z"),
+            question: { targets: [{ blockId: TOPIC_PUBLIC }] },
+          },
+        ],
+      },
+      attempt: {
+        findMany: async () => [
+          {
+            id: "att-1",
+            score: 42,
+            maxScore: 60,
+            submittedAt: new Date("2026-12-27T10:00:00.000Z"),
+            evaluatedAt: new Date("2026-12-27T10:05:00.000Z"),
+            version: { title: "OS Subject Test" },
+            assessment: { block: { title: "OS Subject Test" } },
+          },
+        ],
+      },
+      testRecord: {
+        findMany: async () => [],
+      },
+      topicProgress: {
+        findMany: async () => [
+          {
+            blockId: TOPIC_PUBLIC,
+            proficiency: 50,
+            lastPracticedAt: null,
+          },
+        ],
+      },
+      block: {
+        findMany: async ({
+          where,
+        }: {
+          where: { allowAgentAccess?: boolean; id: { in: string[] } }
+        }) => {
+          const rows = [
+            { id: TOPIC_PUBLIC, title: "Deadlocks", allowAgentAccess: true },
+            { id: TOPIC_HIDDEN, title: "Secret Topic", allowAgentAccess: false },
+          ]
+          return rows.filter(
+            (r) =>
+              where.id.in.includes(r.id) &&
+              (!where.allowAgentAccess || r.allowAgentAccess)
+          )
+        },
+      },
+      blockRelation: {
+        findMany: async ({
+          where,
+        }: {
+          where: { relationType: { key: string } }
+        }) => {
+          if (where.relationType.key === "exam-prep.chapter-has-topic") {
+            return [{ fromBlockId: "ch-1", toBlockId: TOPIC_PUBLIC }]
+          }
+          if (where.relationType.key === "exam-prep.subject-has-chapter") {
+            return [
+              {
+                fromBlockId: SUBJ,
+                toBlockId: "ch-1",
+                fromBlock: { id: SUBJ, title: "Operating Systems" },
+              },
+            ]
+          }
+          return []
+        },
+      },
+    }
+
+    const result = await getRecentStudyActivity(dbStub as never, {
+      workspaceId: WS_ID,
+      workspaceSlug: "demo-ws",
+      userId: USER_ID,
+      timeZone: "UTC",
+      days: 14,
+      limit: 30,
+      agentOnly: true,
+      now,
+    })
+
+    expect(result.range).toEqual({
+      fromDate: "2026-12-15",
+      toDate: "2026-12-28",
+      totalDays: 14,
+      timeZone: "UTC",
+    })
+    expect(result.streak.currentStreak).toBe(2)
+    expect(result.streak.activeDaysInRange).toBe(2)
+    expect(result.totals).toEqual({
+      learning: 0,
+      revision: 1,
+      practice: 2,
+      test: 1,
+      total: 4,
+    })
+    expect(result.totalEvents).toBe(3)
+    expect(result.hasMore).toBe(false)
+    expect(result.events).toHaveLength(3)
+    expect(result.events.map((e) => e.kind)).toEqual([
+      "practice",
+      "revision",
+      "test",
+    ])
+    expect(result.recentTopics).toHaveLength(1)
+
+    // Verify kind filter narrows totals, dailyBreakdown, and events cleanly
+    const filteredRevision = await getRecentStudyActivity(dbStub as never, {
+      workspaceId: WS_ID,
+      workspaceSlug: "demo-ws",
+      userId: USER_ID,
+      timeZone: "UTC",
+      days: 14,
+      kind: "revision",
+      limit: 50,
+      agentOnly: true,
+      now,
+    })
+    expect(filteredRevision.totals).toEqual({
+      learning: 0,
+      revision: 1,
+      practice: 0,
+      test: 0,
+      total: 1,
+    })
+    expect(filteredRevision.events).toHaveLength(1)
+    expect(filteredRevision.events[0]?.kind).toBe("revision")
+
+    // Verify limit + totalEvents + hasMore
+    const limited = await getRecentStudyActivity(dbStub as never, {
+      workspaceId: WS_ID,
+      workspaceSlug: "demo-ws",
+      userId: USER_ID,
+      timeZone: "UTC",
+      days: 14,
+      limit: 1,
+      agentOnly: true,
+      now,
+    })
+    expect(limited.events).toHaveLength(1)
+    expect(limited.totalEvents).toBe(3)
+    expect(limited.hasMore).toBe(true)
+    expect(result.recentTopics[0]).toMatchObject({
+      blockId: TOPIC_PUBLIC,
+      title: "Deadlocks",
+      subjectTitle: "Operating Systems",
+      practiceChecks: 2,
+      practiceAccuracy: 50,
+    })
+    expect(result.recentAttempts[0]).toMatchObject({
+      attemptId: "att-1",
+      assessmentTitle: "OS Subject Test",
+      percentage: 70,
+    })
+    expect(result.staleTopics[0]).toMatchObject({
+      blockId: TOPIC_PUBLIC,
+      title: "Deadlocks",
+      lastPracticedAt: null,
+      proficiency: 50,
+    })
+
+    // Precedence & validation checks for resolveRecentActivityWindow
+    expect(
+      resolveRecentActivityWindow({
+        todayKey: "2026-12-28",
+        date: "2026-12-17",
+        month: "2026-11",
+        fromDate: "2026-12-01",
+        toDate: "2026-12-10",
+        days: 30,
+      })
+    ).toEqual({
+      startKey: "2026-12-17",
+      endKey: "2026-12-17",
+      windowDays: 1,
+    })
+    expect(
+      resolveRecentActivityWindow({
+        todayKey: "2026-12-28",
+        month: "2024-02",
+        fromDate: "2026-12-01",
+        toDate: "2026-12-10",
+        days: 30,
+      })
+    ).toEqual({
+      startKey: "2024-02-01",
+      endKey: "2024-02-29",
+      windowDays: 29,
+    })
+    expect(
+      resolveRecentActivityWindow({
+        todayKey: "2026-12-28",
+        fromDate: "2026-12-01",
+        toDate: "2026-12-10",
+      })
+    ).toEqual({
+      startKey: "2026-12-01",
+      endKey: "2026-12-10",
+      windowDays: 10,
+    })
+    expect(
+      resolveRecentActivityWindow({
+        todayKey: "2026-12-28",
+        fromDate: "2026-12-20",
+      })
+    ).toEqual({
+      startKey: "2026-12-20",
+      endKey: "2026-12-28",
+      windowDays: 9,
+    })
+    expect(
+      resolveRecentActivityWindow({
+        todayKey: "2026-12-28",
+        toDate: "2026-12-20",
+      })
+    ).toEqual({
+      startKey: "2026-12-07",
+      endKey: "2026-12-20",
+      windowDays: 14,
+    })
+    expect(
+      resolveRecentActivityWindow({
+        todayKey: "2026-12-28",
+        days: 1,
+      })
+    ).toEqual({
+      startKey: "2026-12-28",
+      endKey: "2026-12-28",
+      windowDays: 1,
+    })
+    expect(() =>
+      resolveRecentActivityWindow({
+        todayKey: "2026-12-28",
+        fromDate: "2025-12-01",
+        toDate: "2026-12-28",
+      })
+    ).toThrow("cannot exceed 366 days")
+    expect(() =>
+      resolveRecentActivityWindow({
+        todayKey: "2026-12-28",
+        fromDate: "2026-12-20",
+        toDate: "2026-12-10",
+      })
+    ).toThrow("on or before")
+    expect(() =>
+      resolveRecentActivityWindow({
+        todayKey: "2026-12-28",
+        date: "2026-02-30",
+      })
+    ).toThrow("Invalid")
   })
 })

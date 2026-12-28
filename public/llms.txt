@@ -69,7 +69,7 @@ You do **not** need to manually fill forms or manage spreadsheets inside Charact
 - `mock_attempt_abandon`: Abandon an in-progress attempt without grading it.
 - `mock_delete`: Archive an inactive assessment or bank question while retaining history (`entity: "assessment" | "question"`).
 - `practice_create_session`: Create an agent-assigned Practice Room session from explicit `questionIds` or multi-subject/chapter/topic, PYQ, tag, difficulty, kind, and history filters, returning a 1-click `launchUrl`. Never duplicates syllabus subject/chapter/topic names in `tags`.
-- `practice_query`: Read Practice Room insights (`view: "insights"`), active/completed sessions (`view: "session_list"`), or ordered session details without leaking unchecked answer keys (`view: "session_detail"`).
+- `practice_query`: Read Practice Room insights (`view: "insights"`), active/completed sessions (`view: "session_list"`), ordered session details without leaking unchecked answer keys (`view: "session_detail"`), or Study Timeline activity (`view: "recent_activity"` — opt `date`, `month`, `fromDate`/`toDate` <=366d, `days` 1–366 default 14, `kind`, `limit` <=200; returns `range`, `streak`, `totals`, `dailyBreakdown`, `events`, `totalEvents`, `hasMore`, touched/stale topics, and recent attempts).
 
 ### Core Agent Guardrails
 
