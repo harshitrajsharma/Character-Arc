@@ -38,7 +38,7 @@ You do **not** need to manually fill forms or manage spreadsheets inside Charact
 
 - **MCP Endpoint:** `https://www.characterarc.xyz/api/mcp`
 - **Auth:** OAuth 2.1 with workspace consent (or scoped personal workspace agent token configured in Settings). No in-app AI or BYOK/API-key flow exists.
-- **Compact Tool Surface (23 tools):**
+- **Compact Tool Surface (25 tools):**
 
 ### Exam Prep Tools (9)
 
@@ -52,7 +52,7 @@ You do **not** need to manually fill forms or manage spreadsheets inside Charact
 - `exam_record_manage`: Log or edit external/manual chapter or subject test scores (`create`, `update`).
 - `exam_delete`: Archive/delete an exam, subject, chapter, topic, uncompleted scheduled test, or manual test record (`entity`). Confirm destructive actions with the user first.
 
-### Mock Tests Tools (14)
+### Mock Tests & Practice Room Tools (16)
 
 - `mock_query`: Read assessments, details, questions (with agent-visible `targets` and no answer keys), launch URLs, or question bank summaries by `view` (`assessment_list`, `assessment_detail`, `questions`, `launch_url`, `question_list`).
 - `mock_attempt_query`: Read attempts, full graded analysis, or weak study blocks by `view` (`attempt_list`, `analysis`, `weak_topics`).
@@ -68,6 +68,8 @@ You do **not** need to manually fill forms or manage spreadsheets inside Charact
 - `mock_attempt_manage`: Start/resume (`create`), save answers (`record_answers` with `expectedRevision`), or submit (`submit` with `expectedAnswerRevision`).
 - `mock_attempt_abandon`: Abandon an in-progress attempt without grading it.
 - `mock_delete`: Archive an inactive assessment or bank question while retaining history (`entity: "assessment" | "question"`).
+- `practice_create_session`: Create an agent-assigned Practice Room session from explicit `questionIds` or multi-subject/chapter/topic, PYQ, tag, difficulty, kind, and history filters, returning a 1-click `launchUrl`. Never duplicates syllabus subject/chapter/topic names in `tags`.
+- `practice_query`: Read Practice Room insights (`view: "insights"`), active/completed sessions (`view: "session_list"`), or ordered session details without leaking unchecked answer keys (`view: "session_detail"`).
 
 ### Core Agent Guardrails
 

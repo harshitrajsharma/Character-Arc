@@ -97,6 +97,8 @@ import {
   executeMockTestsAttemptRecordAnswer,
   executeMockTestsAttemptRecordAnswers,
   executeMockTestsAttemptSubmit,
+  executeMockTestsPracticeCreateSession,
+  executeMockTestsPracticeQuery,
   executeMockTestsQuestionCreate,
   executeMockTestsQuestionCreateBatch,
   executeMockTestsQuestionDelete,
@@ -725,6 +727,20 @@ for (const [key, binding] of [...handlers.entries()]) {
     handlers.set(`core.mock-tests@1.10.0:${actionKey}`, binding)
   }
 }
+for (const [key, binding] of [...handlers.entries()]) {
+  if (key.startsWith("core.mock-tests@1.10.0:")) {
+    const actionKey = key.slice("core.mock-tests@1.10.0:".length)
+    handlers.set(`core.mock-tests@1.11.0:${actionKey}`, binding)
+  }
+}
+handlers.set("core.mock-tests@1.11.0:practice.create-session", {
+  handlerVersion: executeMockTestsPracticeCreateSession.handlerVersion,
+  execute: executeMockTestsPracticeCreateSession.execute,
+})
+handlers.set("core.mock-tests@1.11.0:practice.query", {
+  handlerVersion: executeMockTestsPracticeQuery.handlerVersion,
+  execute: executeMockTestsPracticeQuery.execute,
+})
 
 type ConsolidatedDispatchRoute = {
   discriminator: "view" | "entity" | "target" | "operation"

@@ -155,7 +155,7 @@ describe("Compact Default MCP Tool Surface", () => {
     expect(new Set(redundantWireNames).size).toBe(63)
   })
 
-  test("default tools/list exposes the 23 consolidated workbench tools on a single page and excludes all 63 redundant actions", async () => {
+  test("default tools/list exposes the 25 consolidated workbench tools on a single page and excludes all 63 redundant actions", async () => {
     const deps = makeDeps()
     const compactDirect = await listMcpToolsForWorkspace(
       fullScopedDevPrincipal,
@@ -164,8 +164,8 @@ describe("Compact Default MCP Tool Surface", () => {
     const compactRpc = await listAllViaRpc(fullScopedDevPrincipal, deps)
 
     expect(compactRpc.names).toEqual(compactDirect.map((t) => t.name))
-    expect(compactDirect).toHaveLength(23)
-    expect(compactRpc.pageSizes).toEqual([23])
+    expect(compactDirect).toHaveLength(25)
+    expect(compactRpc.pageSizes).toEqual([25])
     expect([...compactRpc.names].sort((a, b) => a.localeCompare(b))).toEqual(
       compactRpc.names
     )
@@ -173,17 +173,17 @@ describe("Compact Default MCP Tool Surface", () => {
     const examPrepCompact = compactRpc.names.filter((n) =>
       n.startsWith("exam_")
     )
-    const mockTestsCompact = compactRpc.names.filter((n) =>
-      n.startsWith("mock_")
+    const mockTestsCompact = compactRpc.names.filter(
+      (n) => n.startsWith("mock_") || n.startsWith("practice_")
     )
     expect(examPrepCompact).toHaveLength(9)
-    expect(mockTestsCompact).toHaveLength(14)
+    expect(mockTestsCompact).toHaveLength(16)
     for (const name of compactRpc.names) {
       expect(name).toMatch(/^[a-zA-Z0-9_-]{1,24}$/)
-      expect(name.length).toBeLessThanOrEqual(22)
+      expect(name.length).toBeLessThanOrEqual(24)
     }
-    expect(Object.keys(COMPACT_MCP_WIRE_NAMES)).toHaveLength(23)
-    expect(new Set(Object.values(COMPACT_MCP_WIRE_NAMES)).size).toBe(23)
+    expect(Object.keys(COMPACT_MCP_WIRE_NAMES)).toHaveLength(25)
+    expect(new Set(Object.values(COMPACT_MCP_WIRE_NAMES)).size).toBe(25)
     expect(formatCompactMcpToolName("core.exam-prep", "study.query")).toBe(
       "exam_query"
     )
@@ -230,6 +230,8 @@ describe("Compact Default MCP Tool Surface", () => {
       "mock_question_update",
       "mock_update",
       "mock_validate",
+      "practice_create_session",
+      "practice_query",
     ]
     expect(compactRpc.names).toEqual(requiredConsolidatedAndBatchTools)
   })
@@ -299,14 +301,14 @@ describe("Compact Default MCP Tool Surface", () => {
     )
     const fullRpc = await listAllViaRpc(fullScopedDevPrincipal, deps, "full")
 
-    expect(fullDirect).toHaveLength(86)
+    expect(fullDirect).toHaveLength(88)
     expect(fullRpc.names).toEqual(fullDirect.map((t) => t.name))
-    expect(fullRpc.pageSizes).toEqual([40, 40, 6])
+    expect(fullRpc.pageSizes).toEqual([40, 40, 8])
     expect([...fullRpc.names].sort((a, b) => a.localeCompare(b))).toEqual(
       fullRpc.names
     )
 
-    expect(compactDirect).toHaveLength(23)
+    expect(compactDirect).toHaveLength(25)
     const canonicalCompactSet = new Set(
       Object.keys(COMPACT_MCP_WIRE_NAMES).map((actionId) => {
         const [toolKey, actionKey] = actionId.split(":")
@@ -457,10 +459,10 @@ describe("Compact Default MCP Tool Surface", () => {
 
     const profiles = listDeveloperKeyProfiles()
     expect(profiles.map((p) => [p.key, p.toolCount])).toEqual([
-      ["read_only", 5],
+      ["read_only", 6],
       ["oauth_workspace", 8],
-      ["non_destructive_authoring", 21],
-      ["full_workbench", 23],
+      ["non_destructive_authoring", 23],
+      ["full_workbench", 25],
     ])
     for (const profile of profiles) {
       const discovered = await listMcpToolsForWorkspace(
@@ -611,7 +613,7 @@ describe("Compact Default MCP Tool Surface", () => {
         deps
       )
     ).map((t) => t.name)
-    expect(fullWorkbenchTools).toHaveLength(23)
+    expect(fullWorkbenchTools).toHaveLength(25)
     for (const expectedConsolidatedOrBatch of [
       "exam_query",
       "exam_create",

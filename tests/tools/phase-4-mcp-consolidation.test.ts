@@ -209,6 +209,14 @@ mock.module("@/lib/tools/mock-tests-handlers", () => ({
     "attempt.submit",
     "mock-tests.attempt.submit.v1"
   ),
+  executeMockTestsPracticeCreateSession: mockHandlerObj(
+    "practice.create-session",
+    "mock-tests.practice.create-session.v1"
+  ),
+  executeMockTestsPracticeQuery: mockHandlerObj(
+    "practice.query",
+    "mock-tests.practice.query.v1"
+  ),
   executeMockTestsQuestionCreate: mockHandlerObj(
     "question.create",
     "mock-tests.question.create.v1"
@@ -248,7 +256,7 @@ const ATTEMPT_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 const QUESTION_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 
 const examRelease117 = getTrustedToolRelease("core.exam-prep", "1.17.0")!
-const mockRelease1100 = getTrustedToolRelease("core.mock-tests", "1.10.0")!
+const mockRelease1110 = getTrustedToolRelease("core.mock-tests", "1.11.0")!
 
 let allowAccessBlocks = new Set<string>()
 let allowLegacyReplayLookup = false
@@ -300,7 +308,7 @@ const txMock = {
     ],
     findUnique: async ({ where }: { where: { id: string } }) => {
       const release =
-        where.id === EXAM_INST_ID ? examRelease117 : mockRelease1100
+        where.id === EXAM_INST_ID ? examRelease117 : mockRelease1110
       const toolKey = release.manifest.tool.key
       return {
         id: where.id,
@@ -455,15 +463,15 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
     simulatedHiddenDescendant = false
   })
 
-  test("shrinks compact workbench from 51 to 23 tools (9 Exam Prep + 14 Mock Tests) in a single RPC page", async () => {
+  test("shrinks compact workbench to 25 tools (9 Exam Prep + 16 Mock Tests & Practice) in a single RPC page", async () => {
     const deps = makeMcpDeps()
     const profiles = new Map(
       listDeveloperKeyProfiles().map((p) => [p.key, p])
     )
-    expect(profiles.get("read_only")?.toolCount).toBe(5)
+    expect(profiles.get("read_only")?.toolCount).toBe(6)
     expect(profiles.get("oauth_workspace")?.toolCount).toBe(8)
-    expect(profiles.get("non_destructive_authoring")?.toolCount).toBe(21)
-    expect(profiles.get("full_workbench")?.toolCount).toBe(23)
+    expect(profiles.get("non_destructive_authoring")?.toolCount).toBe(23)
+    expect(profiles.get("full_workbench")?.toolCount).toBe(25)
 
     const rpc = await processMcpJsonRpcRequest(
       { jsonrpc: "2.0", id: "1", method: "tools/list", params: {} },
@@ -475,7 +483,7 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
       nextCursor?: string
     }
     expect(result.nextCursor).toBeUndefined()
-    expect(result.tools).toHaveLength(23)
+    expect(result.tools).toHaveLength(25)
     for (const tool of result.tools) {
       expect(tool.name).toMatch(/^[a-zA-Z0-9_-]{1,24}$/)
     }
@@ -487,7 +495,7 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
       },
       deps
     )
-    expect(nonDestructive).toHaveLength(21)
+    expect(nonDestructive).toHaveLength(23)
 
     const readOnly = await listMcpToolsForWorkspace(
       {
@@ -496,7 +504,7 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
       },
       deps
     )
-    expect(readOnly).toHaveLength(5)
+    expect(readOnly).toHaveLength(6)
   })
 
   test("dispatches all 11 consolidated actions cleanly and strips discriminators", async () => {
@@ -1185,7 +1193,7 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
     expect(recordedDispatches.at(-1)?.route).toBe("chapter.create")
   })
 
-  test("getSettingsToolInventory reports compact tool counts (9 Exam Prep · 14 Mock Tests)", async () => {
+  test("getSettingsToolInventory reports compact tool counts (9 Exam Prep · 16 Mock Tests)", async () => {
     mock.module("next/headers", () => ({
       headers: async () => new Headers(),
     }))
@@ -1201,7 +1209,7 @@ describe("Phase 4 MCP tool consolidation (core.exam-prep@1.15.0 & core.mock-test
     const inventory = await getSettingsToolInventory("test-workspace")
     expect(inventory).toEqual([
       { key: "core.exam-prep", name: "Exam Prep", status: "active", actionCount: 9 },
-      { key: "core.mock-tests", name: "Mock Tests", status: "active", actionCount: 14 },
+      { key: "core.mock-tests", name: "Mock Tests", status: "active", actionCount: 16 },
     ])
   })
 })

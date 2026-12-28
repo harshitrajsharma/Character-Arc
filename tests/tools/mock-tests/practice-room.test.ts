@@ -1,0 +1,577 @@
+// @ts-expect-error Bun supplies this module at test runtime.
+import { describe, expect, mock, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { EvidenceSourceType } from "@/generated/prisma/client"
+import { validateToolActionInput } from "@/lib/tools/action-contract"
+import {
+  mockTestsPracticeRoomManifest,
+  mockTestsQuestionTagsManifest,
+} from "@/lib/tools/definitions/mock-tests/manifest"
+import {
+  rebuildTopicProgressForBlocks,
+  writeAttemptEvidence,
+  writePracticeEvidence,
+} from "@/lib/tools/definitions/mock-tests/calculations/evidence"
+import {
+  buildDefaultPracticeTitle,
+  clampPracticeLimit,
+  selectPracticeQuestionIds,
+  type PracticeCandidateQuestion,
+  type PracticeQuestionHistory,
+} from "@/lib/tools/mock-tests/practice-selection"
+import {
+  createPracticeSession,
+  getPracticeInsights,
+  getPracticeSessionDetail,
+  listPracticeSessions,
+  submitPracticeCheck,
+} from "@/lib/tools/mock-tests/practice-service"
+
+mock.module("server-only", () => ({}))
+
+const WS_ID = "11111111-1111-4111-8111-111111111111"
+const USER_ID = "22222222-2222-4222-8222-222222222222"
+const BLOCK_A = "33333333-3333-4333-8333-333333333333"
+const BLOCK_B = "44444444-4444-4444-8444-444444444444"
+const Q1 = "55555555-5555-4555-8555-555555555551"
+const Q2 = "55555555-5555-4555-8555-555555555552"
+const Q3 = "55555555-5555-4555-8555-555555555553"
+const Q4 = "55555555-5555-4555-8555-555555555554"
+const Q5 = "55555555-5555-4555-8555-555555555555"
+
+const candidates: PracticeCandidateQuestion[] = [
+  {
+    id: Q1,
+    kind: "SINGLE_CHOICE",
+    difficulty: 2,
+    metadata: { source: { isPyq: true, exam: "GATE CSIT", year: 2024 }, tags: ["tricky", "nptel-mock"] },
+    targets: [{ blockId: BLOCK_A, isPrimary: true }],
+    createdAtMs: 500,
+  },
+  {
+    id: Q2,
+    kind: "NUMERIC",
+    difficulty: 3,
+    metadata: { source: { isPyq: false, label: "Quiz 1" }, tags: ["formula-based"] },
+    targets: [{ blockId: BLOCK_A, isPrimary: true }],
+    createdAtMs: 400,
+  },
+  {
+    id: Q3,
+    kind: "SINGLE_CHOICE",
+    difficulty: 2,
+    metadata: { source: { isPyq: true, exam: "GATE CSIT", year: 2023 }, tags: ["tricky"] },
+    targets: [{ blockId: BLOCK_B, isPrimary: true }],
+    createdAtMs: 300,
+  },
+  {
+    id: Q4,
+    kind: "MULTIPLE_CHOICE",
+    difficulty: 4,
+    metadata: { tags: ["formula-based"] },
+    targets: [{ blockId: BLOCK_B, isPrimary: true }],
+    createdAtMs: 200,
+  },
+  {
+    id: Q5,
+    kind: "TRUE_FALSE",
+    difficulty: 1,
+    metadata: {},
+    targets: [],
+    createdAtMs: 100,
+  },
+]
+
+describe("Practice Room selection and interleaving", () => {
+  test("interleaved order mixes primary target blocks round-robin", () => {
+    const ids = selectPracticeQuestionIds(candidates, {
+      order: "interleaved",
+      limit: 5,
+    })
+    // BLOCK_A (Q1, Q2) and BLOCK_B (Q3, Q4) alternate before unlinked Q5
+    expect(ids).toEqual([Q1, Q3, Q2, Q4, Q5])
+  })
+
+  test("filters by allowedBlockIds, PYQ, normalized tags, difficulties, kinds, and historyStatus", () => {
+    const history = new Map<string, PracticeQuestionHistory>([
+      [Q1, { attempts: 2, misses: 1, lastIsCorrect: true, lastMissedAtMs: 10 }],
+      [Q3, { attempts: 1, misses: 1, lastIsCorrect: false, lastMissedAtMs: 50 }],
+    ])
+
+    expect(
+      selectPracticeQuestionIds(
+        candidates,
+        { pyq: "PYQ", tags: [" TRICKY "] },
+        { allowedBlockIds: new Set([BLOCK_A, BLOCK_B]) }
+      )
+    ).toEqual([Q1, Q3])
+
+    expect(
+      selectPracticeQuestionIds(
+        candidates,
+        { pyq: "NON_PYQ" },
+        { allowedBlockIds: new Set([BLOCK_A, BLOCK_B]) }
+      )
+    ).toEqual([Q2, Q4])
+
+    expect(
+      selectPracticeQuestionIds(
+        candidates,
+        { historyStatus: "wrong_before" },
+        { historyByQuestion: history }
+      )
+    ).toEqual([Q3])
+
+    expect(
+      selectPracticeQuestionIds(
+        candidates,
+        { historyStatus: "mastered" },
+        { historyByQuestion: history }
+      )
+    ).toEqual([Q1])
+
+    expect(
+      selectPracticeQuestionIds(
+        candidates,
+        { historyStatus: "unseen", kinds: ["NUMERIC", "TRUE_FALSE"] },
+        { historyByQuestion: history }
+      )
+    ).toEqual([Q2, Q5])
+
+    expect(
+      selectPracticeQuestionIds(candidates, { difficulties: [4] })
+    ).toEqual([Q4])
+  })
+
+  test("weak_first prioritizes wrong_before, then unseen by lowest proficiency, then mastered", () => {
+    const history = new Map<string, PracticeQuestionHistory>([
+      [Q1, { attempts: 1, misses: 0, lastIsCorrect: true, lastMissedAtMs: null }],
+      [Q3, { attempts: 1, misses: 1, lastIsCorrect: false, lastMissedAtMs: 100 }],
+    ])
+    const proficiency = new Map<string, number>([
+      [BLOCK_A, 70],
+      [BLOCK_B, 25],
+    ])
+    const ids = selectPracticeQuestionIds(
+      candidates,
+      { order: "weak_first", limit: 5 },
+      { historyByQuestion: history, proficiencyByBlock: proficiency }
+    )
+    expect(ids[0]).toBe(Q3) // wrong_before
+    expect(ids[1]).toBe(Q4) // unseen + BLOCK_B (25%)
+    expect(ids[2]).toBe(Q2) // unseen + BLOCK_A (70%)
+    expect(ids[3]).toBe(Q5) // unseen + unlinked (101%)
+    expect(ids[4]).toBe(Q1) // mastered
+  })
+
+  test("clamps limits to 1..50 and generates readable default titles", () => {
+    expect(clampPracticeLimit(0)).toBe(1)
+    expect(clampPracticeLimit(999)).toBe(50)
+    expect(clampPracticeLimit(undefined)).toBe(20)
+    expect(buildDefaultPracticeTitle({ pyq: "PYQ", tags: ["tricky"] }, 15)).toBe(
+      "PYQ · tricky (15 Qs)"
+    )
+  })
+})
+
+describe("Unified weak-area evidence (attempts + practice)", () => {
+  test("writeAttemptEvidence and writePracticeEvidence aggregate into one TopicProgress row", async () => {
+    const evidenceStore: Array<{
+      blockId: string
+      sourceType: EvidenceSourceType
+      evidenceKey: string
+      numericValue: number
+      maxValue: number
+      attemptId: string | null
+      sourceId?: string
+      occurredAt: Date
+    }> = []
+    const topicProgress = new Map<
+      string,
+      { proficiency: number; confidence: number; evidenceCount: number }
+    >()
+
+    const fakeTx = {
+      progressEvidence: {
+        createMany: async ({
+          data,
+        }: {
+          data: Array<{
+            blockId: string
+            sourceType: EvidenceSourceType
+            evidenceKey: string
+            numericValue: number
+            maxValue: number
+            attemptId: string | null
+            sourceId?: string
+            occurredAt: Date
+          }>
+        }) => {
+          evidenceStore.push(...data)
+          return { count: data.length }
+        },
+        groupBy: async ({
+          where,
+        }: {
+          where: {
+            blockId: { in: string[] }
+            OR: Array<{ sourceType: EvidenceSourceType; evidenceKey: string }>
+          }
+        }) => {
+          const matching = evidenceStore.filter(
+            (row) =>
+              where.blockId.in.includes(row.blockId) &&
+              where.OR.some(
+                (branch) =>
+                  branch.sourceType === row.sourceType &&
+                  branch.evidenceKey === row.evidenceKey
+              )
+          )
+          const grouped = new Map<string, typeof matching>()
+          for (const row of matching) {
+            const list = grouped.get(row.blockId) ?? []
+            list.push(row)
+            grouped.set(row.blockId, list)
+          }
+          return [...grouped.entries()].map(([blockId, rows]) => ({
+            blockId,
+            _sum: {
+              numericValue: rows.reduce((s, r) => s + r.numericValue, 0),
+              maxValue: rows.reduce((s, r) => s + r.maxValue, 0),
+            },
+            _count: { _all: rows.length },
+            _max: { occurredAt: rows.at(-1)?.occurredAt ?? new Date() },
+          }))
+        },
+      },
+      topicProgress: {
+        upsert: async ({
+          where,
+          create,
+        }: {
+          where: { userId_blockId: { blockId: string } }
+          create: { proficiency: number; confidence: number; evidenceCount: number }
+        }) => {
+          topicProgress.set(where.userId_blockId.blockId, {
+            proficiency: create.proficiency,
+            confidence: create.confidence,
+            evidenceCount: create.evidenceCount,
+          })
+          return create
+        },
+      },
+    } as never
+
+    await writeAttemptEvidence(fakeTx, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      attemptId: Q1,
+      occurredAt: new Date("2026-12-27T10:00:00Z"),
+      questions: [
+        {
+          questionId: Q1,
+          awardedMarks: 0,
+          marks: 1,
+          isCorrect: false,
+          targets: [{ blockId: BLOCK_A, weight: 100 }],
+        },
+      ],
+    })
+    expect(topicProgress.get(BLOCK_A)?.proficiency).toBe(0)
+    expect(topicProgress.get(BLOCK_A)?.evidenceCount).toBe(1)
+
+    await writePracticeEvidence(fakeTx, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      questionId: Q2,
+      logId: "log-1",
+      isCorrect: true,
+      occurredAt: new Date("2026-12-28T10:00:00Z"),
+      targets: [{ blockId: BLOCK_A, weight: 100 }],
+    })
+
+    // 1 wrong (0/1) from attempt + 1 right (1/1) from practice => 50% proficiency, 2 evidence rows
+    expect(evidenceStore[1]?.sourceType).toBe(EvidenceSourceType.STUDY_ACTIVITY)
+    expect(evidenceStore[1]?.evidenceKey).toBe("mock-tests.practice")
+    expect(evidenceStore[1]?.attemptId).toBeNull()
+    expect(topicProgress.get(BLOCK_A)).toEqual({
+      proficiency: 50,
+      confidence: 60,
+      evidenceCount: 2,
+    })
+
+    await rebuildTopicProgressForBlocks(fakeTx, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      blockIds: [BLOCK_A],
+      fallbackOccurredAt: new Date("2026-12-28T12:00:00Z"),
+    })
+    expect(topicProgress.get(BLOCK_A)?.proficiency).toBe(50)
+  })
+})
+
+describe("Practice Room services & core.mock-tests@1.11.0 contract", () => {
+  test("createPracticeSession, submitPracticeCheck, listPracticeSessions, getPracticeSessionDetail (no spoiler), and getPracticeInsights", async () => {
+    const sessions = new Map<
+      string,
+      {
+        id: string
+        title: string
+        note: string | null
+        source: "USER" | "AGENT"
+        status: "ACTIVE" | "COMPLETED"
+        questionIds: string[]
+        createdAt: Date
+        completedAt: Date | null
+      }
+    >()
+    const logs: Array<{
+      id: string
+      questionId: string
+      sessionId: string | null
+      isCorrect: boolean
+      timeSpentSeconds: number | null
+      answerPayload: Record<string, unknown>
+      occurredAt: Date
+    }> = []
+
+    const qRow = {
+      id: Q1,
+      kind: "SINGLE_CHOICE",
+      stem: "Time complexity of BFS?",
+      difficulty: 2,
+      metadata: { source: { isPyq: true, exam: "GATE CSIT", year: 2024 }, tags: ["tricky"] },
+      createdAt: new Date("2026-12-20T00:00:00Z"),
+      options: [
+        { id: "opt-a", key: "A", content: "O(V + E)" },
+        { id: "opt-b", key: "B", content: "O(V^2)" },
+      ],
+      solution: {
+        numericAnswer: null,
+        textAnswer: null,
+        explanation: "BFS visits every vertex and edge once.",
+        correctOptions: [{ questionOptionId: "opt-a" }],
+      },
+      targets: [
+        {
+          blockId: BLOCK_A,
+          weight: 100,
+          isPrimary: true,
+          block: {
+            title: "Graphs",
+            blockType: { key: "exam-prep.topic" },
+          },
+        },
+      ],
+    }
+
+    const fakeTx = {
+      $executeRaw: async () => 1,
+      block: { findMany: async () => [{ id: BLOCK_A }] },
+      blockRelation: { findMany: async () => [] },
+      question: {
+        findMany: async () => [qRow],
+        findFirst: async () => qRow,
+      },
+      practiceSession: {
+        create: async ({ data }: { data: { id: string; title: string; note: string | null; source: "USER" | "AGENT"; status: "ACTIVE" | "COMPLETED"; questionIds: string[] } }) => {
+          sessions.set(data.id, {
+            ...data,
+            createdAt: new Date("2026-12-28T10:00:00Z"),
+            completedAt: null,
+          })
+          return { id: data.id, title: data.title }
+        },
+        findFirst: async ({ where }: { where: { id: string } }) => {
+          const s = sessions.get(where.id)
+          if (!s) return null
+          return {
+            ...s,
+            logs: logs.filter((l) => l.sessionId === s.id),
+          }
+        },
+        findMany: async () =>
+          [...sessions.values()].map((s) => ({
+            ...s,
+            logs: logs.filter((l) => l.sessionId === s.id),
+          })),
+        count: async () =>
+          [...sessions.values()].filter((s) => s.status === "ACTIVE").length,
+        update: async ({ where, data }: { where: { id: string }; data: { status: "ACTIVE" | "COMPLETED"; completedAt: Date } }) => {
+          const s = sessions.get(where.id)!
+          s.status = data.status
+          s.completedAt = data.completedAt
+          return s
+        },
+      },
+      questionPracticeLog: {
+        create: async ({ data }: { data: { id: string; questionId: string; sessionId: string | null; isCorrect: boolean; timeSpentSeconds: number | null; answerPayload: Record<string, unknown>; occurredAt: Date } }) => {
+          logs.push(data)
+          return { id: data.id }
+        },
+        findMany: async ({ where }: { where?: { sessionId?: string } }) =>
+          (where?.sessionId
+            ? logs.filter((l) => l.sessionId === where.sessionId)
+            : logs
+          ).map((l) => ({ ...l, question: qRow })),
+      },
+      progressEvidence: {
+        createMany: async () => ({ count: 1 }),
+        groupBy: async () => [
+          {
+            blockId: BLOCK_A,
+            _sum: { numericValue: 0, maxValue: 1 },
+            _count: { _all: 1 },
+            _max: { occurredAt: new Date("2026-12-28T10:05:00Z") },
+          },
+        ],
+      },
+      topicProgress: {
+        upsert: async () => ({}),
+        findMany: async () => [
+          {
+            blockId: BLOCK_A,
+            proficiency: 0,
+            confidence: 50,
+            evidenceCount: 1,
+            lastPracticedAt: new Date("2026-12-28T10:05:00Z"),
+            block: {
+              title: "Graphs",
+              blockType: { key: "exam-prep.topic" },
+            },
+          },
+        ],
+      },
+    } as never
+
+    const created = await createPracticeSession(fakeTx, {
+      workspaceId: WS_ID,
+      workspaceSlug: "demo-ws",
+      userId: USER_ID,
+      title: "Agent Drill",
+      note: "Focus on graphs",
+      source: "AGENT",
+      questionIds: [Q1],
+    })
+    expect(created.questionCount).toBe(1)
+    expect(created.launchUrl).toContain(
+      `/workspace/demo-ws/assessments/practice/${created.sessionId}`
+    )
+
+    // Before check (and on MCP session_detail), no answer keys leak.
+    const preCheck = await getPracticeSessionDetail(fakeTx, {
+      workspaceId: WS_ID,
+      workspaceSlug: "demo-ws",
+      userId: USER_ID,
+      sessionId: created.sessionId,
+      includeSolutionsForChecked: false,
+      agentOnly: true,
+    })
+    expect(preCheck?.questions[0]?.check).toBeNull()
+    expect("solution" in (preCheck?.questions[0] ?? {})).toBe(false)
+
+    // Check wrong answer -> marks session completed & records recurring miss
+    const checked = await submitPracticeCheck(fakeTx, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      questionId: Q1,
+      sessionId: created.sessionId,
+      selectedKeys: ["B"],
+      timeSpentSeconds: 42,
+    })
+    expect(checked.isCorrect).toBe(false)
+    expect(checked.correctKeys).toEqual(["A"])
+    expect(checked.sessionCompleted).toBe(true)
+
+    const listed = await listPracticeSessions(fakeTx, {
+      workspaceId: WS_ID,
+      workspaceSlug: "demo-ws",
+      userId: USER_ID,
+    })
+    expect(listed[0]).toMatchObject({
+      source: "agent",
+      status: "completed",
+      completedCount: 1,
+      correctCount: 0,
+      totalCount: 1,
+    })
+
+    const insights = await getPracticeInsights(fakeTx, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      days: 30,
+      limit: 15,
+      agentOnly: true,
+    })
+    expect(insights.summary.totalChecks).toBe(1)
+    expect(insights.summary.accuracyPercent).toBe(0)
+    expect(insights.weakTopics[0]?.title).toBe("Graphs")
+    expect(insights.recurringMisses[0]).toMatchObject({
+      questionId: Q1,
+      attempts: 1,
+      misses: 1,
+    })
+  })
+
+  test("1.11.0 validates practice.create-session and practice.query while leaving 1.10.0 untouched", () => {
+    expect(
+      validateToolActionInput(
+        mockTestsPracticeRoomManifest,
+        "practice.create-session",
+        {
+          title: "Mixed Daily Practice",
+          filters: {
+            blockIds: [BLOCK_A, BLOCK_B],
+            pyq: "PYQ",
+            tags: ["tricky"],
+            historyStatus: "wrong_before",
+            order: "interleaved",
+            limit: 15,
+          },
+        }
+      ).success
+    ).toBe(true)
+
+    expect(
+      validateToolActionInput(
+        mockTestsPracticeRoomManifest,
+        "practice.query",
+        { view: "insights", days: 14, limit: 10 }
+      ).success
+    ).toBe(true)
+
+    expect(
+      validateToolActionInput(
+        mockTestsPracticeRoomManifest,
+        "practice.query",
+        { view: "session_detail", sessionId: Q1 }
+      ).success
+    ).toBe(true)
+
+    expect(
+      validateToolActionInput(
+        mockTestsPracticeRoomManifest,
+        "practice.query",
+        { view: "invalid_view" }
+      ).success
+    ).toBe(false)
+
+    // 1.10.0 stays immutable without practice actions.
+    expect(
+      mockTestsQuestionTagsManifest.actions.some((a) =>
+        a.key.startsWith("practice.")
+      )
+    ).toBe(false)
+  })
+
+  test("new Practice Room UI components contain zero hardcoded hex colors", () => {
+    for (const file of [
+      "components/tools/mock-tests/practice-hub-view.tsx",
+      "components/tools/mock-tests/practice-runner.tsx",
+      "components/tools/mock-tests/dashboard/dashboard-header.tsx",
+    ]) {
+      const source = readFileSync(file, "utf8")
+      expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+    }
+  })
+})

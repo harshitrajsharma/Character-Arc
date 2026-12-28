@@ -243,6 +243,8 @@ export const COMPACT_MCP_WIRE_NAMES: Readonly<Record<string, string>> = {
   "core.mock-tests:attempt.manage": "mock_attempt_manage",
   "core.mock-tests:attempt.abandon": "mock_attempt_abandon",
   "core.mock-tests:mock-tests.delete": "mock_delete",
+  "core.mock-tests:practice.create-session": "practice_create_session",
+  "core.mock-tests:practice.query": "practice_query",
 }
 
 /**

@@ -1,9 +1,7 @@
 ﻿/**
- * Writes progress evidence from a graded attempt into the shared progress
- * system. This is the bridge between the mock-tests tool and exam-prep:
- * questions targeted at exam-prep chapter/topic blocks produce
- * `ProgressEvidence` rows (sourceType ASSESSMENT_ATTEMPT) and rebuild the
- * `TopicProgress` projection, which the exam-prep weak-topic reads surface.
+ * Writes progress evidence from graded mock-test attempts and Practice Room
+ * checks into the shared progress system. Both feed the unified `TopicProgress`
+ * projection, which weak-topic reads surface across Exam Prep and Mock Tests.
  */
 import crypto from "crypto"
 
@@ -26,9 +24,79 @@ function round4(value: number): number {
   return Math.round(value * 10000) / 10000
 }
 
-/** Confidence heuristic: more attempts -> more confidence in the estimate. */
+/** Confidence heuristic: more attempts/checks -> more confidence in the estimate. */
 function confidenceForCount(count: number): number {
   return round2(Math.min(95, 40 + count * 10))
+}
+
+/**
+ * Rebuilds the `TopicProgress` projection for the given blocks by aggregating
+ * unified Mock Tests attempt evidence AND Practice Room check evidence.
+ */
+export async function rebuildTopicProgressForBlocks(
+  tx: Prisma.TransactionClient,
+  args: {
+    workspaceId: string
+    userId: string
+    blockIds: Iterable<string>
+    fallbackOccurredAt: Date
+  }
+): Promise<void> {
+  const uniqueBlockIds = [...new Set(args.blockIds)].filter(
+    (id) => typeof id === "string" && id.length > 0
+  )
+  if (uniqueBlockIds.length === 0) return
+
+  const totals = await tx.progressEvidence.groupBy({
+    by: ["blockId"],
+    where: {
+      workspaceId: args.workspaceId,
+      userId: args.userId,
+      blockId: { in: uniqueBlockIds },
+      OR: [
+        {
+          sourceType: EvidenceSourceType.ASSESSMENT_ATTEMPT,
+          evidenceKey: "mock-tests.attempt",
+        },
+        {
+          sourceType: EvidenceSourceType.STUDY_ACTIVITY,
+          evidenceKey: "mock-tests.practice",
+        },
+      ],
+    },
+    _sum: { numericValue: true, maxValue: true },
+    _count: { _all: true },
+    _max: { occurredAt: true },
+    orderBy: { blockId: "asc" },
+  })
+
+  for (const row of totals) {
+    if (!row.blockId) continue
+    const evidenceCount = row._count._all
+    const totalNumerator = Number(row._sum.numericValue ?? 0)
+    const totalDenominator = Number(row._sum.maxValue ?? 0)
+    const progress = {
+      proficiency:
+        totalDenominator > 0
+          ? round2(
+              Math.max(0, Math.min(100, (totalNumerator * 100) / totalDenominator))
+            )
+          : 0,
+      confidence: confidenceForCount(evidenceCount),
+      evidenceCount,
+      lastPracticedAt: row._max.occurredAt ?? args.fallbackOccurredAt,
+    }
+    await tx.topicProgress.upsert({
+      where: { userId_blockId: { userId: args.userId, blockId: row.blockId } },
+      create: {
+        workspaceId: args.workspaceId,
+        userId: args.userId,
+        blockId: row.blockId,
+        ...progress,
+      },
+      update: progress,
+    })
+  }
 }
 
 /**
@@ -84,45 +152,74 @@ export async function writeAttemptEvidence(
   if (!evidenceRows.length) return evidenceIds
 
   await tx.progressEvidence.createMany({ data: evidenceRows })
-  const totals = await tx.progressEvidence.groupBy({
-    by: ["blockId"],
-    where: {
-      workspaceId: args.workspaceId,
-      userId: args.userId,
-      blockId: { in: [...blockKeys] },
-      sourceType: EvidenceSourceType.ASSESSMENT_ATTEMPT,
-    },
-    _sum: { numericValue: true, maxValue: true },
-    _count: { _all: true },
-    _max: { occurredAt: true },
-    orderBy: { blockId: "asc" },
+  await rebuildTopicProgressForBlocks(tx, {
+    workspaceId: args.workspaceId,
+    userId: args.userId,
+    blockIds: blockKeys,
+    fallbackOccurredAt: args.occurredAt,
   })
 
-  for (const row of totals) {
-    if (!row.blockId) continue
-    const evidenceCount = row._count._all
-    const totalNumerator = Number(row._sum.numericValue ?? 0)
-    const totalDenominator = Number(row._sum.maxValue ?? 0)
-    const progress = {
-      proficiency:
-        totalDenominator > 0
-          ? round2(Math.min(100, (totalNumerator * 100) / totalDenominator))
-          : 0,
-      confidence: confidenceForCount(evidenceCount),
-      evidenceCount,
-      lastPracticedAt: row._max.occurredAt ?? args.occurredAt,
-    }
-    await tx.topicProgress.upsert({
-      where: { userId_blockId: { userId: args.userId, blockId: row.blockId } },
-      create: {
-        workspaceId: args.workspaceId,
-        userId: args.userId,
-        blockId: row.blockId,
-        ...progress,
-      },
-      update: progress,
-    })
+  return evidenceIds
+}
+
+/**
+ * Writes unified `STUDY_ACTIVITY` evidence (`evidenceKey: "mock-tests.practice"`)
+ * for a single Practice Room answer check and rebuilds `TopicProgress`.
+ */
+export async function writePracticeEvidence(
+  tx: Prisma.TransactionClient,
+  args: {
+    workspaceId: string
+    userId: string
+    questionId: string
+    logId: string
+    isCorrect: boolean
+    occurredAt: Date
+    targets: Array<{ blockId: string; weight: number }>
   }
+): Promise<string[]> {
+  const evidenceRows: Prisma.ProgressEvidenceCreateManyInput[] = []
+  const evidenceIds: string[] = []
+  const blockKeys = new Set<string>()
+
+  for (const target of args.targets) {
+    const factor = target.weight > 0 ? target.weight / 100 : 1
+    const numericValue = args.isCorrect ? round4(factor) : 0
+    const maxValue = round4(factor)
+    const id = crypto.randomUUID()
+
+    evidenceRows.push({
+      id,
+      workspaceId: args.workspaceId,
+      userId: args.userId,
+      blockId: target.blockId,
+      attemptId: null,
+      sourceType: EvidenceSourceType.STUDY_ACTIVITY,
+      sourceId: args.logId,
+      evidenceKey: "mock-tests.practice",
+      numericValue,
+      maxValue,
+      confidence: round2(factor),
+      properties: {
+        questionId: args.questionId,
+        isCorrect: args.isCorrect,
+        practiceLogId: args.logId,
+      },
+      occurredAt: args.occurredAt,
+    })
+    evidenceIds.push(id)
+    blockKeys.add(target.blockId)
+  }
+
+  if (!evidenceRows.length) return evidenceIds
+
+  await tx.progressEvidence.createMany({ data: evidenceRows })
+  await rebuildTopicProgressForBlocks(tx, {
+    workspaceId: args.workspaceId,
+    userId: args.userId,
+    blockIds: blockKeys,
+    fallbackOccurredAt: args.occurredAt,
+  })
 
   return evidenceIds
 }

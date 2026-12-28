@@ -48,6 +48,14 @@ import {
   readPublishedQuestion,
 } from "./mock-tests/publication"
 import { readQuestionMetadata } from "./mock-tests/question-metadata"
+import {
+  createPracticeSession,
+  getPracticeInsights,
+  getPracticeSessionDetail,
+  listPracticeSessions,
+  type CreatePracticeSessionInput,
+} from "./mock-tests/practice-service"
+import type { PracticeFilterInput } from "./mock-tests/practice-selection"
 import { freezeAttempts } from "./mock-tests/submission"
 import { scheduleAssessmentWorkerWakeUp } from "./mock-tests/worker-wakeup"
 import {
@@ -3486,6 +3494,185 @@ export const executeMockTestsAssessmentGetWeakTopics = {
       }
     } catch (error) {
       throw rethrowReadError(error, "Failed to load the weak topics.")
+    }
+  },
+}
+
+// ---------------------------------------------------------------------------
+// Practice Room (1.11.0)
+// ---------------------------------------------------------------------------
+
+export const executeMockTestsPracticeCreateSession = {
+  handlerVersion: "mock-tests.practice.create-session.v1",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    handlerVersion: string
+  ): Promise<ToolActionResult> =>
+    runWriteAction({
+      input,
+      principal,
+      handlerVersion,
+      actionKey: "practice.create-session",
+      actionInput: input.input as object,
+      fallback: "Failed to create the practice session.",
+      validate: () => {
+        const actionInput = input.input as {
+          title?: string
+          questionIds?: string[]
+          filters?: PracticeFilterInput
+        }
+        if (
+          typeof actionInput.title !== "string" ||
+          !actionInput.title.trim()
+        ) {
+          throw new ToolActionExecutionError(
+            "A practice session title is required.",
+            "INVALID_INPUT"
+          )
+        }
+        if (
+          actionInput.questionIds &&
+          actionInput.questionIds.length > 50
+        ) {
+          throw new ToolActionExecutionError(
+            "A practice session can contain at most 50 questions.",
+            "INVALID_INPUT"
+          )
+        }
+      },
+      execute: async (tx, reservation, actorId) => {
+        const actionInput = input.input as {
+          title: string
+          note?: string | null
+          questionIds?: string[]
+          filters?: PracticeFilterInput
+        }
+        const workspace = await tx.workspace.findUniqueOrThrow({
+          where: { id: input.workspaceId },
+          select: { slug: true },
+        })
+        const created = await createPracticeSession(tx, {
+          workspaceId: input.workspaceId,
+          workspaceSlug: workspace.slug,
+          userId: actorId,
+          title: actionInput.title,
+          note: actionInput.note ?? null,
+          source:
+            principal.invocationSource === "web"
+              ? ("USER" as CreatePracticeSessionInput["source"])
+              : "AGENT",
+          questionIds: actionInput.questionIds,
+          filters: actionInput.filters,
+        })
+        const data = created as unknown as Record<string, JsonValue>
+        await completeMockTestsRun(tx, reservation.runId, {
+          createdBlockIds: [],
+          evidenceIds: [],
+          data,
+        })
+        return {
+          status: "succeeded",
+          runId: reservation.runId,
+          createdBlockIds: [],
+          evidenceIds: [],
+          data,
+        }
+      },
+    }),
+}
+
+export const executeMockTestsPracticeQuery = {
+  handlerVersion: "mock-tests.practice.query.v1",
+  execute: async (
+    input: ExecuteToolActionInput,
+    principal: ToolExecutionPrincipal,
+    handlerVersion: string
+  ): Promise<ToolActionResult> => {
+    const actionInput = input.input as {
+      view: "insights" | "session_list" | "session_detail"
+      days?: number | null
+      blockIds?: string[]
+      limit?: number | null
+      status?: "ACTIVE" | "COMPLETED"
+      sessionId?: string
+    }
+    const actorId = requireActorFor(principal)
+
+    try {
+      const { result, runId } = await runReadAction(
+        input,
+        principal,
+        handlerVersion,
+        async (tx) => {
+          const agentOnly = principal.invocationSource !== "web"
+          if (actionInput.view === "insights") {
+            const insights = await getPracticeInsights(tx, {
+              workspaceId: input.workspaceId,
+              userId: actorId,
+              days: actionInput.days ?? undefined,
+              blockIds: actionInput.blockIds,
+              limit: actionInput.limit ?? undefined,
+              agentOnly,
+            })
+            return { data: insights as unknown as Record<string, JsonValue> }
+          }
+          const workspace = await tx.workspace.findUniqueOrThrow({
+            where: { id: input.workspaceId },
+            select: { slug: true },
+          })
+          if (actionInput.view === "session_list") {
+            const sessions = await listPracticeSessions(tx, {
+              workspaceId: input.workspaceId,
+              workspaceSlug: workspace.slug,
+              userId: actorId,
+              status: actionInput.status,
+              limit: actionInput.limit ?? undefined,
+            })
+            return {
+              data: { sessions } as unknown as Record<string, JsonValue>,
+            }
+          }
+          if (actionInput.view === "session_detail") {
+            if (!actionInput.sessionId) {
+              throw new ToolActionExecutionError(
+                'sessionId is required when view is "session_detail".',
+                "INVALID_INPUT"
+              )
+            }
+            const detail = await getPracticeSessionDetail(tx, {
+              workspaceId: input.workspaceId,
+              workspaceSlug: workspace.slug,
+              userId: actorId,
+              sessionId: actionInput.sessionId,
+              includeSolutionsForChecked: false,
+              agentOnly,
+            })
+            if (!detail) {
+              throw new ToolActionExecutionError(
+                "The practice session is not available.",
+                "NOT_AVAILABLE"
+              )
+            }
+            return {
+              data: { session: detail } as unknown as Record<string, JsonValue>,
+            }
+          }
+          throw new ToolActionExecutionError(
+            "Unsupported view for practice.query.",
+            "INVALID_INPUT"
+          )
+        }
+      )
+      return {
+        status: "succeeded",
+        runId,
+        createdBlockIds: [],
+        evidenceIds: [],
+        data: result.data,
+      }
+    } catch (error) {
+      throw rethrowReadError(error, "Failed to load practice data.")
     }
   },
 }

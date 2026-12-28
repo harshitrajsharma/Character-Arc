@@ -101,6 +101,30 @@ const destinationSchema = z.object({
     ),
 })
 
+const questionBatchResultSchema = z.object({
+  questions: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        kind: z.string(),
+        stem: z.string(),
+      })
+    )
+    .min(1),
+})
+
+const applyPaperChangesResultSchema = z.object({
+  createdQuestions: z
+    .array(z.object({ id: z.string().uuid() }))
+    .min(1),
+  assessment: z.object({
+    id: z.string().uuid(),
+    revision: z.number(),
+    questionCount: z.number(),
+    allocatedMarks: z.number(),
+  }),
+})
+
 export async function createAssessmentQuestionAction(
   input: CreateQuestionInput & z.input<typeof destinationSchema>
 ) {
@@ -113,35 +137,53 @@ export async function createAssessmentQuestionAction(
       })
       .parse(input)
     const context = await getMockTestsWriteContext(parsed.workspaceSlug)
-    const { workspaceSlug, idempotencyKey, ...payload } = parsed
+    const {
+      workspaceSlug,
+      idempotencyKey,
+      assessmentId,
+      expectedRevision,
+      section,
+      marks,
+      negativeMarks,
+    } = parsed
     const result = await executeToolAction({
       toolKey: "core.mock-tests",
-      actionKey: "assessment.create-question",
+      actionKey: "assessment.apply-paper-changes",
       workspaceId: context.workspaceId,
       installationId: context.installationId,
       input: {
-        ...payload,
-        targets: (payload.targets ?? []).map((target) => ({
-          ...target,
-          weight: target.weight ?? 100,
-          isPrimary: target.isPrimary ?? false,
-        })),
+        assessmentId,
+        expectedRevision,
+        operations: [
+          {
+            op: "create_and_add",
+            section,
+            marks,
+            negativeMarks,
+            question: {
+              stem: parsed.stem,
+              kind: parsed.kind,
+              difficulty: parsed.difficulty ?? null,
+              options: parsed.options ?? [],
+              answerKeys: parsed.answerKeys ?? [],
+              numericAnswer: parsed.numericAnswer ?? null,
+              explanation: parsed.explanation ?? null,
+              ...(parsed.source !== undefined ? { source: parsed.source } : {}),
+              ...(parsed.tags !== undefined ? { tags: parsed.tags } : {}),
+              targets: (parsed.targets ?? []).map((target) => ({
+                blockId: target.blockId,
+                weight: target.weight ?? 100,
+                isPrimary: target.isPrimary ?? false,
+              })),
+            },
+          },
+        ],
       },
       idempotencyKey,
     })
-    const data = z
-      .object({
-        question: z.object({ id: z.string().uuid() }),
-        assessment: z.object({
-          id: z.string().uuid(),
-          revision: z.number(),
-          questionCount: z.number(),
-          totalMarks: z.number(),
-        }),
-      })
-      .parse(result.data)
+    const data = applyPaperChangesResultSchema.parse(result.data)
     revalidateMockTests(workspaceSlug, {
-      targetsCount: payload.targets?.length,
+      targetsCount: parsed.targets?.length,
     })
     revalidatePath(
       workspaceRoutes.mockTests.edit(workspaceSlug, parsed.assessmentId)
@@ -151,8 +193,11 @@ export async function createAssessmentQuestionAction(
     )
     return {
       ok: true as const,
-      questionId: data.question.id,
-      ...data.assessment,
+      questionId: data.createdQuestions[0].id,
+      id: data.assessment.id,
+      revision: data.assessment.revision,
+      questionCount: data.assessment.questionCount,
+      totalMarks: data.assessment.allocatedMarks,
     }
   } catch (error) {
     if (error instanceof ToolActionExecutionError)
@@ -258,33 +303,36 @@ export async function createQuestionAction(
   const context = await getMockTestsWriteContext(parsed.workspaceSlug)
   const result = await executeToolAction({
     toolKey: "core.mock-tests",
-    actionKey: "question.create",
+    actionKey: "question.create-batch",
     workspaceId: context.workspaceId,
     installationId: context.installationId,
     input: {
-      stem: parsed.stem,
-      kind: parsed.kind,
-      difficulty: parsed.difficulty ?? null,
-      options: parsed.options ?? [],
-      answerKeys: parsed.answerKeys ?? [],
-      numericAnswer: parsed.numericAnswer ?? null,
-      textAnswer: parsed.textAnswer ?? null,
-      explanation: parsed.explanation ?? null,
-      ...(parsed.source !== undefined ? { source: parsed.source } : {}),
-      ...(parsed.tags !== undefined ? { tags: parsed.tags } : {}),
-      targets: (parsed.targets ?? []).map((target) => ({
-        blockId: target.blockId,
-        weight: target.weight ?? 100,
-        isPrimary: target.isPrimary ?? false,
-      })),
+      items: [
+        {
+          stem: parsed.stem,
+          kind: parsed.kind,
+          difficulty: parsed.difficulty ?? null,
+          options: parsed.options ?? [],
+          answerKeys: parsed.answerKeys ?? [],
+          numericAnswer: parsed.numericAnswer ?? null,
+          explanation: parsed.explanation ?? null,
+          ...(parsed.source !== undefined ? { source: parsed.source } : {}),
+          ...(parsed.tags !== undefined ? { tags: parsed.tags } : {}),
+          targets: (parsed.targets ?? []).map((target) => ({
+            blockId: target.blockId,
+            weight: target.weight ?? 100,
+            isPrimary: target.isPrimary ?? false,
+          })),
+        },
+      ],
     },
     idempotencyKey: parsed.idempotencyKey ?? createIdempotencyKey(),
   })
-  const { question } = questionResultSchema.parse(result.data)
+  const { questions } = questionBatchResultSchema.parse(result.data)
   revalidateMockTests(parsed.workspaceSlug, {
     targetsCount: parsed.targets?.length,
   })
-  return { questionId: question.id, runId: result.runId }
+  return { questionId: questions[0].id, runId: result.runId }
 }
 
 const updateQuestionSchema = questionPayloadSchema.and(
@@ -313,7 +361,6 @@ export async function updateQuestionAction(
       options: parsed.options ?? [],
       answerKeys: parsed.answerKeys ?? [],
       numericAnswer: parsed.numericAnswer ?? null,
-      textAnswer: parsed.textAnswer ?? null,
       explanation: parsed.explanation ?? null,
       ...(parsed.source !== undefined ? { source: parsed.source } : {}),
       ...(parsed.tags !== undefined ? { tags: parsed.tags } : {}),

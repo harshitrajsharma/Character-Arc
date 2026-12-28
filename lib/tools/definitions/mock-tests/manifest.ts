@@ -2526,3 +2526,183 @@ export const mockTestsQuestionTagsManifest = parseToolManifest({
     }
   ),
 })
+
+// ─── Practice Room & Unified Evidence (1.11.0) ───────────────────────────────
+
+export const mockTestsPracticeRoomManifest = parseToolManifest({
+  ...structuredClone(mockTestsQuestionTagsManifest),
+  release: {
+    version: "1.11.0",
+    schemaVersion: 1,
+  },
+  actions: [
+    ...structuredClone(mockTestsQuestionTagsManifest.actions),
+    {
+      key: "practice.create-session",
+      name: "Create practice session",
+      description:
+        "Creates an untimed Practice Room session from questionIds (1–50) or multi-subject/tag/PYQ/history filters (no Assessment/Attempt created). Returns launchUrl.",
+      execution: "deterministic",
+      requiredPermissions: ["blocks.write.owned"],
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["title"],
+        properties: {
+          title: {
+            type: "string",
+            minLength: 1,
+            maxLength: 160,
+            description:
+              "Short descriptive title (e.g. 'Daily Mixed PYQ Drill — OS & Algo').",
+          },
+          note: {
+            type: ["string", "null"],
+            maxLength: 1000,
+            description:
+              "Optional coaching note shown on the session card in Practice Room.",
+          },
+          questionIds: {
+            type: "array",
+            minItems: 1,
+            maxItems: 50,
+            uniqueItems: true,
+            items: { type: "string", format: "uuid" },
+            description:
+              "Explicit ordered list of workspace question UUIDs (1–50). Omit when using filters.",
+          },
+          filters: {
+            type: "object",
+            additionalProperties: false,
+            description:
+              "Smart question selector rules (supports multi-subject/chapter/topic, PYQ, cross-cutting tags, historyStatus, ordering, and limit).",
+            properties: {
+              blockIds: {
+                type: "array",
+                maxItems: 50,
+                items: { type: "string", format: "uuid" },
+                description:
+                  "Agent-visible Exam Prep exam/subject/chapter/topic block UUIDs (parents automatically expand to descendant topics).",
+              },
+              pyq: {
+                type: "string",
+                enum: ["ALL", "PYQ", "NON_PYQ"],
+                description:
+                  "Filter by PYQ provenance (ALL, PYQ, or NON_PYQ).",
+              },
+              tags: {
+                type: "array",
+                maxItems: 20,
+                items: { type: "string", minLength: 1, maxLength: 40 },
+                description:
+                  "Cross-cutting tags (lowercase-normalized; matches questions with any listed tag). Use blockIds/targets for syllabus hierarchy instead of duplicating subject/topic names in tags.",
+              },
+              difficulties: {
+                type: "array",
+                maxItems: 5,
+                items: { type: "integer", minimum: 1, maximum: 5 },
+                description: "Optional difficulty levels (1–5).",
+              },
+              kinds: {
+                type: "array",
+                maxItems: 5,
+                items: {
+                  type: "string",
+                  enum: [
+                    "SINGLE_CHOICE",
+                    "MULTIPLE_CHOICE",
+                    "TRUE_FALSE",
+                    "NUMERIC",
+                    "SHORT_ANSWER",
+                  ],
+                },
+                description: "Optional question kinds filter.",
+              },
+              historyStatus: {
+                type: "string",
+                enum: ["ALL", "unseen", "wrong_before", "mastered"],
+                description:
+                  "Filter by Practice Room history status (ALL, unseen, wrong_before, or mastered).",
+              },
+              order: {
+                type: "string",
+                enum: ["interleaved", "weak_first", "random"],
+                description:
+                  "Question ordering mode (interleaved mixes topics round-robin; weak_first prioritizes missed and low-proficiency topics; random shuffles).",
+              },
+              limit: {
+                type: "integer",
+                minimum: 1,
+                maximum: 50,
+                description: "Max questions in session (1–50, default 20).",
+              },
+            },
+          },
+        },
+      },
+      output: {
+        rootBlockTypeKey: "mock-tests.question",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: ["mock-tests.question"],
+      },
+    },
+    {
+      key: "practice.query",
+      name: "Query practice room",
+      description:
+        "Query Practice Room by view: insights (summary, unified weakTopics, recurringMisses), session_list (active/completed sessions), or session_detail (req sessionId; never exposes unchecked answer keys).",
+      execution: "deterministic",
+      readOnly: true,
+      requiredPermissions: ["blocks.read.owned"],
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["view"],
+        properties: {
+          view: {
+            type: "string",
+            enum: ["insights", "session_list", "session_detail"],
+            description:
+              "Selects read mode: insights (opt days, blockIds, limit), session_list (opt status, limit), or session_detail (req sessionId).",
+          },
+          days: {
+            type: ["integer", "null"],
+            minimum: 1,
+            maximum: 365,
+            description:
+              "Lookback window in days for insights (1–365, default 30).",
+          },
+          blockIds: {
+            type: "array",
+            maxItems: 50,
+            items: { type: "string", format: "uuid" },
+            description:
+              "Optional Exam Prep block UUID scope for insights (parents expand to descendants).",
+          },
+          limit: {
+            type: ["integer", "null"],
+            minimum: 1,
+            maximum: 50,
+            description: "Optional max rows (1–50).",
+          },
+          status: {
+            type: "string",
+            enum: ["ACTIVE", "COMPLETED"],
+            description: "Optional status filter for session_list.",
+          },
+          sessionId: {
+            type: "string",
+            format: "uuid",
+            description:
+              "Practice session UUID. Required when view is 'session_detail'.",
+          },
+        },
+      },
+      output: {
+        rootBlockTypeKey: "mock-tests.question",
+        createsBlockTypeKeys: [],
+        writesBlockTypeKeys: [],
+      },
+    },
+  ],
+})

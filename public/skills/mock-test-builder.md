@@ -25,6 +25,8 @@ Character Arc is free and has **no in-app AI chat or BYOK/API-key settings** —
 - `mock_attempt_manage` — `create`, `record_answers` (`expectedRevision`), or `submit` (`expectedAnswerRevision`)
 - `mock_attempt_abandon` — abandon an in-progress attempt without grading
 - `mock_delete` — archive an inactive assessment or bank question while retaining history
+- `practice_create_session` — create an untimed **Practice Room** session (`AGENT`-sourced, never creates an `Assessment` or `Attempt`) from explicit `questionIds` or multi-subject `blockIds` + `pyq`/`tags`/`historyStatus` filters; returns `launchUrl`
+- `practice_query` — read `insights` (summary, unified `weakTopics`, `recurringMisses`), `session_list`, or `session_detail` (never exposes unchecked answer keys)
 
 ## Minimum-Call Workflows
 
@@ -60,6 +62,15 @@ Character Arc is free and has **no in-app AI chat or BYOK/API-key settings** —
    - Worked-solution takeaways for missed questions (only after submission).
 4. Recommend concrete follow-ups: focused revision reps or a short targeted drill targeting the weak topics.
 
+### 5. Daily Mixed Practice Sessions (Practice Room — Untimed, No Mock/Attempt Pollution)
+
+1. Call `practice_query` (`view: "insights"`, optional `days` / `blockIds`) to inspect practice accuracy, unified `weakTopics` (combining Mock Tests + Practice Room), and `recurringMisses`.
+2. Call `exam_query` (`view: "exam_list"` → `exam_context` → `subject_context`) to get agent-visible subject/chapter/topic UUIDs (`blockIds` automatically expand parent subjects/chapters to descendant topics).
+3. Call `practice_create_session` with a clear `title`, optional coaching `note`, and either:
+   - Explicit `questionIds` (1–50, e.g. from `recurringMisses`), OR
+   - `filters`: `{ blockIds, pyq, tags, difficulties, kinds, historyStatus ("unseen" | "wrong_before" | "mastered"), order ("interleaved" | "weak_first" | "random"), limit (1–50) }`.
+4. Share the returned 1-click `launchUrl` directly with the student. Practice Room checks feed `TopicProgress` automatically without creating `Assessment` or `Attempt` rows.
+
 ## Question Payload Rules (Strict)
 
 - `stem`: Markdown with optional LaTeX math.
@@ -74,7 +85,7 @@ Character Arc is free and has **no in-app AI chat or BYOK/API-key settings** —
 - `negativeMarks`: **`0` or negative**, max **2 decimal places** (e.g. `-0.33` for `-1/3`, `-0.67` for `-2/3`, `-0.5`, `-1`). **Never pass a positive number.**
 - `explanation`: Markdown/LaTeX worked solution shown in post-submission review (unless `revealSolutions: false` on publish).
 - `source`: optional PYQ/source provenance object (`{ isPyq?: boolean, exam?: string | null, year?: integer | null, shift?: string | null, label?: string | null }`, `year` in `1950..2100`, `exam` ≤ 80 chars, `shift` ≤ 40 chars, `label` ≤ 120 chars; pass `null` to clear on update).
-- `tags`: optional array of up to 10 trimmed lowercase tags (each 1–40 chars; duplicates removed).
+- `tags`: optional array of up to 10 trimmed lowercase tags (each 1–40 chars; duplicates removed). **Never duplicate syllabus subject/chapter/topic names in `tags`** — use `targets` / `blockIds` for syllabus hierarchy, and reserve `tags` strictly for cross-cutting labels like `nptel-mock`, `tricky`, or `formula-based`.
 - `targets`: array of `{ blockId, weight, isPrimary? }` where `blockId` is an active agent-visible Exam Prep block UUID and `weight` is `0–100`.
 
 ## Exact `mock_query` & `mock_attempt_query` Views

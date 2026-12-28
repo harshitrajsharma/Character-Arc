@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { LayersIcon, PlusIcon } from "lucide-react"
+import { LayersIcon, PlayCircleIcon, PlusIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import type { DashboardHeaderProps } from "./types"
@@ -25,6 +25,16 @@ export function DashboardHeader({
           variant="outline"
           className="h-11"
           render={
+            <Link href={workspaceRoutes.mockTests.practice(workspaceSlug)} />
+          }
+        >
+          <PlayCircleIcon data-icon="inline-start" aria-hidden="true" />
+          Practice Room
+        </Button>
+        <Button
+          variant="outline"
+          className="h-11"
+          render={
             <Link href={workspaceRoutes.mockTests.questions(workspaceSlug)} />
           }
         >
@@ -33,7 +43,7 @@ export function DashboardHeader({
         </Button>
         {canWrite ? (
           <Button
-            className="h-11"
+            className="col-span-2 h-11 sm:col-span-1"
             render={
               <Link href={workspaceRoutes.mockTests.new(workspaceSlug)} />
             }

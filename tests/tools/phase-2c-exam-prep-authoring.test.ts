@@ -2493,7 +2493,7 @@ describe("Phase 2C Exam Prep Authoring", () => {
         resolveConsentCapabilityKeysForModeChange,
       } = await import("@/lib/mcp/oauth/consent-state")
       const readKeys = getDefaultConsentCapabilityKeys(oauthCaps, "read")
-      expect(readKeys).toHaveLength(5)
+      expect(readKeys).toHaveLength(6)
       for (const id of phase2cIds) {
         expect(readKeys).not.toContain(`${id}@1`)
       }
@@ -2614,10 +2614,10 @@ describe("Phase 2C Exam Prep Authoring", () => {
       expect(
         listDeveloperKeyProfiles().map((p) => [p.key, p.toolCount])
       ).toEqual([
-        ["read_only", 5],
+        ["read_only", 6],
         ["oauth_workspace", 8],
-        ["non_destructive_authoring", 21],
-        ["full_workbench", 23],
+        ["non_destructive_authoring", 23],
+        ["full_workbench", 25],
       ])
       expect(
         listTrustedToolReleases({ includePaused: false }).some(

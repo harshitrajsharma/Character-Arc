@@ -255,6 +255,18 @@ const CAPABILITY_UI_DESCRIPTIONS: Record<string, CapabilityUiDescription> = {
     description: "Mark active in-progress test attempts as abandoned.",
     categoryLabel: "Mock Tests",
   },
+  "practice.session.create": {
+    title: "Create practice sessions",
+    description:
+      "Create untimed Practice Room sessions from selected questions or multi-topic filters without creating mock tests or attempts.",
+    categoryLabel: "Mock Tests",
+  },
+  "practice.insights.read": {
+    title: "Read practice insights & sessions",
+    description:
+      "View Practice Room activity summaries, unified weak topics, recurring missed questions, and practice session lists.",
+    categoryLabel: "Mock Tests",
+  },
 }
 
 const ROLE_ORDER = new Map<CapabilityDeclaration["minimumRole"], number>([

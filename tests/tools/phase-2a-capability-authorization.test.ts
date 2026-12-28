@@ -194,6 +194,7 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
             "assessment.draft.compose",
             "assessment.publish.private",
             "assessment.publish.workspace",
+            "practice.session.create",
           ].includes(cap.id)
       )
     ).toBe(true)
@@ -259,10 +260,10 @@ describe("Phase 2A capability-major catalog, compatibility, and fail-closed enfo
 
     const profiles = listDeveloperKeyProfiles()
     expect(profiles.map((p) => [p.key, p.toolCount])).toEqual([
-      ["read_only", 5],
+      ["read_only", 6],
       ["oauth_workspace", 8],
-      ["non_destructive_authoring", 21],
-      ["full_workbench", 23],
+      ["non_destructive_authoring", 23],
+      ["full_workbench", 25],
     ])
   })
 

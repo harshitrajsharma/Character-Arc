@@ -1,0 +1,725 @@
+"use client"
+
+import { useEffect, useMemo, useState, useTransition } from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  CheckCircle2Icon,
+  ClockIcon,
+  Loader2Icon,
+  PauseIcon,
+  PlayIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+  TrophyIcon,
+  XCircleIcon,
+} from "lucide-react"
+import { toast } from "sonner"
+
+import { Badge } from "@/components/ui/badge"
+import { Button, buttonVariants } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { workspaceRoutes } from "@/lib/routes/workspace-tools"
+import {
+  retryMissedPracticeSessionAction,
+  submitPracticeCheckAction,
+} from "@/lib/tools/mock-tests/actions/practice-actions"
+import type {
+  PracticeSessionDetail,
+  PracticeSessionQuestionItem,
+} from "@/lib/tools/mock-tests/practice-service"
+import {
+  QuestionExplanation,
+  QuestionMetadata,
+  QuestionOptions,
+  QuestionStem,
+} from "./questions/question-view"
+import { QuestionSourceTags } from "./questions/question-source-tags"
+import {
+  EMPTY_RESPONSE,
+  isChoiceKind,
+  type QuestionResponseValue,
+} from "./questions/question-types"
+import { cn } from "@/lib/utils"
+
+function formatTimer(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds))
+  const mins = Math.floor(safe / 60)
+  const secs = safe % 60
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
+}
+
+type CheckState = NonNullable<PracticeSessionQuestionItem["check"]>
+
+export function PracticeRunner({
+  workspaceSlug,
+  initialSession,
+}: {
+  workspaceSlug: string
+  initialSession: PracticeSessionDetail
+}) {
+  const router = useRouter()
+  const [questions, setQuestions] = useState(initialSession.questions)
+  const [sessionCompleted, setSessionCompleted] = useState(
+    initialSession.status === "completed"
+  )
+  const [showSummary, setShowSummary] = useState(
+    initialSession.status === "completed"
+  )
+  const [activeIndex, setActiveIndex] = useState(() => {
+    const firstUnchecked = initialSession.questions.findIndex((q) => !q.check)
+    return firstUnchecked >= 0 ? firstUnchecked : 0
+  })
+
+  const [responsesById, setResponsesById] = useState<
+    Record<string, QuestionResponseValue>
+  >(() => {
+    const initial: Record<string, QuestionResponseValue> = {}
+    for (const q of initialSession.questions) {
+      initial[q.id] = q.check
+        ? {
+            selectedKeys: q.check.selectedKeys,
+            answerText: q.check.answerText ?? "",
+          }
+        : EMPTY_RESPONSE
+    }
+    return initial
+  })
+
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const [checking, startCheck] = useTransition()
+  const [retrying, startRetry] = useTransition()
+
+  const activeQuestion = questions[activeIndex]
+  const activeCheck = activeQuestion?.check ?? null
+  const activeResponse = activeQuestion
+    ? (responsesById[activeQuestion.id] ?? EMPTY_RESPONSE)
+    : EMPTY_RESPONSE
+
+  // Per-question timer pauses automatically on feedback screen or summary view.
+  useEffect(() => {
+    if (paused || showSummary || activeCheck || !activeQuestion) return
+    const handle = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1)
+    }, 1000)
+    return () => clearInterval(handle)
+  }, [paused, showSummary, activeCheck, activeQuestion])
+
+  const stats = useMemo(() => {
+    let checked = 0
+    let correct = 0
+    let totalTime = 0
+    let timedCount = 0
+    const missed: PracticeSessionQuestionItem[] = []
+    for (const q of questions) {
+      if (!q.check) continue
+      checked += 1
+      if (q.check.isCorrect) correct += 1
+      else missed.push(q)
+      if (typeof q.check.timeSpentSeconds === "number") {
+        totalTime += q.check.timeSpentSeconds
+        timedCount += 1
+      }
+    }
+    return {
+      checked,
+      correct,
+      incorrect: checked - correct,
+      total: questions.length,
+      accuracy: checked > 0 ? Math.round((correct / checked) * 100) : null,
+      totalTime,
+      avgTime: timedCount > 0 ? Math.round(totalTime / timedCount) : 0,
+      missed,
+    }
+  }, [questions])
+
+  function jumpTo(index: number) {
+    if (index < 0 || index >= questions.length) return
+    setShowSummary(false)
+    setActiveIndex(index)
+    setElapsedSeconds(0)
+    setPaused(false)
+  }
+
+  function moveNext() {
+    if (activeIndex < questions.length - 1) {
+      jumpTo(activeIndex + 1)
+      return
+    }
+    const firstUnchecked = questions.findIndex(
+      (q, i) => i !== activeIndex && !q.check
+    )
+    if (firstUnchecked >= 0) {
+      jumpTo(firstUnchecked)
+      return
+    }
+    setShowSummary(true)
+  }
+
+  function handleCheck() {
+    if (!activeQuestion || checking || activeCheck) return
+    const isChoice = isChoiceKind(activeQuestion.kind)
+    const hasAnswer = isChoice
+      ? activeResponse.selectedKeys.length > 0
+      : Boolean(activeResponse.answerText.trim())
+    if (!hasAnswer) {
+      toast.warning("Select or enter an answer first.")
+      return
+    }
+
+    const spent = elapsedSeconds
+    startCheck(async () => {
+      const result = await submitPracticeCheckAction({
+        workspaceSlug,
+        questionId: activeQuestion.id,
+        sessionId: initialSession.id,
+        selectedKeys: isChoice ? [...activeResponse.selectedKeys] : [],
+        answerText: isChoice ? null : activeResponse.answerText.trim(),
+        timeSpentSeconds: spent,
+      })
+      if (!result.ok) {
+        toast.error(result.message)
+        return
+      }
+      const nextCheck: CheckState = {
+        logId: result.logId,
+        isCorrect: result.isCorrect,
+        selectedKeys: isChoice ? [...activeResponse.selectedKeys] : [],
+        answerText: isChoice ? null : activeResponse.answerText.trim(),
+        timeSpentSeconds: spent,
+        correctKeys: result.correctKeys,
+        numericAnswer: result.numericAnswer,
+        textAnswer: result.textAnswer,
+        explanation: result.explanation,
+        occurredAt: new Date().toISOString(),
+      }
+      setQuestions((current) =>
+        current.map((item) =>
+          item.id === activeQuestion.id ? { ...item, check: nextCheck } : item
+        )
+      )
+      if (result.sessionCompleted) {
+        setSessionCompleted(true)
+      }
+    })
+  }
+
+  function handleRetryMissed() {
+    if (retrying || stats.missed.length === 0) return
+    startRetry(async () => {
+      const result = await retryMissedPracticeSessionAction({
+        workspaceSlug,
+        questionIds: stats.missed.map((q) => q.id),
+        sourceSessionTitle: initialSession.title,
+      })
+      if (!result.ok) {
+        toast.error(result.message)
+        return
+      }
+      router.push(
+        workspaceRoutes.mockTests.practiceSession(
+          workspaceSlug,
+          result.sessionId
+        )
+      )
+    })
+  }
+
+  if (questions.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-border bg-card p-8 text-center">
+        <p className="text-sm text-muted-foreground">
+          This practice session has no available questions.
+        </p>
+        <Link
+          href={workspaceRoutes.mockTests.practice(workspaceSlug)}
+          className={buttonVariants({
+            variant: "outline",
+            className: "mt-4 h-11",
+          })}
+        >
+          Back to Practice
+        </Link>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-5">
+      {/* Compact runner header */}
+      <header className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={workspaceRoutes.mockTests.practice(workspaceSlug)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeftIcon className="size-3.5" aria-hidden="true" />
+              Back to Practice
+            </Link>
+            {initialSession.source === "agent" ? (
+              <Badge
+                variant="outline"
+                className="border-brand-cyan-line bg-brand-cyan-soft text-brand-cyan-ink"
+              >
+                <SparklesIcon aria-hidden="true" />
+                Agent
+              </Badge>
+            ) : null}
+          </div>
+          <h1 className="font-heading text-lg font-semibold [overflow-wrap:anywhere] text-foreground sm:text-xl">
+            {initialSession.title}
+          </h1>
+          {initialSession.note ? (
+            <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              {initialSession.note}
+            </p>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant="outline" className="tabular-nums">
+            {showSummary
+              ? "Summary"
+              : `Question ${activeIndex + 1} of ${questions.length}`}
+          </Badge>
+          <Badge
+            variant="secondary"
+            className={cn(
+              "tabular-nums",
+              stats.accuracy !== null && stats.accuracy >= 70
+                ? "bg-success-soft text-success-ink"
+                : "bg-muted text-muted-foreground"
+            )}
+          >
+            {stats.accuracy !== null
+              ? `${stats.correct}/${stats.checked} · ${stats.accuracy}%`
+              : "0 checked"}
+          </Badge>
+          {!showSummary && !activeCheck ? (
+            <button
+              type="button"
+              onClick={() => setPaused((p) => !p)}
+              aria-label={paused ? "Resume timer" : "Pause timer"}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-2.5 font-mono text-xs text-muted-foreground tabular-nums hover:text-foreground"
+            >
+              {paused ? (
+                <PlayIcon className="size-3" aria-hidden="true" />
+              ) : (
+                <PauseIcon className="size-3" aria-hidden="true" />
+              )}
+              {formatTimer(elapsedSeconds)}
+            </button>
+          ) : null}
+          {sessionCompleted && !showSummary ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowSummary(true)}
+              className="h-8"
+            >
+              View summary
+            </Button>
+          ) : null}
+        </div>
+      </header>
+
+      {/* Compact question-number pill strip */}
+      <nav
+        aria-label="Practice question navigation"
+        className="flex gap-1.5 overflow-x-auto pb-1"
+      >
+        {questions.map((q, idx) => {
+          const isCurrent = !showSummary && idx === activeIndex
+          const status = q.check
+            ? q.check.isCorrect
+              ? "correct"
+              : "incorrect"
+            : "unanswered"
+          return (
+            <button
+              key={q.id}
+              type="button"
+              onClick={() => jumpTo(idx)}
+              aria-label={`Question ${idx + 1} (${status})`}
+              aria-current={isCurrent ? "step" : undefined}
+              className={cn(
+                "flex h-9 min-w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border px-2 text-xs font-medium tabular-nums transition-colors",
+                status === "correct" &&
+                  "border-success-line bg-success-soft text-success-ink",
+                status === "incorrect" &&
+                  "border-destructive/40 bg-destructive/10 text-destructive",
+                status === "unanswered" &&
+                  "border-border bg-card text-muted-foreground hover:bg-muted",
+                isCurrent && "ring-2 ring-ring ring-offset-2 ring-offset-background"
+              )}
+            >
+              {idx + 1}
+            </button>
+          )
+        })}
+      </nav>
+
+      {/* Session Complete Summary View */}
+      {showSummary ? (
+        <section className="space-y-6 rounded-2xl border border-border bg-card p-5 sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-violet-soft text-brand-violet-ink">
+                <TrophyIcon className="size-5" aria-hidden="true" />
+              </span>
+              <div>
+                <h2 className="font-heading text-xl font-semibold text-foreground">
+                  Session complete
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  All checks have been saved to your Practice History and
+                  unified weak-topic mastery.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {stats.missed.length > 0 ? (
+                <Button
+                  type="button"
+                  disabled={retrying}
+                  onClick={handleRetryMissed}
+                  className="h-11"
+                >
+                  {retrying ? (
+                    <Loader2Icon
+                      className="animate-spin"
+                      data-icon="inline-start"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <RotateCcwIcon
+                      data-icon="inline-start"
+                      aria-hidden="true"
+                    />
+                  )}
+                  Retry Missed ({stats.missed.length}{" "}
+                  {stats.missed.length === 1 ? "Q" : "Qs"})
+                </Button>
+              ) : null}
+              <Link
+                href={workspaceRoutes.mockTests.practice(workspaceSlug)}
+                className={buttonVariants({
+                  variant: "outline",
+                  className: "h-11",
+                })}
+              >
+                Back to Practice
+              </Link>
+            </div>
+          </div>
+
+          <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-border sm:grid-cols-4">
+            {[
+              {
+                label: "Accuracy",
+                value: stats.accuracy !== null ? `${stats.accuracy}%` : "—",
+              },
+              { label: "Correct", value: `${stats.correct} / ${stats.total}` },
+              { label: "Total time", value: formatTimer(stats.totalTime) },
+              { label: "Avg time / Q", value: `${stats.avgTime}s` },
+            ].map((item, i) => (
+              <div
+                key={item.label}
+                className={cn(
+                  "p-4",
+                  i % 2 === 1 && "border-l border-border",
+                  i > 1 && "border-t border-border sm:border-t-0",
+                  i === 2 && "sm:border-l sm:border-border"
+                )}
+              >
+                <dt className="text-xs text-muted-foreground">{item.label}</dt>
+                <dd className="mt-1 font-heading text-2xl font-semibold tabular-nums">
+                  {item.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+
+          {stats.missed.length > 0 ? (
+            <div className="space-y-3">
+              <h3 className="text-sm font-semibold text-foreground">
+                Missed questions ({stats.missed.length})
+              </h3>
+              <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border">
+                {stats.missed.map((q) => {
+                  const originalIndex = questions.findIndex(
+                    (entry) => entry.id === q.id
+                  )
+                  return (
+                    <li
+                      key={q.id}
+                      className="flex flex-col gap-2 p-4 sm:flex-row sm:items-start sm:justify-between"
+                    >
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs text-muted-foreground">
+                            Q{originalIndex + 1}
+                          </span>
+                          <QuestionSourceTags
+                            metadata={{
+                              source: q.source,
+                              tags: q.tags,
+                            }}
+                            maxTags={3}
+                          />
+                        </div>
+                        <QuestionStem stem={q.stem} compact />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-9 shrink-0"
+                        onClick={() => jumpTo(originalIndex)}
+                      >
+                        Review
+                      </Button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 rounded-xl border border-success-line bg-success-soft p-4 text-sm font-medium text-success-ink">
+              <CheckCircle2Icon className="size-4 shrink-0" aria-hidden="true" />
+              Perfect score — every question answered correctly!
+            </div>
+          )}
+        </section>
+      ) : activeQuestion ? (
+        /* Active single-question card */
+        <article className="space-y-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
+          <div className="flex flex-col gap-2 border-b border-border pb-4">
+            <QuestionMetadata
+              question={{
+                kind: activeQuestion.kind,
+                difficulty: activeQuestion.difficulty,
+              }}
+              allocation={{ number: activeIndex + 1 }}
+            />
+            <QuestionSourceTags
+              metadata={{
+                source: activeQuestion.source,
+                tags: activeQuestion.tags,
+              }}
+              maxTags={5}
+            />
+            {activeQuestion.targets.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {activeQuestion.targets.map((target) => (
+                  <Badge
+                    key={target.blockId}
+                    variant="outline"
+                    className="h-auto py-0.5 font-normal text-muted-foreground"
+                  >
+                    {target.title}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <QuestionStem
+            stem={activeQuestion.stem}
+            className="text-base leading-7 font-medium"
+          />
+
+          {/* Interactive Answer Input */}
+          {isChoiceKind(activeQuestion.kind) ? (
+            activeCheck ? (
+              <QuestionOptions
+                question={{
+                  kind: activeQuestion.kind,
+                  stem: activeQuestion.stem,
+                  options: activeQuestion.options,
+                }}
+                response={activeResponse}
+                solution={{
+                  answerKeys: activeCheck.correctKeys ?? [],
+                }}
+              />
+            ) : (
+              <QuestionOptions
+                question={{
+                  kind: activeQuestion.kind,
+                  stem: activeQuestion.stem,
+                  options: activeQuestion.options,
+                }}
+                response={activeResponse}
+                onResponseChange={(next) =>
+                  setResponsesById((prev) => ({
+                    ...prev,
+                    [activeQuestion.id]: next,
+                  }))
+                }
+              />
+            )
+          ) : activeQuestion.kind === "NUMERIC" ? (
+            <div className="max-w-sm space-y-1.5">
+              <label
+                htmlFor="practice-numeric-answer"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Numerical answer
+              </label>
+              <Input
+                id="practice-numeric-answer"
+                type="number"
+                step="any"
+                inputMode="decimal"
+                disabled={Boolean(activeCheck)}
+                value={activeResponse.answerText}
+                onChange={(e) =>
+                  setResponsesById((prev) => ({
+                    ...prev,
+                    [activeQuestion.id]: {
+                      ...activeResponse,
+                      answerText: e.target.value,
+                    },
+                  }))
+                }
+                placeholder="Enter numeric value"
+                className="h-11 bg-background"
+              />
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="practice-short-answer"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Your answer
+              </label>
+              <Textarea
+                id="practice-short-answer"
+                rows={3}
+                disabled={Boolean(activeCheck)}
+                value={activeResponse.answerText}
+                onChange={(e) =>
+                  setResponsesById((prev) => ({
+                    ...prev,
+                    [activeQuestion.id]: {
+                      ...activeResponse,
+                      answerText: e.target.value,
+                    },
+                  }))
+                }
+                placeholder="Write your short answer…"
+                className="bg-background"
+              />
+            </div>
+          )}
+
+          {/* Action bar (pre-check) */}
+          {!activeCheck ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={moveNext}
+                className="h-11"
+              >
+                Skip / Next
+                <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
+              </Button>
+              <Button
+                type="button"
+                disabled={checking}
+                onClick={handleCheck}
+                className="h-11"
+              >
+                {checking ? (
+                  <Loader2Icon
+                    className="animate-spin"
+                    data-icon="inline-start"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <CheckCircle2Icon
+                    data-icon="inline-start"
+                    aria-hidden="true"
+                  />
+                )}
+                Check Answer
+              </Button>
+            </div>
+          ) : (
+            /* Instant Feedback Panel */
+            <div className="space-y-4 border-t border-border pt-4">
+              <div
+                role="status"
+                className={cn(
+                  "flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4",
+                  activeCheck.isCorrect
+                    ? "border-success-line bg-success-soft text-success-ink"
+                    : "border-destructive/40 bg-destructive/10 text-destructive"
+                )}
+              >
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  {activeCheck.isCorrect ? (
+                    <CheckCircle2Icon
+                      className="size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <XCircleIcon
+                      className="size-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  {activeCheck.isCorrect ? "Correct!" : "Incorrect"}
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
+                  {activeCheck.correctKeys &&
+                  activeCheck.correctKeys.length > 0 ? (
+                    <span>Answer: {activeCheck.correctKeys.join(", ")}</span>
+                  ) : null}
+                  {activeQuestion.kind === "NUMERIC" &&
+                  activeCheck.numericAnswer !== null &&
+                  activeCheck.numericAnswer !== undefined ? (
+                    <span className="tabular-nums">
+                      Answer: {activeCheck.numericAnswer}
+                    </span>
+                  ) : null}
+                  {activeQuestion.kind === "SHORT_ANSWER" &&
+                  activeCheck.textAnswer ? (
+                    <span>Answer: {activeCheck.textAnswer}</span>
+                  ) : null}
+                  {typeof activeCheck.timeSpentSeconds === "number" ? (
+                    <span className="inline-flex items-center gap-1 tabular-nums opacity-80">
+                      <ClockIcon className="size-3.5" aria-hidden="true" />
+                      {formatTimer(activeCheck.timeSpentSeconds)}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <QuestionExplanation explanation={activeCheck.explanation} />
+
+              <div className="flex justify-end">
+                <Button type="button" onClick={moveNext} className="h-11">
+                  {activeIndex < questions.length - 1 ||
+                  stats.checked < questions.length
+                    ? "Next Question"
+                    : "View Summary"}
+                  <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </article>
+      ) : null}
+    </div>
+  )
+}

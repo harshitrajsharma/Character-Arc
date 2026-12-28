@@ -13,6 +13,7 @@ import {
   FilePenIcon,
   HashIcon,
   LayersIcon,
+  PlayCircleIcon,
   PlusIcon,
   RotateCcwIcon,
   SearchIcon,
@@ -442,15 +443,28 @@ export function QuestionBankView({
         className="flex min-w-0 flex-col gap-3"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id={id + "-results"} className="text-sm font-semibold">
-            Questions
-          </h2>
-          <p role="status" className="text-xs text-muted-foreground">
-            {pageData.filteredTotal > 0
-              ? `${(pageData.page - 1) * pageData.pageSize + 1}–${(pageData.page - 1) * pageData.pageSize + bank.length} of ${pageData.filteredTotal} questions`
-              : "0 matching questions"}
-            {pending ? " · Updating…" : ""}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 id={id + "-results"} className="text-sm font-semibold">
+              Questions
+            </h2>
+            <p role="status" className="text-xs text-muted-foreground">
+              {pageData.filteredTotal > 0
+                ? `${(pageData.page - 1) * pageData.pageSize + 1}–${(pageData.page - 1) * pageData.pageSize + bank.length} of ${pageData.filteredTotal} questions`
+                : "0 matching questions"}
+              {pending ? " · Updating…" : ""}
+            </p>
+          </div>
+          <Link
+            href={workspaceRoutes.mockTests.practice(workspaceSlug)}
+            className={buttonVariants({
+              variant: "outline",
+              size: "sm",
+              className: "h-11 sm:h-9",
+            })}
+          >
+            <PlayCircleIcon data-icon="inline-start" aria-hidden="true" />
+            Practice Room
+          </Link>
         </div>
         {filteredQuestions.length === 0 ? (
           <Empty className="border border-dashed py-12">

@@ -582,3 +582,35 @@ export const mockTestsErgonomicsCapabilities = {
 export const mockTestsQuestionTagsCapabilities = {
   ...mockTestsErgonomicsCapabilities,
 }
+
+export const mockTestsPracticeRoomCapabilities = {
+  ...mockTestsQuestionTagsCapabilities,
+  ...defineCapabilityDeclarations([
+    [
+      "practice.session.create",
+      {
+        effect: "mutate",
+        boundary: "candidate",
+        minimumRole: "member",
+        legacyOAuth: null,
+        legacyDeveloperKey: false,
+        oauthEligible: true,
+        developerKeyEligible: true,
+      },
+      ["practice.create-session"],
+    ],
+    [
+      "practice.insights.read",
+      {
+        effect: "read",
+        boundary: "ordinary",
+        minimumRole: "member",
+        legacyOAuth: null,
+        legacyDeveloperKey: false,
+        oauthEligible: true,
+        developerKeyEligible: true,
+      },
+      ["practice.query"],
+    ],
+  ]),
+}

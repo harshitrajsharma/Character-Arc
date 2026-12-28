@@ -265,9 +265,16 @@ export async function assertAgentActionAccess(
     chapterIds: "chapter",
     targetChapterIds: "chapter",
     topicIds: "topic",
+    blockIds: "study",
   } as const)) {
     if (Array.isArray(values[key]))
       for (const id of values[key]) add(id, kind)
+  }
+  if (values.filters && typeof values.filters === "object" && !Array.isArray(values.filters)) {
+    const filterBlockIds = (values.filters as Record<string, unknown>).blockIds
+    if (Array.isArray(filterBlockIds)) {
+      for (const id of filterBlockIds) add(id, "study")
+    }
   }
   if (Array.isArray(values.targets)) {
     for (const target of values.targets) {

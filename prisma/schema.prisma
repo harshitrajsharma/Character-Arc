@@ -147,6 +147,20 @@ enum AttemptStatus {
   @@map("attempt_status")
 }
 
+enum PracticeSessionStatus {
+  ACTIVE    @map("active")
+  COMPLETED @map("completed")
+
+  @@map("practice_session_status")
+}
+
+enum PracticeSessionSource {
+  USER  @map("user")
+  AGENT @map("agent")
+
+  @@map("practice_session_source")
+}
+
 enum AssessmentJobStatus {
   PENDING
   RUNNING
@@ -244,6 +258,8 @@ model Profile {
   createdMcpTokens  McpToken[]         @relation("McpTokenCreator")
   scheduledTests    ScheduledTest[]
   testRecords       TestRecord[]
+  practiceSessions  PracticeSession[]
+  practiceLogs      QuestionPracticeLog[]
 
   @@map("profiles")
 }
@@ -295,6 +311,8 @@ model Workspace {
   testRecords          TestRecord[]
   mcpConnections       McpConnection[]
   mcpTokens            McpToken[]
+  practiceSessions     PracticeSession[]
+  practiceLogs         QuestionPracticeLog[]
 
   @@index([createdById])
   @@index([kind, archivedAt])
@@ -672,6 +690,7 @@ model Question {
   assessments       AssessmentQuestion[]
   publishedVersions AssessmentVersionQuestion[]
   responses         AttemptResponse[]
+  practiceLogs      QuestionPracticeLog[]
 
   @@index([workspaceId, status, kind, createdAt])
   @@index([authoredById])
@@ -936,6 +955,50 @@ model ProgressEvidence {
   @@index([attemptId])
   @@index([sourceType, sourceId])
   @@map("progress_evidence")
+}
+
+model PracticeSession {
+  id          String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String                @map("workspace_id") @db.Uuid
+  userId      String                @map("user_id") @db.Uuid
+  title       String
+  note        String?
+  source      PracticeSessionSource @default(USER)
+  status      PracticeSessionStatus @default(ACTIVE)
+  questionIds Json                  @default("[]") @map("question_ids")
+  filters     Json                  @default("{}")
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+  completedAt DateTime?             @map("completed_at") @db.Timestamptz(3)
+
+  workspace Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      Profile               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  logs      QuestionPracticeLog[]
+
+  @@index([workspaceId, userId, status, createdAt(sort: Desc)])
+  @@map("practice_sessions")
+}
+
+model QuestionPracticeLog {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId      String   @map("workspace_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  questionId       String   @map("question_id") @db.Uuid
+  sessionId        String?  @map("session_id") @db.Uuid
+  isCorrect        Boolean  @map("is_correct")
+  timeSpentSeconds Int?     @map("time_spent_seconds")
+  answerPayload    Json     @default("{}") @map("answer_payload")
+  occurredAt       DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  workspace Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      Profile          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question  Question         @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  session   PracticeSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, userId, questionId, occurredAt(sort: Desc)])
+  @@index([workspaceId, userId, isCorrect, occurredAt(sort: Desc)])
+  @@index([sessionId, occurredAt])
+  @@map("question_practice_logs")
 }
 
 /// Rebuildable topic-level projection derived from ProgressEvidence.

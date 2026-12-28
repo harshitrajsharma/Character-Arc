@@ -81,6 +81,10 @@ export const workspaceRoutes = {
     },
     questionEdit: (slug: string, questionId: string) =>
       `/workspace/${encodeURIComponent(slug)}/assessments/questions/${encodeURIComponent(questionId)}/edit`,
+    practice: (slug: string) =>
+      `/workspace/${encodeURIComponent(slug)}/assessments/practice`,
+    practiceSession: (slug: string, sessionId: string) =>
+      `/workspace/${encodeURIComponent(slug)}/assessments/practice/${encodeURIComponent(sessionId)}`,
   },
   get assessments() {
     return this.mockTests

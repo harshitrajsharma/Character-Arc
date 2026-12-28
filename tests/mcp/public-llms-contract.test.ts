@@ -39,7 +39,7 @@ describe("public llms.txt and agent skills contract", () => {
     }
   })
 
-  test("every exam_* and mock_* tool name matches COMPACT_MCP_WIRE_NAMES", () => {
+  test("every exam_*, mock_*, and practice_* tool name matches COMPACT_MCP_WIRE_NAMES", () => {
     const allowedIdentifiers = new Set([
       ...VALID_WIRE_NAMES,
       ...STUDY_QUERY_VIEWS,
@@ -51,14 +51,15 @@ describe("public llms.txt and agent skills contract", () => {
       MOCK_TEST_SKILL_PATH,
     ]) {
       const content = readFileSync(filePath, "utf8")
-      const matches = content.match(/\b(?:exam|mock)_[a-z0-9_]+\b/g) ?? []
+      const matches =
+        content.match(/\b(?:exam|mock|practice)_[a-z0-9_]+\b/g) ?? []
       expect(matches.length).toBeGreaterThan(0)
       for (const token of matches) {
         expect(allowedIdentifiers.has(token)).toBe(true)
       }
     }
 
-    // llms.txt indexes all 23 compact MCP wire names.
+    // llms.txt indexes all 25 compact MCP wire names.
     const llmsContent = readFileSync(LLMS_PATH, "utf8")
     for (const wireName of VALID_WIRE_NAMES) {
       expect(llmsContent).toContain(`\`${wireName}\``)
