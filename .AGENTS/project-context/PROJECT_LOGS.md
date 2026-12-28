@@ -17,6 +17,40 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-28 — Practice Room Visual Refinement (`main`)
+
+- **Context & Motivation**: Polished Practice Hub hierarchy ordering/disambiguation, filter grid spacing, button consistency, and Practice Runner header/pill-strip/summary alignment based on live UI review (zero Prisma schema, MCP manifest, or release fingerprint changes; semantic Tailwind tokens only).
+- **Changes**:
+  - [`practice-page.ts`](../../lib/tools/mock-tests/practice-page.ts): added `"exam-prep.exam-has-subject"` parent edges and a cycle-safe ancestor exam resolver (`findAncestorExamTitle`), appended ancestor exam title when `(blockTypeKey, title, parentTitle)` entries collide (e.g. across GATE CSIT and GATE DA), and sorted `blockOptions` explicitly as `exam-prep.subject` → `exam-prep.chapter` → `exam-prep.topic` → `title` → `parentTitle`.
+  - [`practice/page.tsx`](../../app/(app)/workspace/[workspaceSlug]/assessments/practice/page.tsx): rendered the header **Question Bank** link via `<Button variant="outline" className="h-10 shrink-0" render={<Link ... />} />` matching `DashboardHeader`.
+  - [`practice-hub-view.tsx`](../../components/tools/mock-tests/practice-hub-view.tsx): added the `All | Subjects | Chapters | Topics` segmented filter pill bar beside the syllabus search (defaults to `Subjects` when subjects exist, automatically widens to `All` while searching), changed the `Source / History / Order / Question count` grid to `grid-cols-1 gap-5 md:grid-cols-2`, and kept the live matching count visible with an inline spinner during `counting`.
+  - [`practice-runner.tsx`](../../components/tools/mock-tests/practice-runner.tsx): removed the redundant inline `← Back to Practice` link (placing the `Agent` badge next to the title), added `px-1 py-1.5` padding on the question-number pill strip `<nav>` to prevent focus ring clipping, rendered `Back to Practice` in **Session complete** with `<Button variant="outline" className="h-10" render={<Link ... />} />` side-by-side with `Retry Missed` (`flex shrink-0 items-center gap-2.5`, matching `h-10`), and changed `Skip / Next` to `variant="outline"` `h-10` matching `Check Answer` (`h-10`).
+- **Verification**:
+  - Confirmed zero changes to `prisma/schema.prisma`, `lib/tools/definitions/mock-tests/manifest.ts`, and `lib/tools/trusted-release-fingerprints.json`, and `ZERO_HEX_HITS` across all 4 edited files.
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 16 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `955 pass, 0 fail`, `7193 expect() calls` across `146` files).
+
+### 2026-12-28 — Global `Ctrl+K` Quick Search for Exams, Subjects, Practice & Assessments (`main`)
+
+- **Context & Motivation**: Upgraded the global `Ctrl+K` / `Cmd+K` Command Palette (`NavbarSearch`) to lazy-load and jump directly to active Exams, Subjects (per exam), active Practice Sessions, and non-archived Assessments (excluding targeted drills) without touching `getAppShellData`, Prisma schema, MCP manifests, or release fingerprints.
+- **Changes**:
+  - Created pure helpers in [`lib/workspaces/quick-search.ts`](../../lib/workspaces/quick-search.ts) (`mapQuickSearchIndexData` capping at 20 exams / 80 unique `(examId, subjectId)` subjects / 15 active practice sessions / 40 non-drill assessments, `formatQuickSearchAssessmentStatus`, and multi-token case-insensitive substring matcher `matchesQuickSearch`).
+  - Created `"use server"` action [`lib/workspaces/actions/quick-search-actions.ts`](../../lib/workspaces/actions/quick-search-actions.ts) (`getWorkspaceQuickSearchIndexAction`), verifying membership via `getWorkspaceIdentity`, checking active `core.exam-prep` / `core.mock-tests` installations, and fetching a lightweight titles/IDs-only index in one `Promise.all`.
+  - Updated [`components/navigation/navbar-search.tsx`](../../components/navigation/navbar-search.tsx) with a 60s TTL module-level cache keyed by `primarySlug`, event-driven lazy loading (`ensureQuickSearchIndex` from `setSearchOpen`, guarded by `fetchTokenRef` to satisfy `react-hooks/set-state-in-effect` and avoid stale workspace responses), `"Exams & Subjects"` and `"Practice & Assessments"` categories, multi-token filtering across `label`/`description`/`badge`, non-blocking first-fetch loading indicator, and clamped `selectedIndex`.
+- **Verification**:
+  - Added [`tests/workspaces/quick-search.test.ts`](../../tests/workspaces/quick-search.test.ts) covering multi-token matching, multi-exam subject deduplication, targeted-drill/archived exclusion, caps, and zero hardcoded hex colors in `navbar-search.tsx`.
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 16 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `955 pass, 0 fail`, `7193 expect() calls` across `146` files).
+
+### 2026-12-28 — Practice Room Navigation & Ready-to-Practice Assessments Strip (`main`)
+
+- **Context & Motivation**: Surfaced **Practice room** at the top of the Assessment library sidebar/mobile nav and Cmd+K search, and added a compact **Ready to practice** strip on the Assessments home page with zero Prisma schema, MCP manifest, or release fingerprint changes.
+- **Changes**:
+  - Updated [`components/sidebar/assessment-navigation.ts`](../../components/sidebar/assessment-navigation.ts): added `"practice"` (`Practice room`, `TargetIcon`) before `"questions"` in `getAssessmentLibraryLinks`, and matched `/practice` and `/practice/*` in `getAssessmentDestination` (automatically inherited by `app-sidebar.tsx` and `mobile-nav-sheet.tsx`).
+  - Updated [`components/navigation/navbar-search.tsx`](../../components/navigation/navbar-search.tsx): added static `"Practice room"` quick link (`workspaceRoutes.mockTests.practice(primarySlug)`).
+  - Created [`components/tools/mock-tests/dashboard/ready-practice-sessions-strip.tsx`](../../components/tools/mock-tests/dashboard/ready-practice-sessions-strip.tsx) (returns `null` when empty; renders up to 3 active sessions with `Agent` badge, truncated coach note, solved count, and 1-click `Start`/`Resume` CTA), extended [`dashboard/types.ts`](../../components/tools/mock-tests/dashboard/types.ts), mounted it below `ActiveAttemptBanner` in [`mock-tests-dashboard.tsx`](../../components/tools/mock-tests/mock-tests-dashboard.tsx), and fetched up to 3 `ACTIVE` sessions in [`assessments/page.tsx`](../../app/(app)/workspace/[workspaceSlug]/assessments/page.tsx) guarded on `overview.issue` and transient errors.
+- **Verification**:
+  - Updated [`tests/tools/workspace-home.test.tsx`](../../tests/tools/workspace-home.test.tsx) (`"practice"` link ordering and active matching) and [`tests/tools/mock-tests/practice-room.test.ts`](../../tests/tools/mock-tests/practice-room.test.ts) (`ReadyPracticeSessionsStrip` empty/populated SSR and zero hardcoded hex check).
+  - `npm run verify`: passed (`951 pass, 0 fail`, `7174 expect() calls` across `145` files).
+
 ### 2026-12-28 — Practice Room Speed & Keyboard-First UX Polish (`main`)
 
 - **Context & Motivation**: Removed redundant server round-trips and RSC re-fetches across the Practice Room Hub and Runner and added keyboard-first controls with zero Prisma schema, MCP manifest, or release fingerprint changes.

@@ -1,6 +1,9 @@
 // @ts-expect-error Bun supplies this module at test runtime.
 import { describe, expect, mock, test } from "bun:test"
 import { readFileSync } from "node:fs"
+import React from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { ReadyPracticeSessionsStrip } from "@/components/tools/mock-tests/dashboard/ready-practice-sessions-strip"
 import { EvidenceSourceType } from "@/generated/prisma/client"
 import { validateToolActionInput } from "@/lib/tools/action-contract"
 import {
@@ -569,9 +572,65 @@ describe("Practice Room services & core.mock-tests@1.11.0 contract", () => {
       "components/tools/mock-tests/practice-hub-view.tsx",
       "components/tools/mock-tests/practice-runner.tsx",
       "components/tools/mock-tests/dashboard/dashboard-header.tsx",
+      "components/tools/mock-tests/dashboard/ready-practice-sessions-strip.tsx",
     ]) {
       const source = readFileSync(file, "utf8")
       expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
     }
+  })
+
+  test("ReadyPracticeSessionsStrip renders nothing when empty and surfaces active sessions cleanly", () => {
+    const emptyHtml = renderToStaticMarkup(
+      React.createElement(ReadyPracticeSessionsStrip, {
+        workspaceSlug: "demo-ws",
+        sessions: [],
+      })
+    )
+    expect(emptyHtml).toBe("")
+
+    const html = renderToStaticMarkup(
+      React.createElement(ReadyPracticeSessionsStrip, {
+        workspaceSlug: "demo-ws",
+        sessions: [
+          {
+            id: "11111111-1111-4111-8111-111111111111",
+            title: "Morning Weak-Area Warm-Up",
+            note: "Focus on graph traversals",
+            source: "agent",
+            status: "active",
+            completedCount: 0,
+            correctCount: 0,
+            totalCount: 10,
+            launchUrl: "/workspace/demo-ws/assessments/practice/11111111-1111-4111-8111-111111111111",
+            createdAt: "2026-12-28T06:00:00.000Z",
+            completedAt: null,
+          },
+          {
+            id: "22222222-2222-4222-8222-222222222222",
+            title: "PYQ Mixed Drill",
+            note: null,
+            source: "user",
+            status: "active",
+            completedCount: 3,
+            correctCount: 2,
+            totalCount: 5,
+            launchUrl: "/workspace/demo-ws/assessments/practice/22222222-2222-4222-8222-222222222222",
+            createdAt: "2026-12-28T07:00:00.000Z",
+            completedAt: null,
+          },
+        ],
+      })
+    )
+    expect(html).toContain("Ready to practice")
+    expect(html).toContain("Open Practice Room")
+    expect(html).toContain("/workspace/demo-ws/assessments/practice")
+    expect(html).toContain("Morning Weak-Area Warm-Up")
+    expect(html).toContain("Focus on graph traversals")
+    expect(html).toContain("Agent")
+    expect(html).toContain("0 / 10 solved")
+    expect(html).toContain(">Start<")
+    expect(html).toContain("PYQ Mixed Drill")
+    expect(html).toContain("3 / 5 solved")
+    expect(html).toContain(">Resume<")
   })
 })

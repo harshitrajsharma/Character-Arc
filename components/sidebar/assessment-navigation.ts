@@ -1,4 +1,4 @@
-import { HistoryIcon, LibraryIcon, UsersIcon } from "lucide-react"
+import { HistoryIcon, LibraryIcon, TargetIcon, UsersIcon } from "lucide-react"
 
 import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
@@ -11,6 +11,12 @@ export function getAssessmentLibraryLinks(
     options?.communityEnabled ?? isCommunityDiscoveryEnabled()
   const home = workspaceRoutes.mockTests.home(slug)
   return [
+    {
+      key: "practice",
+      title: "Practice room",
+      url: workspaceRoutes.mockTests.practice(slug),
+      icon: TargetIcon,
+    },
     {
       key: "questions",
       title: "Question bank",
@@ -50,6 +56,12 @@ export function getAssessmentDestination(
     return "assessments"
   }
   if (!pathname.startsWith(`${assessmentsPath}/`)) return null
+  if (
+    pathname === `${assessmentsPath}/practice` ||
+    pathname.startsWith(`${assessmentsPath}/practice/`)
+  ) {
+    return "practice"
+  }
   if (
     pathname === `${assessmentsPath}/questions` ||
     pathname.startsWith(`${assessmentsPath}/questions/`)

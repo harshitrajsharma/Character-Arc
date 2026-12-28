@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
-  ArrowLeftIcon,
   ArrowRightIcon,
   CheckCircle2Icon,
   ClockIcon,
@@ -355,13 +354,9 @@ export function PracticeRunner({
       <header className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href={workspaceRoutes.mockTests.practice(workspaceSlug)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeftIcon className="size-3.5" aria-hidden="true" />
-              Back to Practice
-            </Link>
+            <h1 className="font-heading text-lg font-semibold [overflow-wrap:anywhere] text-foreground sm:text-xl">
+              {initialSession.title}
+            </h1>
             {initialSession.source === "agent" ? (
               <Badge
                 variant="outline"
@@ -372,9 +367,6 @@ export function PracticeRunner({
               </Badge>
             ) : null}
           </div>
-          <h1 className="font-heading text-lg font-semibold [overflow-wrap:anywhere] text-foreground sm:text-xl">
-            {initialSession.title}
-          </h1>
           {initialSession.note ? (
             <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
               {initialSession.note}
@@ -433,7 +425,7 @@ export function PracticeRunner({
       {/* Compact question-number pill strip */}
       <nav
         aria-label="Practice question navigation"
-        className="flex gap-1.5 overflow-x-auto pb-1"
+        className="flex gap-1.5 overflow-x-auto px-1 py-1.5"
       >
         {questions.map((q, idx) => {
           const isCurrent = !showSummary && idx === activeIndex
@@ -484,13 +476,13 @@ export function PracticeRunner({
                 </p>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex shrink-0 items-center gap-2.5">
               {stats.missed.length > 0 ? (
                 <Button
                   type="button"
                   disabled={retrying}
                   onClick={handleRetryMissed}
-                  className="h-11"
+                  className="h-10"
                 >
                   {retrying ? (
                     <Loader2Icon
@@ -508,15 +500,17 @@ export function PracticeRunner({
                   {stats.missed.length === 1 ? "Q" : "Qs"})
                 </Button>
               ) : null}
-              <Link
-                href={workspaceRoutes.mockTests.practice(workspaceSlug)}
-                className={buttonVariants({
-                  variant: "outline",
-                  className: "h-11",
-                })}
+              <Button
+                variant="outline"
+                className="h-10"
+                render={
+                  <Link
+                    href={workspaceRoutes.mockTests.practice(workspaceSlug)}
+                  />
+                }
               >
                 Back to Practice
-              </Link>
+              </Button>
             </div>
           </div>
 
@@ -727,9 +721,9 @@ export function PracticeRunner({
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 onClick={moveNext}
-                className="h-11"
+                className="h-10"
               >
                 Skip / Next
                 <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
@@ -738,7 +732,7 @@ export function PracticeRunner({
                 type="button"
                 disabled={checking}
                 onClick={handleCheck}
-                className="h-11"
+                className="h-10"
               >
                 {checking ? (
                   <Loader2Icon

@@ -93,6 +93,15 @@ const ORDER_CHOICES: Array<{ value: PracticeOrder; label: string }> = [
   { value: "random", label: "Random" },
 ]
 
+type BlockTypeFilter = "ALL" | PracticeFilterBlockOption["blockTypeKey"]
+
+const BLOCK_TYPE_FILTER_CHOICES: Array<{ value: BlockTypeFilter; label: string }> = [
+  { value: "ALL", label: "All" },
+  { value: "exam-prep.subject", label: "Subjects" },
+  { value: "exam-prep.chapter", label: "Chapters" },
+  { value: "exam-prep.topic", label: "Topics" },
+]
+
 export function PracticeHubView({
   workspaceSlug,
   activeSessions,
@@ -188,17 +197,34 @@ export function PracticeHubView({
     }
   }, [workspaceSlug, countFilters])
 
+  const hasSubjects = useMemo(
+    () => blockOptions.some((opt) => opt.blockTypeKey === "exam-prep.subject"),
+    [blockOptions]
+  )
+  const [blockTypeFilter, setBlockTypeFilter] = useState<BlockTypeFilter>(() =>
+    hasSubjects ? "exam-prep.subject" : "ALL"
+  )
+  const effectiveBlockTypeFilter: BlockTypeFilter = blockSearch.trim()
+    ? "ALL"
+    : blockTypeFilter
+
   const filteredBlocks = useMemo(() => {
     const q = blockSearch.trim().toLowerCase()
-    if (!q) return blockOptions.slice(0, 60)
-    return blockOptions
+    const pool =
+      effectiveBlockTypeFilter === "ALL"
+        ? blockOptions
+        : blockOptions.filter(
+            (opt) => opt.blockTypeKey === effectiveBlockTypeFilter
+          )
+    if (!q) return pool.slice(0, 60)
+    return pool
       .filter(
         (opt) =>
           opt.title.toLowerCase().includes(q) ||
           (opt.parentTitle?.toLowerCase().includes(q) ?? false)
       )
       .slice(0, 60)
-  }, [blockOptions, blockSearch])
+  }, [blockOptions, blockSearch, effectiveBlockTypeFilter])
 
   const selectedBlockLabels = useMemo(() => {
     const map = new Map(blockOptions.map((opt) => [opt.blockId, opt]))
@@ -493,17 +519,44 @@ export function PracticeHubView({
                 </p>
               ) : (
                 <div className="rounded-xl border border-border bg-muted/20 p-3">
-                  <div className="relative mb-2.5">
-                    <SearchIcon
-                      className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <Input
-                      value={blockSearch}
-                      onChange={(e) => setBlockSearch(e.target.value)}
-                      placeholder="Filter subjects, chapters, or topics…"
-                      className="h-10 bg-background pl-9 text-sm"
-                    />
+                  <div className="mb-2.5 flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <div className="relative min-w-0 flex-1">
+                      <SearchIcon
+                        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <Input
+                        value={blockSearch}
+                        onChange={(e) => setBlockSearch(e.target.value)}
+                        placeholder="Filter subjects, chapters, or topics…"
+                        className="h-10 bg-background pl-9 text-sm"
+                      />
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Filter syllabus level"
+                      className="flex shrink-0 flex-wrap gap-1 rounded-full border border-border bg-background p-1"
+                    >
+                      {BLOCK_TYPE_FILTER_CHOICES.map((choice) => {
+                        const active = effectiveBlockTypeFilter === choice.value
+                        return (
+                          <button
+                            key={choice.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setBlockTypeFilter(choice.value)}
+                            className={cn(
+                              "min-h-8 cursor-pointer rounded-full px-3 text-xs font-medium transition-colors",
+                              active
+                                ? "bg-primary text-primary-foreground"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {choice.label}
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
                   <ul className="grid max-h-56 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
                     {filteredBlocks.map((opt) => {
@@ -547,7 +600,7 @@ export function PracticeHubView({
             </div>
 
             {/* Source, History, Order, Count */}
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               <div className="space-y-2">
                 <span className="text-xs font-medium text-muted-foreground">
                   Source
@@ -741,18 +794,23 @@ export function PracticeHubView({
         </div>
 
         <footer className="flex flex-col gap-3 border-t border-border bg-muted/20 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p role="status" className="text-sm text-muted-foreground tabular-nums">
+          <p
+            role="status"
+            className="flex items-center gap-2 text-sm text-muted-foreground tabular-nums"
+          >
             {counting ? (
-              "Counting matching questions…"
-            ) : (
-              <>
-                <span className="font-semibold text-foreground">
-                  {matchingCount}
-                </span>{" "}
-                matching {matchingCount === 1 ? "question" : "questions"}
-                {matchingCount > limit ? ` · starting with ${limit}` : ""}
-              </>
-            )}
+              <Loader2Icon
+                className="size-3.5 shrink-0 animate-spin text-muted-foreground"
+                aria-hidden="true"
+              />
+            ) : null}
+            <span>
+              <span className="font-semibold text-foreground">
+                {matchingCount}
+              </span>{" "}
+              matching {matchingCount === 1 ? "question" : "questions"}
+              {matchingCount > limit ? ` · starting with ${limit}` : ""}
+            </span>
           </p>
           <Button
             type="button"

@@ -17,6 +17,15 @@ export type PracticeFilterBlockOption = {
   parentTitle: string | null
 }
 
+const BLOCK_TYPE_SORT_ORDER: Record<
+  PracticeFilterBlockOption["blockTypeKey"],
+  number
+> = {
+  "exam-prep.subject": 0,
+  "exam-prep.chapter": 1,
+  "exam-prep.topic": 2,
+}
+
 export async function getPracticeHubData(workspaceSlug: string) {
   const context = await getMockTestsActionContext(workspaceSlug)
 
@@ -52,7 +61,6 @@ export async function getPracticeHubData(workspaceSlug: string) {
           },
         },
       },
-      orderBy: [{ blockType: { key: "asc" } }, { title: "asc" }],
       select: {
         id: true,
         title: true,
@@ -64,7 +72,11 @@ export async function getPracticeHubData(workspaceSlug: string) {
         workspaceId: context.workspaceId,
         relationType: {
           key: {
-            in: ["exam-prep.subject-has-chapter", "exam-prep.chapter-has-topic"],
+            in: [
+              "exam-prep.exam-has-subject",
+              "exam-prep.subject-has-chapter",
+              "exam-prep.chapter-has-topic",
+            ],
           },
         },
         fromBlock: {
@@ -75,7 +87,13 @@ export async function getPracticeHubData(workspaceSlug: string) {
       },
       select: {
         toBlockId: true,
-        fromBlock: { select: { title: true } },
+        fromBlock: {
+          select: {
+            id: true,
+            title: true,
+            blockType: { select: { key: true } },
+          },
+        },
       },
     }),
   ])
@@ -96,19 +114,67 @@ export async function getPracticeHubData(workspaceSlug: string) {
     .slice(0, 40)
     .map(([tag, count]) => ({ tag, count }))
 
-  const parentTitleByChild = new Map<string, string>()
+  const parentByChild = new Map<
+    string,
+    { id: string; title: string; blockTypeKey: string }
+  >()
   for (const edge of parentEdges) {
-    if (!parentTitleByChild.has(edge.toBlockId)) {
-      parentTitleByChild.set(edge.toBlockId, edge.fromBlock.title)
+    if (!parentByChild.has(edge.toBlockId)) {
+      parentByChild.set(edge.toBlockId, {
+        id: edge.fromBlock.id,
+        title: edge.fromBlock.title,
+        blockTypeKey: edge.fromBlock.blockType.key,
+      })
     }
   }
 
-  const blockOptions: PracticeFilterBlockOption[] = blockRows.map((row) => ({
+  const findAncestorExamTitle = (blockId: string): string | null => {
+    const visited = new Set<string>([blockId])
+    let current = parentByChild.get(blockId)
+    while (current && !visited.has(current.id)) {
+      visited.add(current.id)
+      if (current.blockTypeKey === "exam-prep.exam") return current.title
+      current = parentByChild.get(current.id)
+    }
+    return null
+  }
+
+  const rawBlockOptions: PracticeFilterBlockOption[] = blockRows.map((row) => ({
     blockId: row.id,
     title: row.title,
     blockTypeKey: row.blockType.key as PracticeFilterBlockOption["blockTypeKey"],
-    parentTitle: parentTitleByChild.get(row.id) ?? null,
+    parentTitle: parentByChild.get(row.id)?.title ?? null,
   }))
+
+  // Disambiguate colliding (type, title, parentTitle) entries by appending ancestor exam title.
+  const collisionCounts = new Map<string, number>()
+  for (const opt of rawBlockOptions) {
+    const key = `${opt.blockTypeKey}:${opt.title.trim().toLowerCase()}:${(opt.parentTitle ?? "").trim().toLowerCase()}`
+    collisionCounts.set(key, (collisionCounts.get(key) ?? 0) + 1)
+  }
+
+  const blockOptions = rawBlockOptions
+    .map((opt) => {
+      const key = `${opt.blockTypeKey}:${opt.title.trim().toLowerCase()}:${(opt.parentTitle ?? "").trim().toLowerCase()}`
+      if ((collisionCounts.get(key) ?? 0) <= 1) return opt
+      const examTitle = findAncestorExamTitle(opt.blockId)
+      if (!examTitle || examTitle === opt.parentTitle) return opt
+      return {
+        ...opt,
+        parentTitle: opt.parentTitle
+          ? `${opt.parentTitle} · ${examTitle}`
+          : examTitle,
+      }
+    })
+    .sort((a, b) => {
+      const typeDiff =
+        BLOCK_TYPE_SORT_ORDER[a.blockTypeKey] -
+        BLOCK_TYPE_SORT_ORDER[b.blockTypeKey]
+      if (typeDiff !== 0) return typeDiff
+      const titleDiff = a.title.localeCompare(b.title)
+      if (titleDiff !== 0) return titleDiff
+      return (a.parentTitle ?? "").localeCompare(b.parentTitle ?? "")
+    })
 
   return {
     workspaceSlug: context.workspaceSlug,

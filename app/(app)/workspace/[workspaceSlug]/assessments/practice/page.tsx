@@ -3,7 +3,7 @@ import Link from "next/link"
 import { LayersIcon } from "lucide-react"
 
 import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context"
-import { buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import { PracticeHubView } from "@/components/tools/mock-tests/practice-hub-view"
 import { getPracticeHubData } from "@/lib/tools/mock-tests/practice-page"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
@@ -51,16 +51,14 @@ export default async function PracticeHubPage({
             bank. Keeps mock test history clean while feeding your topic mastery.
           </p>
         </div>
-        <Link
-          href={workspaceRoutes.mockTests.questions(workspaceSlug)}
-          className={buttonVariants({
-            variant: "outline",
-            className: "h-11 shrink-0 sm:h-9",
-          })}
+        <Button
+          variant="outline"
+          className="h-10 shrink-0"
+          render={<Link href={workspaceRoutes.mockTests.questions(workspaceSlug)} />}
         >
           <LayersIcon data-icon="inline-start" aria-hidden="true" />
           Question Bank
-        </Link>
+        </Button>
       </header>
 
       <PracticeHubView

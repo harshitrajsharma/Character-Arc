@@ -12,6 +12,7 @@ import { ActiveAttemptBanner } from "./dashboard/active-attempt-banner"
 import { CommunityHubView } from "./dashboard/community-hub-view"
 import { DashboardFilterToolbar } from "./dashboard/dashboard-filter-toolbar"
 import { DashboardHeader } from "./dashboard/dashboard-header"
+import { ReadyPracticeSessionsStrip } from "./dashboard/ready-practice-sessions-strip"
 import { RecentAttemptsTable } from "./dashboard/recent-attempts-table"
 import { WorkspaceTestsView } from "./dashboard/workspace-tests-view"
 import type {
@@ -32,6 +33,7 @@ export function MockTestsDashboard({
   assessments,
   communityAssessments = [],
   recentAttempts,
+  activePracticeSessions = [],
   activeTab,
   communityEnabled = isCommunityDiscoveryEnabled(),
   attemptHistory,
@@ -248,6 +250,12 @@ export function MockTestsDashboard({
 
       {/* 2. Active in-progress test banner */}
       {canWrite ? <ActiveAttemptBanner activeAttempt={activeAttempt} /> : null}
+
+      {/* 3. Ready-to-practice active sessions */}
+      <ReadyPracticeSessionsStrip
+        workspaceSlug={workspaceSlug}
+        sessions={activePracticeSessions}
+      />
 
       <Tabs
         value={displayedTab}

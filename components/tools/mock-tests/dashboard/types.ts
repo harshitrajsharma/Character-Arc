@@ -4,6 +4,7 @@ import type {
   RecentAttemptItem,
 } from "@/lib/tools/definitions/mock-tests/repository"
 import type { AttemptHistoryPage } from "@/lib/tools/mock-tests/actions/attempt-history-actions"
+import type { PracticeSessionSummary } from "@/lib/tools/mock-tests/practice-service"
 
 export type DashboardTab = "workspace" | "community" | "attempts"
 export type ViewMode = "grid" | "list"
@@ -127,5 +128,6 @@ export interface MockTestsDashboardProps {
   assessments: MockTestListItem[]
   communityAssessments?: CommunityMockTestItem[]
   recentAttempts: RecentAttemptItem[]
+  activePracticeSessions?: PracticeSessionSummary[]
   canWrite: boolean
 }

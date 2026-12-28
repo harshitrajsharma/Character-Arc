@@ -17,6 +17,9 @@ import {
   FileCheckIcon,
   HistoryIcon,
   LibraryIcon,
+  Loader2Icon,
+  SparklesIcon,
+  TargetIcon,
   UsersIcon,
 } from "lucide-react"
 
@@ -45,6 +48,12 @@ import {
 } from "@/components/ui/tooltip"
 import { mapToolIcon } from "@/lib/tools/presentation"
 import type { getAppShellData } from "@/lib/workspaces/workspace-access"
+import { getWorkspaceQuickSearchIndexAction } from "@/lib/workspaces/actions/quick-search-actions"
+import {
+  formatQuickSearchAssessmentStatus,
+  matchesQuickSearch,
+  type WorkspaceQuickSearchIndex,
+} from "@/lib/workspaces/quick-search"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import {
   getLearningDestinations,
@@ -56,7 +65,12 @@ import { cn } from "@/lib/utils"
 type AppShellData = NonNullable<Awaited<ReturnType<typeof getAppShellData>>>
 type AppShellInstallation = AppShellData[number]["installations"][number]
 
-type CommandCategory = "Navigation" | "Workspace & Tools" | "Quick Actions"
+type CommandCategory =
+  | "Navigation"
+  | "Exams & Subjects"
+  | "Practice & Assessments"
+  | "Workspace & Tools"
+  | "Quick Actions"
 
 type SearchResult = {
   key: string
@@ -74,6 +88,11 @@ type NavbarSearchProps = {
 }
 
 const LISTBOX_ID = "navbar-search-results"
+const QUICK_SEARCH_CACHE_TTL_MS = 60_000
+const quickSearchCache = new Map<
+  string,
+  { data: WorkspaceQuickSearchIndex; expiresAt: number }
+>()
 
 export function NavbarSearch({ memberships }: NavbarSearchProps) {
   const router = useRouter()
@@ -81,21 +100,73 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
   const { theme, setTheme } = useTheme()
   const { openSettings } = useSettings()
   const inputRef = useRef<HTMLInputElement>(null)
+  const fetchTokenRef = useRef(0)
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState(0)
+  const [quickIndexState, setQuickIndexState] = useState<{
+    slug: string | null
+    data: WorkspaceQuickSearchIndex | null
+  }>({ slug: null, data: null })
+  const [loadingIndex, setLoadingIndex] = useState(false)
 
   const primaryWorkspace = resolveNavigationWorkspace(
     pathname,
     memberships ?? []
   )
   const primarySlug = primaryWorkspace?.slug
+  const quickIndex =
+    primarySlug && quickIndexState.slug === primarySlug
+      ? quickIndexState.data
+      : null
 
-  const setSearchOpen = useCallback((nextOpen: boolean) => {
-    setOpen(nextOpen)
-    setSelectedIndex(0)
-    if (!nextOpen) setQuery("")
+  const ensureQuickSearchIndex = useCallback((slug: string) => {
+    const cached = quickSearchCache.get(slug)
+    if (cached && cached.expiresAt > Date.now()) {
+      fetchTokenRef.current += 1
+      setQuickIndexState((prev) =>
+        prev.slug === slug && prev.data === cached.data
+          ? prev
+          : { slug, data: cached.data }
+      )
+      setLoadingIndex(false)
+      return
+    }
+
+    const token = ++fetchTokenRef.current
+    setLoadingIndex(true)
+    void getWorkspaceQuickSearchIndexAction(slug)
+      .then((data) => {
+        quickSearchCache.set(slug, {
+          data,
+          expiresAt: Date.now() + QUICK_SEARCH_CACHE_TTL_MS,
+        })
+        if (fetchTokenRef.current === token) {
+          setQuickIndexState({ slug, data })
+        }
+      })
+      .catch(() => {
+        // Keep static navigation usable if quick-search fetch fails.
+      })
+      .finally(() => {
+        if (fetchTokenRef.current === token) {
+          setLoadingIndex(false)
+        }
+      })
   }, [])
+
+  const setSearchOpen = useCallback(
+    (nextOpen: boolean) => {
+      setOpen(nextOpen)
+      setSelectedIndex(0)
+      if (nextOpen && primarySlug) {
+        ensureQuickSearchIndex(primarySlug)
+      } else if (!nextOpen) {
+        setQuery("")
+      }
+    },
+    [primarySlug, ensureQuickSearchIndex]
+  )
 
   useEffect(() => {
     const toggleSearch = (event: globalThis.KeyboardEvent) => {
@@ -143,6 +214,61 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
         icon: dest.icon,
       })
     })
+
+    // 1.5. Quick-search workspace entities (lazy-loaded & cached)
+    if (primarySlug && quickIndex) {
+      for (const exam of quickIndex.exams) {
+        items.push({
+          key: `exam-${exam.id}`,
+          label: exam.title,
+          description: "Exam syllabus & progress",
+          category: "Exams & Subjects",
+          href: workspaceRoutes.examPrep.exam(primarySlug, exam.id),
+          icon: BookOpenIcon,
+          badge: "Exam",
+        })
+      }
+      for (const subject of quickIndex.subjects) {
+        items.push({
+          key: `subject-${subject.examId}-${subject.id}`,
+          label: subject.title,
+          description: subject.examTitle,
+          category: "Exams & Subjects",
+          href: workspaceRoutes.examPrep.subject(
+            primarySlug,
+            subject.examId,
+            subject.id
+          ),
+          icon: LayersIcon,
+          badge: "Subject",
+        })
+      }
+      for (const session of quickIndex.practiceSessions) {
+        items.push({
+          key: `practice-session-${session.id}`,
+          label: session.title,
+          description: session.note ?? "Active practice session",
+          category: "Practice & Assessments",
+          href: workspaceRoutes.mockTests.practiceSession(
+            primarySlug,
+            session.id
+          ),
+          icon: session.source === "agent" ? SparklesIcon : TargetIcon,
+          badge: session.source === "agent" ? "Agent" : "Practice",
+        })
+      }
+      for (const assessment of quickIndex.assessments) {
+        items.push({
+          key: `assessment-${assessment.id}`,
+          label: assessment.title,
+          description: formatQuickSearchAssessmentStatus(assessment.status),
+          category: "Practice & Assessments",
+          href: workspaceRoutes.mockTests.detail(primarySlug, assessment.id),
+          icon: FileCheckIcon,
+          badge: "Assessment",
+        })
+      }
+    }
 
     // 2. Workspaces & Installed Tools
     if (memberships) {
@@ -194,6 +320,14 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
         primaryWorkspace?.installations.map((i) => i.toolDefinition.key) ?? []
       if (keys.includes("core.mock-tests"))
         items.push(
+          {
+            key: "practice-room",
+            label: "Practice room",
+            description: "Untimed instant-feedback question drills",
+            category: "Navigation",
+            href: workspaceRoutes.mockTests.practice(primarySlug),
+            icon: TargetIcon,
+          },
           {
             key: "question-bank",
             label: "Question bank",
@@ -274,21 +408,23 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
     memberships,
     primarySlug,
     primaryWorkspace,
+    quickIndex,
     theme,
     setTheme,
     openSettings,
   ])
 
   const results = useMemo(() => {
-    const normalized = query.trim().toLowerCase()
-    if (!normalized) return allDestinations
+    if (!query.trim()) return allDestinations
 
     return allDestinations.filter((item) =>
-      `${item.label} ${item.description} ${item.category}`
-        .toLowerCase()
-        .includes(normalized)
+      matchesQuickSearch([item.label, item.description, item.badge], query)
     )
   }, [query, allDestinations])
+
+  const safeSelectedIndex = results.length
+    ? Math.min(selectedIndex, results.length - 1)
+    : 0
 
   function executeResult(item: SearchResult) {
     if (item.action) {
@@ -314,8 +450,8 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
       )
     } else if (event.key === "Enter") {
       event.preventDefault()
-      if (results[selectedIndex]) {
-        executeResult(results[selectedIndex])
+      if (results[safeSelectedIndex]) {
+        executeResult(results[safeSelectedIndex])
       }
     }
   }
@@ -379,8 +515,8 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
             aria-autocomplete="list"
             aria-controls={results.length ? LISTBOX_ID : undefined}
             aria-activedescendant={
-              results[selectedIndex]
-                ? `${LISTBOX_ID}-option-${results[selectedIndex].key}`
+              results[safeSelectedIndex]
+                ? `${LISTBOX_ID}-option-${results[safeSelectedIndex].key}`
                 : undefined
             }
             spellCheck={false}
@@ -407,6 +543,16 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
             : "No results found."}
         </p>
 
+        {loadingIndex && !quickIndex ? (
+          <div className="flex items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
+            <Loader2Icon
+              className="size-3.5 shrink-0 animate-spin"
+              aria-hidden="true"
+            />
+            <span>Loading exams, practice sessions, and assessments…</span>
+          </div>
+        ) : null}
+
         {results.length ? (
           <div
             id={LISTBOX_ID}
@@ -416,7 +562,7 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
           >
             {results.map((item, index) => {
               const Icon = item.icon
-              const isSelected = index === selectedIndex
+              const isSelected = index === safeSelectedIndex
 
               return (
                 <button

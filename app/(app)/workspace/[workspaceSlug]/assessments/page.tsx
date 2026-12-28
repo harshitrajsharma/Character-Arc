@@ -6,8 +6,10 @@ import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { MockTestsDashboard } from "@/components/tools/mock-tests/mock-tests-dashboard"
+import { prisma } from "@/lib/prisma"
 import { getMockTestsOverview } from "@/lib/tools/definitions/mock-tests/repository"
 import { getAttemptHistoryAction } from "@/lib/tools/mock-tests/actions/attempt-history-actions"
+import { listPracticeSessions } from "@/lib/tools/mock-tests/practice-service"
 import {
   getWorkspaceIdentity,
   requireActiveToolInstallation,
@@ -38,7 +40,7 @@ export default async function MockTestsPage({
     requireActiveToolInstallation(workspaceSlug, "core.mock-tests"),
   ])
 
-  const [overview, attemptHistory] = await Promise.all([
+  const [overview, attemptHistory, activePracticeSessions] = await Promise.all([
     getMockTestsOverview(workspace.id, workspaceSlug, installation.id, {
       includeWorkspacePapers: activeTab === "workspace",
       includeCommunity: communityEnabled && activeTab === "community",
@@ -49,6 +51,13 @@ export default async function MockTestsPage({
           page: Array.isArray(attemptPage) ? attemptPage[0] : attemptPage,
         })
       : null,
+    listPracticeSessions(prisma, {
+      workspaceId: workspace.id,
+      workspaceSlug,
+      userId: workspace.userId,
+      status: "ACTIVE",
+      limit: 3,
+    }).catch(() => []),
   ])
 
   const canWrite = workspace.role !== "VIEWER"
@@ -85,6 +94,7 @@ export default async function MockTestsPage({
         assessments={overview.assessments}
         communityAssessments={overview.communityAssessments}
         recentAttempts={overview.recentAttempts}
+        activePracticeSessions={overview.issue ? [] : activePracticeSessions}
         attemptHistory={attemptHistory}
         canWrite={canWrite}
       />

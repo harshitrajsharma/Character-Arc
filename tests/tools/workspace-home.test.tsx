@@ -200,12 +200,17 @@ describe("workspace-first navigation", () => {
     const base = "/workspace/my%20space/assessments"
     expect(
       getAssessmentLibraryLinks("my space").map((link) => link.url)
-    ).toEqual([`${base}/questions`, `${base}?tab=attempts`])
+    ).toEqual([
+      `${base}/practice`,
+      `${base}/questions`,
+      `${base}?tab=attempts`,
+    ])
     expect(
       getAssessmentLibraryLinks("my space", { communityEnabled: true }).map(
         (link) => link.url
       )
     ).toEqual([
+      `${base}/practice`,
       `${base}/questions`,
       `${base}?tab=community`,
       `${base}?tab=attempts`,
@@ -220,6 +225,15 @@ describe("workspace-first navigation", () => {
     ).toBe("community")
     expect(getAssessmentDestination(base, base, "attempts")).toBe("attempts")
     expect(getAssessmentDestination(base, base, "unknown")).toBe("assessments")
+    expect(getAssessmentDestination(`${base}/practice`, base, null)).toBe(
+      "practice"
+    )
+    expect(
+      getAssessmentDestination(`${base}/practice/session-1`, base, "attempts")
+    ).toBe("practice")
+    expect(
+      getAssessmentDestination(`${base}/practice-old`, base, null)
+    ).toBe("assessments")
     expect(
       getAssessmentDestination(`${base}/questions/q/edit`, base, "community")
     ).toBe("questions")
