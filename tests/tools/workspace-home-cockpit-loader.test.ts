@@ -19,6 +19,7 @@ const queryLog = {
   attemptTake: null as number | null,
   testRecordTake: null as number | null,
   readyTestsTake: null as number | null,
+  practiceSessionTake: null as number | null,
   scheduledTake: null as number | null,
   mcpWhere: null as unknown,
 }
@@ -326,9 +327,25 @@ mock.module("@/lib/prisma", () => ({
         queryLog.readyTestsTake = args.take ?? null
         return [
           {
+            blockId: "paper-drill-hidden",
+            durationMinutes: 10,
+            totalMarks: 10,
+            blueprint: {
+              drill: {
+                parentAssessmentId: "11111111-1111-4111-8111-111111111111",
+                categories: ["persistent_gap"],
+                createdAt: NOW.toISOString(),
+              },
+            },
+            block: { title: "Targeted Retry Drill", updatedAt: NOW },
+            _count: { questions: 5 },
+            attempts: [],
+          },
+          {
             blockId: "paper-taken-1",
             durationMinutes: 60,
             totalMarks: 100,
+            blueprint: {},
             block: { title: "Already Taken Full Mock", updatedAt: NOW },
             _count: { questions: 30 },
             attempts: [{ id: "att-existing-1" }],
@@ -337,6 +354,7 @@ mock.module("@/lib/prisma", () => ({
             blockId: "paper-new-mcp",
             durationMinutes: 15,
             totalMarks: 20,
+            blueprint: {},
             block: { title: "MCP Weak-Topic Drill", updatedAt: NOW },
             _count: { questions: 5 },
             attempts: [],
@@ -345,6 +363,7 @@ mock.module("@/lib/prisma", () => ({
             blockId: "paper-taken-2",
             durationMinutes: 45,
             totalMarks: 50,
+            blueprint: {},
             block: { title: "Older Taken Test", updatedAt: NOW },
             _count: { questions: 20 },
             attempts: [{ id: "att-existing-2" }],
@@ -353,9 +372,36 @@ mock.module("@/lib/prisma", () => ({
             blockId: "paper-new-2",
             durationMinutes: 20,
             totalMarks: 25,
+            blueprint: {},
             block: { title: "Probability Quick Drill", updatedAt: NOW },
             _count: { questions: 10 },
             attempts: [],
+          },
+        ]
+      },
+    },
+    practiceSession: {
+      findMany: async (args: { take?: number }) => {
+        queryLog.practiceSessionTake = args.take ?? null
+        return [
+          {
+            id: "ps-active-1",
+            title: "Morning Mixed Practice",
+            note: "OS + DBMS",
+            source: "AGENT",
+            status: "ACTIVE",
+            questionIds: [
+              "22222222-2222-4222-8222-222222222222",
+              "33333333-3333-4333-8333-333333333333",
+            ],
+            createdAt: NOW,
+            completedAt: null,
+            logs: [
+              {
+                questionId: "22222222-2222-4222-8222-222222222222",
+                isCorrect: true,
+              },
+            ],
           },
         ]
       },
@@ -396,6 +442,7 @@ describe("getWorkspaceHome slim batched backend loader", () => {
     expect(queryLog.attemptTake).toBe(100)
     expect(queryLog.testRecordTake).toBe(100)
     expect(queryLog.readyTestsTake).toBe(12)
+    expect(queryLog.practiceSessionTake).toBe(3)
     expect(queryLog.scheduledTake).toBe(4)
     expect(queryLog.mcpWhere).toEqual({
       workspaceId: "ws-1",
@@ -447,11 +494,28 @@ describe("getWorkspaceHome slim batched backend loader", () => {
     })
 
     // readyTests prioritizes untaken ("New") tests before already-taken tests
+    // and excludes targeted drill assessments.
     expect(home.readyTests.map((t) => t.id)).toEqual([
       "paper-new-mcp",
       "paper-new-2",
       "paper-taken-1",
     ])
+    expect(home.activePracticeSessions).toHaveLength(1)
+    expect(home.activePracticeSessions[0]).toMatchObject({
+      id: "ps-active-1",
+      title: "Morning Mixed Practice",
+      note: "OS + DBMS",
+      source: "agent",
+      status: "active",
+      completedCount: 1,
+      correctCount: 1,
+      totalCount: 2,
+      launchUrl: expect.stringContaining(
+        "/workspace/gate-study/assessments/practice/ps-active-1"
+      ),
+      createdAt: NOW.toISOString(),
+      completedAt: null,
+    })
     expect(home.readyTests[0]?.isUntaken).toBe(true)
     expect(home.readyTests[0]?.href).toBe(
       "/assessments/start/gate-study/paper-new-mcp"

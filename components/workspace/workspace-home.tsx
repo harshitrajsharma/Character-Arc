@@ -22,15 +22,16 @@ import { isCommunityDiscoveryEnabled } from "@/lib/tools/availability"
 import { cn } from "@/lib/utils"
 import type { WorkspaceHomeData } from "@/lib/workspaces/workspace-home"
 import { getCandidateGreeting } from "@/lib/workspaces/workspace-greeting"
+import type { PracticeSessionSummary } from "@/lib/tools/mock-tests/practice-service"
 import type {
   HomeExamHorizonItem,
   HomeReadyTestItem,
   UnifiedTestTrajectoryPoint,
 } from "@/lib/workspaces/workspace-home-cockpit"
 import { ExamHorizonCard } from "./exam-horizon-card"
-import { ReadyTestsCard } from "./ready-tests-card"
 import { StudyTimelineCard } from "./study-timeline-card"
 import { TestTrajectoryCard } from "./test-trajectory-card"
+import { UpNextStrip } from "./up-next-strip"
 import {
   UpcomingTestsCard,
   type CockpitScheduledTestItem,
@@ -122,6 +123,7 @@ export type WorkspaceHomeInput = Omit<
   | "exams"
   | "trajectoryTests"
   | "readyTests"
+  | "activePracticeSessions"
   | "nowIso"
   | "scheduledTests"
   | "activeAttempt"
@@ -136,6 +138,7 @@ export type WorkspaceHomeInput = Omit<
   trajectoryTests?: UnifiedTestTrajectoryPoint[]
   latestResult?: MinimalLegacyAttempt | null
   readyTests?: HomeReadyTestItem[]
+  activePracticeSessions?: PracticeSessionSummary[]
   scheduledTests: Array<
     WorkspaceHomeData["scheduledTests"][number] | MinimalLegacyScheduled
   >
@@ -293,6 +296,8 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
     : null
 
   const readyTests: HomeReadyTestItem[] = data.readyTests ?? []
+  const activePracticeSessions: PracticeSessionSummary[] =
+    data.activePracticeSessions ?? []
 
   const scheduledTests: CockpitScheduledTestItem[] = data.scheduledTests.map(
     (item) => {
@@ -337,7 +342,7 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
     })
   const showTrajectory =
     hasAssessments || (hasExamPrep && exams.length > 0) || trajectoryTests.length > 0
-  const showBottomRow = hasAssessments || (hasExamPrep && exams.length > 0)
+  const showBottomRow = hasExamPrep && exams.length > 0
 
   return (
     <main className="w-full min-w-0 pt-14 pb-24 sm:pt-18 lg:pb-8">
@@ -534,6 +539,16 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
           </section>
         ) : null}
 
+        {/* 3.25. Up Next Strip (Active Practice Sessions & New Mock Tests) */}
+        {hasAssessments ? (
+          <UpNextStrip
+            workspaceSlug={slug}
+            activePracticeSessions={activePracticeSessions}
+            readyTests={readyTests}
+            canEdit={canEdit}
+          />
+        ) : null}
+
         {/* 3.5. Study Timeline (Calendar Heatmap, Streaks & Day Activity Feed) */}
         {data.studyTimeline ? (
           <StudyTimelineCard
@@ -556,33 +571,14 @@ export function WorkspaceHomeView({ data }: { data: WorkspaceHomeInput }) {
           />
         ) : null}
 
-        {/* 5. Compact 2-Column Bottom Row: Ready to take | Upcoming tests */}
+        {/* 5. Full-Width Upcoming Tests */}
         {showBottomRow ? (
-          <div
-            className={cn(
-              "grid grid-cols-1 gap-5",
-              hasAssessments && hasExamPrep && exams.length > 0
-                ? "lg:grid-cols-2"
-                : "lg:grid-cols-1"
-            )}
-          >
-            {hasAssessments ? (
-              <ReadyTestsCard
-                workspaceSlug={slug}
-                readyTests={readyTests}
-                canEdit={canEdit}
-              />
-            ) : null}
-
-            {hasExamPrep && exams.length > 0 ? (
-              <UpcomingTestsCard
-                workspaceSlug={slug}
-                activeExamId={exams[0]?.id ?? null}
-                scheduledTests={scheduledTests}
-                today={today}
-              />
-            ) : null}
-          </div>
+          <UpcomingTestsCard
+            workspaceSlug={slug}
+            activeExamId={exams[0]?.id ?? null}
+            scheduledTests={scheduledTests}
+            today={today}
+          />
         ) : null}
       </div>
     </main>

@@ -17,6 +17,18 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-29 — Workspace Home `Up next` Strip (`main`)
+
+- **Context & Motivation**: Promoted active Practice Room sessions and brand-new unattempted mock tests directly above **Study Timeline** on Workspace Home via a clean **`Up next`** strip, removing the bottom `Ready to take` box and keeping targeted drills out of Workspace Home (zero Prisma schema changes, zero MCP manifest/fingerprint changes, semantic Tailwind tokens only).
+- **Changes**:
+  - [`lib/workspaces/workspace-home.ts`](../../lib/workspaces/workspace-home.ts): added `listPracticeSessions(prisma, { workspaceId, workspaceSlug, userId, status: "ACTIVE", limit: 3 })` inside `getWorkspaceHome`'s existing `Promise.all` (when `hasAssessments` is true), selected `blueprint` on `readyTestsRaw` and filtered out targeted drills via `!isDrillAssessment(item.blueprint)`, and returned `activePracticeSessions` on `WorkspaceHomeData`.
+  - Created [`components/workspace/up-next-strip.tsx`](../../components/workspace/up-next-strip.tsx): combines up to 3 active Practice Room sessions followed by up to 3 unattempted mock tests (`readyTests.filter((t) => t.isUntaken)` — the existing field name on `HomeReadyTestItem`), capped at 4 cards total; returns `null` when empty. Uses a single horizontal bar for 1 item and `grid-cols-1 md:grid-cols-2` for 2+ items, with `Practice Room` + `Agent` badges (`border-brand-cyan-line bg-brand-cyan-soft text-brand-cyan-ink`), solved progress bar (`bg-brand-violet`), `New Mock` badge (`border-brand-violet-line bg-brand-violet-soft text-brand-violet-ink`), and clipped `NavigationLinkFeedback` links.
+  - [`components/workspace/workspace-home.tsx`](../../components/workspace/workspace-home.tsx): rendered `<UpNextStrip />` between `Active exams` and `<StudyTimelineCard />`, kept `activePracticeSessions` optional on `WorkspaceHomeInput`, removed `<ReadyTestsCard />` from the bottom row, and rendered `<UpcomingTestsCard />` full-width when `hasExamPrep && exams.length > 0`.
+  - Updated [`tests/tools/workspace-home.test.tsx`](../../tests/tools/workspace-home.test.tsx), [`tests/tools/workspace-home-cockpit-ui.test.tsx`](../../tests/tools/workspace-home-cockpit-ui.test.tsx), and [`tests/tools/workspace-home-cockpit-loader.test.ts`](../../tests/tools/workspace-home-cockpit-loader.test.ts) to cover `Up next` ordering above `Study Timeline`, empty hiding, single-item bar & 4-item cap, active practice session loading, and targeted drill exclusion (`categories: ["persistent_gap"]`).
+- **Verification**:
+  - Confirmed zero hardcoded hex colors across `up-next-strip.tsx` and `workspace-home.tsx`.
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 18 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `968 pass, 0 fail`, `7638 expect() calls` across `147` files).
+
 ### 2026-12-29 — Practice Room Mobile-First UX Polish (`main`)
 
 - **Context & Motivation**: Applied mobile-first UX polish across Practice Room runner and hub pages for comfortable 390×844 ergonomics, safe math/code overflow, and floating mobile dock clearance (zero Prisma schema changes, zero MCP manifest/fingerprint changes, semantic Tailwind tokens only).

@@ -11,7 +11,9 @@ import { prisma } from "@/lib/prisma"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { getExamsDashboardSubjectsBatch } from "@/lib/tools/definitions/exam-prep/dashboard-queries"
 import { subjectTestsHref } from "@/lib/tools/exam-prep/assessment-study-context"
+import { listPracticeSessions } from "@/lib/tools/mock-tests/practice-service"
 import { gradingStatus } from "@/lib/tools/mock-tests/submission-receipt"
+import { isDrillAssessment } from "@/lib/tools/mock-tests/targeted-drill"
 import {
   getAuthorizedActiveToolInstallations,
   getWorkspaceIdentity,
@@ -73,6 +75,7 @@ export async function getWorkspaceHome(workspaceSlug: string) {
     pendingSubmissionRaw,
     activeAttemptRaw,
     readyTestsRaw,
+    activePracticeSessions,
     scheduledTestsRaw,
     activeMcpConnections,
     profile,
@@ -242,6 +245,7 @@ export async function getWorkspaceHome(workspaceSlug: string) {
             blockId: true,
             durationMinutes: true,
             totalMarks: true,
+            blueprint: true,
             block: { select: { title: true, updatedAt: true } },
             _count: { select: { questions: true } },
             attempts: {
@@ -252,6 +256,16 @@ export async function getWorkspaceHome(workspaceSlug: string) {
           },
           orderBy: [{ publishedAt: "desc" }, { block: { updatedAt: "desc" } }],
           take: 12,
+        })
+      : Promise.resolve([]),
+
+    mockTests
+      ? listPracticeSessions(prisma, {
+          workspaceId: workspace.id,
+          workspaceSlug: workspace.slug,
+          userId: workspace.userId,
+          status: "ACTIVE",
+          limit: 3,
         })
       : Promise.resolve([]),
 
@@ -475,14 +489,16 @@ export async function getWorkspaceHome(workspaceSlug: string) {
   const readyTests = prioritizeReadyTests({
     workspaceSlug: workspace.slug,
     canEdit,
-    assessments: readyTestsRaw.map((item) => ({
-      id: item.blockId,
-      title: item.block.title,
-      durationMinutes: item.durationMinutes ?? null,
-      totalMarks: toNumber(item.totalMarks),
-      questionCount: item._count.questions,
-      isUntaken: item.attempts.length === 0,
-    })),
+    assessments: readyTestsRaw
+      .filter((item) => !isDrillAssessment(item.blueprint))
+      .map((item) => ({
+        id: item.blockId,
+        title: item.block.title,
+        durationMinutes: item.durationMinutes ?? null,
+        totalMarks: toNumber(item.totalMarks),
+        questionCount: item._count.questions,
+        isUntaken: item.attempts.length === 0,
+      })),
     limit: 3,
   })
 
@@ -526,6 +542,7 @@ export async function getWorkspaceHome(workspaceSlug: string) {
     exams,
     trajectoryTests,
     readyTests,
+    activePracticeSessions,
     pendingSubmission,
     scheduledTests,
     studyTimeline,

@@ -43,6 +43,7 @@ const data: WorkspaceHomeData = {
   nowIso: "2026-11-12T06:00:00.000Z",
   scheduledTests: [],
   studyTimeline: null,
+  activePracticeSessions: [],
   readyTests: [
     {
       id: "draft",

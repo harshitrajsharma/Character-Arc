@@ -5,8 +5,11 @@ import WorkspaceLoading from "@/app/(app)/workspace/[workspaceSlug]/loading"
 import { ExamHorizonCard } from "@/components/workspace/exam-horizon-card"
 import { ReadyTestsCard } from "@/components/workspace/ready-tests-card"
 import { TestTrajectoryCard } from "@/components/workspace/test-trajectory-card"
+import { UpNextStrip } from "@/components/workspace/up-next-strip"
 import { UpcomingTestsCard } from "@/components/workspace/upcoming-tests-card"
 import { WorkspaceCockpitHeader } from "@/components/workspace/workspace-cockpit-header"
+import { buildMonthHeatmapGrid } from "@/lib/workspaces/study-timeline-model"
+import type { PracticeSessionSummary } from "@/lib/tools/mock-tests/practice-service"
 
 mock.module("server-only", () => ({}))
 const { WorkspaceHomeView } = await import(
@@ -237,6 +240,34 @@ const sampleReadyTests: HomeReadyTestItem[] = prioritizeReadyTests({
   ],
 })
 
+const samplePracticeSessions: PracticeSessionSummary[] = [
+  {
+    id: "ps-1",
+    title: "Daily Mixed PYQ Drill",
+    note: "Focus on OS scheduling & DP",
+    source: "agent",
+    status: "active",
+    completedCount: 2,
+    correctCount: 2,
+    totalCount: 10,
+    launchUrl: "/workspace/prep/assessments/practice/ps-1",
+    createdAt: "2026-12-17T08:00:00.000Z",
+    completedAt: null,
+  },
+]
+
+const sampleStudyTimeline = {
+  year: 2026,
+  month: 12,
+  timeZone: "Asia/Kolkata",
+  todayKey: "2026-12-17",
+  streaks: { totalActiveDays: 1, currentStreak: 1, maxStreak: 1 },
+  countsByDate: { "2026-12-17": 1 },
+  examDateKeys: [],
+  cells: buildMonthHeatmapGrid(2026, 12, { "2026-12-17": 1 }, []),
+  eventsByDate: {},
+}
+
 function expectAllLinksClippedRelative(html: string) {
   const anchorMatches = html.match(/<a\b[^>]*>/g) ?? []
   expect(anchorMatches.length).toBeGreaterThan(0)
@@ -423,7 +454,7 @@ describe("Unified Test Trajectory calculations & client filters", () => {
 })
 
 describe("Minimal Workspace Home UI composition & big segmented cards", () => {
-  test("renders compact header, stacked Exam Horizon cards, Unified Test Trajectory card, and 2-column Ready/Upcoming row", () => {
+  test("renders compact header, stacked Exam Horizon cards, Up next above Study Timeline, Unified Test Trajectory, and full-width Upcoming tests", () => {
     const html = renderToStaticMarkup(
       <WorkspaceHomeView
         data={{
@@ -445,6 +476,8 @@ describe("Minimal Workspace Home UI composition & big segmented cards", () => {
           exams: [exam1, exam2],
           trajectoryTests: sampleTrajectoryPoints,
           readyTests: sampleReadyTests,
+          activePracticeSessions: samplePracticeSessions,
+          studyTimeline: sampleStudyTimeline,
           pendingSubmission: null,
           scheduledTests: [],
           mcpStatus: { activeConnections: 2 },
@@ -491,14 +524,71 @@ describe("Minimal Workspace Home UI composition & big segmented cards", () => {
     expect(html).toContain("DP Chapter Checkpoint") // Latest point auto-selected
     expect(html).toContain("Open subject")
 
-    // 2-Column Bottom Row: Ready to take + Upcoming tests
-    expect(html).toContain("Ready to take")
+    // Up next strip renders above Study Timeline (active practice sessions + new mocks)
+    expect(html).toContain("Up next")
+    expect(html).toContain("Practice Room")
+    expect(html).toContain("Daily Mixed PYQ Drill")
+    expect(html).toContain("2 / 10 solved")
+    expect(html).toContain("Resume")
+    expect(html).toContain("Agent")
+    expect(html).toContain("New Mock")
     expect(html).toContain("AI Weak-Topic Drill")
-    expect(html).toContain(">New<")
     expect(html).toContain("5 Qs · 15m · 10 marks")
+    expect(html).not.toContain("Earlier Full Syllabus Mock")
+    expect(html).not.toContain("Ready to take")
+    expect(html.indexOf("GATE DA")).toBeLessThan(html.indexOf("Up next"))
+    expect(html.indexOf("Up next")).toBeLessThan(html.indexOf("Study Timeline"))
     expect(html).toContain("Upcoming tests")
 
     expectAllLinksClippedRelative(html)
+  })
+
+  test("UpNextStrip hides when empty, renders single-item bar, and caps combined items at 4", () => {
+    expect(
+      renderToStaticMarkup(
+        <UpNextStrip
+          workspaceSlug="prep"
+          activePracticeSessions={[]}
+          readyTests={[sampleReadyTests[1]]}
+          canEdit={true}
+        />
+      )
+    ).toBe("")
+
+    const singleHtml = renderToStaticMarkup(
+      <UpNextStrip
+        workspaceSlug="prep"
+        activePracticeSessions={samplePracticeSessions}
+        readyTests={[]}
+        canEdit={true}
+      />
+    )
+    expect(singleHtml).toContain("Up next")
+    expect(singleHtml).toContain("sm:flex-row sm:items-center sm:justify-between")
+    expectAllLinksClippedRelative(singleHtml)
+
+    const cappedHtml = renderToStaticMarkup(
+      <UpNextStrip
+        workspaceSlug="prep"
+        activePracticeSessions={[
+          { ...samplePracticeSessions[0], id: "ps-1", title: "Practice 1" },
+          { ...samplePracticeSessions[0], id: "ps-2", title: "Practice 2" },
+          { ...samplePracticeSessions[0], id: "ps-3", title: "Practice 3" },
+        ]}
+        readyTests={[
+          { ...sampleReadyTests[0], id: "m-1", title: "Mock 1", isUntaken: true },
+          { ...sampleReadyTests[0], id: "m-2", title: "Mock 2", isUntaken: true },
+        ]}
+        canEdit={true}
+      />
+    )
+    expect(cappedHtml).toContain("Practice 1")
+    expect(cappedHtml).toContain("Practice 2")
+    expect(cappedHtml).toContain("Practice 3")
+    expect(cappedHtml).toContain("Mock 1")
+    expect(cappedHtml).not.toContain("Mock 2")
+    expect(cappedHtml).toContain(">4<")
+    expectAllLinksClippedRelative(cappedHtml)
   })
 
   test("TestTrajectoryCard handles CBT point selection, pending submission, zero-match filter reset, and empty states", () => {
