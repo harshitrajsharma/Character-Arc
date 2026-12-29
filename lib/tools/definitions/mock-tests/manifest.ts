@@ -2790,3 +2790,80 @@ export const mockTestsRecentActivityManifest = parseToolManifest({
   },
   actions: mockTestsRecentActivityActions,
 })
+
+// ─── Question Source Marks (1.13.0) ──────────────────────────────────────────
+
+const questionSourceMarksFieldV1130 = {
+  type: ["number", "null"] as const,
+  minimum: 0.25,
+  maximum: 100,
+  description:
+    "Optional original exam weightage (0.25–100, max 2 decimal places, e.g. 1 or 2 for GATE PYQs).",
+}
+
+function withSourceMarks(sourceSchema: Record<string, unknown>) {
+  const properties = sourceSchema.properties as Record<string, unknown>
+  return {
+    ...sourceSchema,
+    properties: {
+      ...properties,
+      marks: questionSourceMarksFieldV1130,
+    },
+  }
+}
+
+const mockTestsQuestionSourceMarksActions = structuredClone(
+  mockTestsRecentActivityManifest.actions
+).map((action) => {
+  const properties = action.inputSchema.properties as Record<string, unknown>
+  if (action.key === "question.create-batch") {
+    const itemsProp = properties.items as {
+      items: { properties: Record<string, unknown> }
+    }
+    itemsProp.items.properties.source = withSourceMarks(
+      itemsProp.items.properties.source as Record<string, unknown>
+    )
+  } else if (action.key === "question.update") {
+    properties.source = withSourceMarks(
+      properties.source as Record<string, unknown>
+    )
+  } else if (action.key === "assessment.create-with-questions") {
+    const itemsProp = properties.items as {
+      items: {
+        properties: {
+          newQuestion: { properties: Record<string, unknown> }
+        }
+      }
+    }
+    itemsProp.items.properties.newQuestion.properties.source = withSourceMarks(
+      itemsProp.items.properties.newQuestion.properties.source as Record<
+        string,
+        unknown
+      >
+    )
+  } else if (action.key === "assessment.apply-paper-changes") {
+    const opsProp = properties.operations as {
+      items: {
+        properties: {
+          question: { properties: Record<string, unknown> }
+        }
+      }
+    }
+    opsProp.items.properties.question.properties.source = withSourceMarks(
+      opsProp.items.properties.question.properties.source as Record<
+        string,
+        unknown
+      >
+    )
+  }
+  return action
+})
+
+export const mockTestsQuestionSourceMarksManifest = parseToolManifest({
+  ...structuredClone(mockTestsRecentActivityManifest),
+  release: {
+    version: "1.13.0",
+    schemaVersion: 1,
+  },
+  actions: mockTestsQuestionSourceMarksActions,
+})

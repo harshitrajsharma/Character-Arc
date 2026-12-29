@@ -618,3 +618,7 @@ export const mockTestsPracticeRoomCapabilities = {
 export const mockTestsRecentActivityCapabilities = {
   ...mockTestsPracticeRoomCapabilities,
 }
+
+export const mockTestsQuestionSourceMarksCapabilities = {
+  ...mockTestsRecentActivityCapabilities,
+}

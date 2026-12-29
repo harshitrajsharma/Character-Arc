@@ -84,7 +84,7 @@ Character Arc is free and has **no in-app AI chat or BYOK/API-key settings** —
 - `marks`: non-negative number, max **2 decimal places**.
 - `negativeMarks`: **`0` or negative**, max **2 decimal places** (e.g. `-0.33` for `-1/3`, `-0.67` for `-2/3`, `-0.5`, `-1`). **Never pass a positive number.**
 - `explanation`: Markdown/LaTeX worked solution shown in post-submission review (unless `revealSolutions: false` on publish).
-- `source`: optional PYQ/source provenance object (`{ isPyq?: boolean, exam?: string | null, year?: integer | null, shift?: string | null, label?: string | null }`, `year` in `1950..2100`, `exam` ≤ 80 chars, `shift` ≤ 40 chars, `label` ≤ 120 chars; pass `null` to clear on update).
+- `source`: optional PYQ/source provenance object (`{ isPyq?: boolean, exam?: string | null, year?: integer | null, shift?: string | null, label?: string | null, marks?: number | null }`, `year` in `1950..2100`, `exam` ≤ 80 chars, `shift` ≤ 40 chars, `label` ≤ 120 chars, `marks` original exam weightage in `0.25..100` with max 2 decimal places e.g. `1` or `2` for GATE PYQs; pass `null` to clear on update).
 - `tags`: optional array of up to 10 trimmed lowercase tags (each 1–40 chars; duplicates removed). **Never duplicate syllabus subject/chapter/topic names in `tags`** — use `targets` / `blockIds` for syllabus hierarchy, and reserve `tags` strictly for cross-cutting labels like `nptel-mock`, `tricky`, or `formula-based`.
 - `targets`: array of `{ blockId, weight, isPrimary? }` where `blockId` is an active agent-visible Exam Prep block UUID and `weight` is `0–100`.
 

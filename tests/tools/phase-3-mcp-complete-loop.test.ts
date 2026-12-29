@@ -1391,8 +1391,8 @@ describe("Milestone 3 Phase 3 MCP Complete Loop", () => {
     }
   })
 
-  test("cuts over new-workspace defaults to 1.12.0 & 1.17.0 while preserving immutable priors and reviewed switcher transitions", () => {
-    expect(getFirstPartyToolManifest("core.mock-tests")?.release.version).toBe("1.12.0")
+  test("cuts over new-workspace defaults to 1.13.0 & 1.17.0 while preserving immutable priors and reviewed switcher transitions", () => {
+    expect(getFirstPartyToolManifest("core.mock-tests")?.release.version).toBe("1.13.0")
     expect(getFirstPartyToolManifest("core.exam-prep")?.release.version).toBe("1.17.0")
 
     expect(mockTestsCompleteLoopManifest.release.version).toBe("1.6.0")
@@ -1420,6 +1420,7 @@ describe("Milestone 3 Phase 3 MCP Complete Loop", () => {
     const mock1100 = getTrustedToolRelease("core.mock-tests", "1.10.0")!
     const mock1110 = getTrustedToolRelease("core.mock-tests", "1.11.0")!
     const mock1120 = getTrustedToolRelease("core.mock-tests", "1.12.0")!
+    const mock1130 = getTrustedToolRelease("core.mock-tests", "1.13.0")!
     expect(exam115.manifest.actions).toHaveLength(47)
     expect(exam116.manifest.actions).toHaveLength(49)
     expect(exam117.manifest.actions).toHaveLength(49)
@@ -1429,6 +1430,7 @@ describe("Milestone 3 Phase 3 MCP Complete Loop", () => {
     expect(mock1100.manifest.actions).toHaveLength(37)
     expect(mock1110.manifest.actions).toHaveLength(39)
     expect(mock1120.manifest.actions).toHaveLength(39)
+    expect(mock1130.manifest.actions).toHaveLength(39)
     for (const action of exam115.manifest.actions) {
       expect(
         hasTrustedToolActionHandler("core.exam-prep", action.key, "1.15.0")
@@ -1472,6 +1474,11 @@ describe("Milestone 3 Phase 3 MCP Complete Loop", () => {
     for (const action of mock1120.manifest.actions) {
       expect(
         hasTrustedToolActionHandler("core.mock-tests", action.key, "1.12.0")
+      ).toBe(true)
+    }
+    for (const action of mock1130.manifest.actions) {
+      expect(
+        hasTrustedToolActionHandler("core.mock-tests", action.key, "1.13.0")
       ).toBe(true)
     }
 
@@ -1537,6 +1544,17 @@ describe("Milestone 3 Phase 3 MCP Complete Loop", () => {
       ["core.mock-tests", "1.10.0", "1.12.0", true],
       ["core.mock-tests", "1.11.0", "1.12.0", true],
       ["core.mock-tests", "1.12.0", "1.11.0", true],
+      ["core.mock-tests", "1.4.0", "1.13.0", true],
+      ["core.mock-tests", "1.4.1", "1.13.0", true],
+      ["core.mock-tests", "1.5.0", "1.13.0", true],
+      ["core.mock-tests", "1.6.0", "1.13.0", true],
+      ["core.mock-tests", "1.7.0", "1.13.0", true],
+      ["core.mock-tests", "1.8.0", "1.13.0", true],
+      ["core.mock-tests", "1.9.0", "1.13.0", true],
+      ["core.mock-tests", "1.10.0", "1.13.0", true],
+      ["core.mock-tests", "1.11.0", "1.13.0", true],
+      ["core.mock-tests", "1.12.0", "1.13.0", true],
+      ["core.mock-tests", "1.13.0", "1.12.0", true],
       ["core.mock-tests", "1.4.0", "1.5.0", false],
       ["core.exam-prep", "1.12.0", "1.14.0", true],
       ["core.exam-prep", "1.14.0", "1.12.0", true],

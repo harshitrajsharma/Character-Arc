@@ -52,6 +52,8 @@ import { Switch } from "@/components/ui/switch"
 import {
   QUESTION_SOURCE_EXAM_MAX,
   QUESTION_SOURCE_LABEL_MAX,
+  QUESTION_SOURCE_MARKS_MAX,
+  QUESTION_SOURCE_MARKS_MIN,
   QUESTION_SOURCE_SHIFT_MAX,
   QUESTION_SOURCE_YEAR_MAX,
   QUESTION_SOURCE_YEAR_MIN,
@@ -280,8 +282,10 @@ export function QuestionForm({
       initialSource?.year != null ||
       initialSource?.shift ||
       initialSource?.label ||
+      initialSource?.marks != null ||
       initialTags.length > 0
   )
+  const hadInitialSourceMarks = initialSource?.marks != null
   const [showSourceTags, setShowSourceTags] = useState(hasInitialMetadata)
   const [isPyq, setIsPyq] = useState(Boolean(initialSource?.isPyq))
   const [sourceExam, setSourceExam] = useState(initialSource?.exam ?? "")
@@ -290,6 +294,9 @@ export function QuestionForm({
   )
   const [sourceShift, setSourceShift] = useState(initialSource?.shift ?? "")
   const [sourceLabel, setSourceLabel] = useState(initialSource?.label ?? "")
+  const [sourceMarks, setSourceMarks] = useState(
+    initialSource?.marks != null ? String(initialSource.marks) : ""
+  )
   const [tagsInput, setTagsInput] = useState(initialTags.join(", "))
   const parsedTags = useMemo(
     () => parseQuestionTagsInput(tagsInput),
@@ -301,6 +308,12 @@ export function QuestionForm({
     const parsed = Number(trimmed)
     return Number.isInteger(parsed) ? parsed : Number.NaN
   }, [sourceYear])
+  const parsedSourceMarks = useMemo(() => {
+    const trimmed = sourceMarks.trim()
+    if (!trimmed) return null
+    const parsed = Number(trimmed)
+    return Number.isFinite(parsed) ? parsed : Number.NaN
+  }, [sourceMarks])
   const previewSourceBadge = useMemo(
     () =>
       formatQuestionSourceBadge({
@@ -312,8 +325,19 @@ export function QuestionForm({
             : null,
         shift: sourceShift,
         label: sourceLabel,
+        marks:
+          parsedSourceMarks !== null && Number.isFinite(parsedSourceMarks)
+            ? parsedSourceMarks
+            : null,
       }),
-    [isPyq, sourceExam, parsedSourceYear, sourceShift, sourceLabel]
+    [
+      isPyq,
+      sourceExam,
+      parsedSourceYear,
+      sourceShift,
+      sourceLabel,
+      parsedSourceMarks,
+    ]
   )
   const [showExplanation, setShowExplanation] = useState(
     Boolean(initial?.explanation || assessmentContext)
@@ -340,6 +364,7 @@ export function QuestionForm({
     sourceYear,
     sourceShift,
     sourceLabel,
+    sourceMarks,
     tagsInput,
   })
   const [initialFingerprint] = useState(fingerprint)
@@ -356,6 +381,7 @@ export function QuestionForm({
         sourceYear.trim() ||
         sourceShift.trim() ||
         sourceLabel.trim() ||
+        sourceMarks.trim() ||
         tagsInput.trim() ||
         (kind !== "TRUE_FALSE" &&
           options.some((option) => hasRichContent(option.content)))
@@ -537,6 +563,22 @@ export function QuestionForm({
     if (sourceLabel.trim().length > QUESTION_SOURCE_LABEL_MAX) {
       return `Source label must be ${QUESTION_SOURCE_LABEL_MAX} characters or fewer.`
     }
+    if (sourceMarks.trim() !== "") {
+      if (
+        parsedSourceMarks === null ||
+        !Number.isFinite(parsedSourceMarks) ||
+        parsedSourceMarks < QUESTION_SOURCE_MARKS_MIN ||
+        parsedSourceMarks > QUESTION_SOURCE_MARKS_MAX
+      ) {
+        return `Original marks must be between ${QUESTION_SOURCE_MARKS_MIN} and ${QUESTION_SOURCE_MARKS_MAX}.`
+      }
+      if (
+        Math.abs(parsedSourceMarks * 100 - Math.round(parsedSourceMarks * 100)) >=
+        1e-8
+      ) {
+        return "Original marks can have at most 2 decimal places."
+      }
+    }
     if (parsedTags.length > QUESTION_TAGS_MAX_COUNT) {
       return `Add at most ${QUESTION_TAGS_MAX_COUNT} tags.`
     }
@@ -556,6 +598,8 @@ export function QuestionForm({
     parsedSourceYear,
     sourceShift,
     sourceLabel,
+    sourceMarks,
+    parsedSourceMarks,
     parsedTags,
   ])
 
@@ -605,6 +649,9 @@ export function QuestionForm({
               : null,
           shift: sourceShift,
           label: sourceLabel,
+          ...(parsedSourceMarks !== null && Number.isFinite(parsedSourceMarks)
+            ? { marks: parsedSourceMarks }
+            : {}),
         },
         tags: parsedTags,
       })
@@ -614,6 +661,16 @@ export function QuestionForm({
       const shouldIncludeTags = Boolean(
         hasInitialMetadata || normalizedMeta.tags
       )
+      const sourcePayload = normalizedMeta.source
+        ? {
+            ...normalizedMeta.source,
+            ...(isEdit &&
+            hadInitialSourceMarks &&
+            parsedSourceMarks === null
+              ? { marks: null }
+              : {}),
+          }
+        : null
 
       const payload = {
         stem: hasRichContent(stem) ? stem.trim() : "",
@@ -632,7 +689,7 @@ export function QuestionForm({
         numericAnswer: kind === "NUMERIC" ? Number(numericAnswer) : null,
         textAnswer: null,
         explanation: hasRichContent(explanation) ? explanation.trim() : null,
-        ...(shouldIncludeSource ? { source: normalizedMeta.source ?? null } : {}),
+        ...(shouldIncludeSource ? { source: sourcePayload } : {}),
         ...(shouldIncludeTags ? { tags: normalizedMeta.tags ?? [] } : {}),
         targets: targets.map((target) => ({
           blockId: target.blockId,
@@ -768,6 +825,7 @@ export function QuestionForm({
               setSourceYear("")
               setSourceShift("")
               setSourceLabel("")
+              setSourceMarks("")
               setTagsInput("")
               setShowSourceTags(false)
               if (!context) setShowExplanation(false)
@@ -823,6 +881,8 @@ export function QuestionForm({
       parsedSourceYear,
       sourceShift,
       sourceLabel,
+      parsedSourceMarks,
+      hadInitialSourceMarks,
       parsedTags,
       hasInitialMetadata,
       idempotencyKey,
@@ -1290,6 +1350,23 @@ export function QuestionForm({
                       />
                     </Field>
                     <Field>
+                      <FieldLabel htmlFor="question-source-marks">
+                        Original Marks
+                      </FieldLabel>
+                      <Input
+                        id="question-source-marks"
+                        type="number"
+                        inputMode="decimal"
+                        step="any"
+                        min={QUESTION_SOURCE_MARKS_MIN}
+                        max={QUESTION_SOURCE_MARKS_MAX}
+                        value={sourceMarks}
+                        onChange={(event) => setSourceMarks(event.target.value)}
+                        placeholder="e.g. 2"
+                        className="h-11 bg-background"
+                      />
+                    </Field>
+                    <Field className="sm:col-span-2">
                       <FieldLabel htmlFor="question-source-label">
                         Source label
                       </FieldLabel>

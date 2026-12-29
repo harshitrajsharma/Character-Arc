@@ -92,12 +92,43 @@ export function PracticeRunner({
   const [paused, setPaused] = useState(false)
   const [checking, startCheck] = useTransition()
   const [retrying, startRetry] = useTransition()
+  const pillRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const feedbackRef = useRef<HTMLDivElement | null>(null)
+  const justCheckedIdRef = useRef<string | null>(null)
 
   const activeQuestion = questions[activeIndex]
   const activeCheck = activeQuestion?.check ?? null
   const activeResponse = activeQuestion
     ? (responsesById[activeQuestion.id] ?? EMPTY_RESPONSE)
     : EMPTY_RESPONSE
+
+  // Keep the active question pill centered inside the horizontal strip on mobile.
+  useEffect(() => {
+    if (showSummary) return
+    const activePill = pillRefs.current[activeIndex]
+    if (activePill && typeof activePill.scrollIntoView === "function") {
+      activePill.scrollIntoView({
+        behavior: "smooth",
+        inline: "center",
+        block: "nearest",
+      })
+    }
+  }, [activeIndex, showSummary])
+
+  // Bring instant feedback into view on small screens right after checking.
+  useEffect(() => {
+    if (!activeCheck || justCheckedIdRef.current !== activeCheck.logId) return
+    justCheckedIdRef.current = null
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(max-width: 639px)").matches
+    ) {
+      feedbackRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      })
+    }
+  }, [activeCheck])
 
   // Per-question timer pauses automatically on feedback screen or summary view.
   useEffect(() => {
@@ -196,6 +227,7 @@ export function PracticeRunner({
         explanation: result.explanation,
         occurredAt: new Date().toISOString(),
       }
+      justCheckedIdRef.current = nextCheck.logId
       setQuestions((current) =>
         current.map((item) =>
           item.id === activeQuestion.id ? { ...item, check: nextCheck } : item
@@ -351,7 +383,7 @@ export function PracticeRunner({
   return (
     <div className="flex min-w-0 flex-col gap-5">
       {/* Compact runner header */}
-      <header className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+      <header className="relative flex flex-col gap-3 overflow-hidden rounded-xl border border-border bg-card p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-heading text-lg font-semibold [overflow-wrap:anywhere] text-foreground sm:text-xl">
@@ -368,7 +400,7 @@ export function PracticeRunner({
             ) : null}
           </div>
           {initialSession.note ? (
-            <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            <p className="line-clamp-1 text-xs text-muted-foreground [overflow-wrap:anywhere] sm:line-clamp-none">
               {initialSession.note}
             </p>
           ) : null}
@@ -420,6 +452,18 @@ export function PracticeRunner({
             </Button>
           ) : null}
         </div>
+
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-muted"
+        >
+          <div
+            className="h-full bg-brand-violet transition-all duration-300"
+            style={{
+              width: `${stats.total > 0 ? Math.round((stats.checked / stats.total) * 100) : 0}%`,
+            }}
+          />
+        </div>
       </header>
 
       {/* Compact question-number pill strip */}
@@ -437,6 +481,9 @@ export function PracticeRunner({
           return (
             <button
               key={q.id}
+              ref={(el) => {
+                pillRefs.current[idx] = el
+              }}
               type="button"
               onClick={() => jumpTo(idx)}
               aria-label={`Question ${idx + 1} (${status})`}
@@ -476,13 +523,18 @@ export function PracticeRunner({
                 </p>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2.5">
+            <div
+              className={cn(
+                "grid w-full gap-2.5 sm:flex sm:w-auto sm:shrink-0 sm:items-center",
+                stats.missed.length > 0 ? "grid-cols-2" : "grid-cols-1"
+              )}
+            >
               {stats.missed.length > 0 ? (
                 <Button
                   type="button"
                   disabled={retrying}
                   onClick={handleRetryMissed}
-                  className="h-10"
+                  className="h-11 w-full sm:h-10 sm:w-auto"
                 >
                   {retrying ? (
                     <Loader2Icon
@@ -502,7 +554,7 @@ export function PracticeRunner({
               ) : null}
               <Button
                 variant="outline"
-                className="h-10"
+                className="h-11 w-full sm:h-10 sm:w-auto"
                 render={
                   <Link
                     href={workspaceRoutes.mockTests.practice(workspaceSlug)}
@@ -569,13 +621,15 @@ export function PracticeRunner({
                             maxTags={3}
                           />
                         </div>
-                        <QuestionStem stem={q.stem} compact />
+                        <div className="min-w-0 overflow-x-auto">
+                          <QuestionStem stem={q.stem} compact />
+                        </div>
                       </div>
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="h-9 shrink-0"
+                        className="h-10 w-full shrink-0 sm:h-9 sm:w-auto"
                         onClick={() => jumpTo(originalIndex)}
                       >
                         Review
@@ -594,7 +648,7 @@ export function PracticeRunner({
         </section>
       ) : activeQuestion ? (
         /* Active single-question card */
-        <article className="space-y-5 rounded-2xl border border-border bg-card p-5 sm:p-6">
+        <article className="space-y-4 rounded-2xl border border-border bg-card p-4 sm:space-y-5 sm:p-6">
           <div className="flex flex-col gap-2 border-b border-border pb-4">
             <QuestionMetadata
               question={{
@@ -625,10 +679,12 @@ export function PracticeRunner({
             ) : null}
           </div>
 
-          <QuestionStem
-            stem={activeQuestion.stem}
-            className="text-base leading-7 font-medium"
-          />
+          <div className="min-w-0 overflow-x-auto">
+            <QuestionStem
+              stem={activeQuestion.stem}
+              className="text-base leading-7 font-medium"
+            />
+          </div>
 
           {/* Interactive Answer Input */}
           {isChoiceKind(activeQuestion.kind) ? (
@@ -661,7 +717,7 @@ export function PracticeRunner({
               />
             )
           ) : activeQuestion.kind === "NUMERIC" ? (
-            <div className="max-w-sm space-y-1.5">
+            <div className="w-full space-y-1.5 sm:max-w-sm">
               <label
                 htmlFor="practice-numeric-answer"
                 className="text-xs font-medium text-muted-foreground"
@@ -685,7 +741,7 @@ export function PracticeRunner({
                   }))
                 }
                 placeholder="Enter numeric value"
-                className="h-11 bg-background"
+                className="h-11 w-full bg-background text-base"
               />
             </div>
           ) : (
@@ -718,12 +774,12 @@ export function PracticeRunner({
 
           {/* Action bar (pre-check) */}
           {!activeCheck ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+            <div className="grid grid-cols-2 gap-2.5 border-t border-border pt-4 sm:flex sm:items-center sm:justify-between">
               <Button
                 type="button"
                 variant="outline"
                 onClick={moveNext}
-                className="h-10"
+                className="h-11 w-full sm:h-10 sm:w-auto"
               >
                 Skip / Next
                 <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
@@ -732,7 +788,7 @@ export function PracticeRunner({
                 type="button"
                 disabled={checking}
                 onClick={handleCheck}
-                className="h-10"
+                className="h-11 w-full sm:h-10 sm:w-auto"
               >
                 {checking ? (
                   <Loader2Icon
@@ -753,6 +809,7 @@ export function PracticeRunner({
             /* Instant Feedback Panel */
             <div className="space-y-4 border-t border-border pt-4">
               <div
+                ref={feedbackRef}
                 role="status"
                 className={cn(
                   "flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4",
@@ -800,10 +857,16 @@ export function PracticeRunner({
                 </div>
               </div>
 
-              <QuestionExplanation explanation={activeCheck.explanation} />
+              <div className="min-w-0 overflow-x-auto">
+                <QuestionExplanation explanation={activeCheck.explanation} />
+              </div>
 
-              <div className="flex justify-end">
-                <Button type="button" onClick={moveNext} className="h-11">
+              <div className="flex sm:justify-end">
+                <Button
+                  type="button"
+                  onClick={moveNext}
+                  className="h-11 w-full sm:w-auto"
+                >
                   {activeIndex < questions.length - 1 ||
                   stats.checked < questions.length
                     ? "Next Question"

@@ -20,7 +20,7 @@ export default async function PracticeHubPage({
   const data = await getPracticeHubData(workspaceSlug)
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-6 px-4 pt-20 pb-24 sm:pb-16 md:px-6 xl:px-10">
+    <main className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-6 px-4 pt-20 pb-32 sm:pb-16 md:px-6 xl:px-10">
       <SetNavbarBreadcrumbs
         pathname={workspaceRoutes.mockTests.practice(workspaceSlug)}
         segments={[

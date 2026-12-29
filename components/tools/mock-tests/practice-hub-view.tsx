@@ -558,7 +558,7 @@ export function PracticeHubView({
                       })}
                     </div>
                   </div>
-                  <ul className="grid max-h-56 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                  <ul className="grid max-h-72 grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:max-h-80 sm:grid-cols-2 lg:grid-cols-3">
                     {filteredBlocks.map((opt) => {
                       const checked = selectedBlockIds.includes(opt.blockId)
                       return (
