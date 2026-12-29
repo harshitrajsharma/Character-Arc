@@ -35,13 +35,13 @@ export function QuestionSourceTags({
         <Badge
           variant="outline"
           className={cn(
-            "h-auto max-w-full py-0.5 whitespace-normal",
+            "h-auto min-h-6 max-w-full items-start rounded-lg px-2.5 py-1.5 text-left leading-snug whitespace-normal",
             isPyq
               ? "border-brand-amber-line bg-brand-amber-soft text-brand-amber-ink"
               : "text-muted-foreground"
           )}
         >
-          <BookmarkCheckIcon aria-hidden="true" />
+          <BookmarkCheckIcon className="mt-0.5 shrink-0" aria-hidden="true" />
           <span className="min-w-0 [overflow-wrap:anywhere]">{sourceBadge}</span>
         </Badge>
       ) : null}

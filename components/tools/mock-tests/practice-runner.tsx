@@ -11,6 +11,7 @@ import {
   CheckCircle2Icon,
   ChevronDownIcon,
   ClockIcon,
+  HomeIcon,
   InfoIcon,
   Loader2Icon,
   PauseIcon,
@@ -19,7 +20,6 @@ import {
   SparklesIcon,
   TrophyIcon,
   XCircleIcon,
-  XIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -66,8 +66,12 @@ const VirtualCalculator = dynamic(
 
 function formatTimer(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds))
-  const mins = Math.floor(safe / 60)
+  const hrs = Math.floor(safe / 3600)
+  const mins = Math.floor((safe % 3600) / 60)
   const secs = safe % 60
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
+  }
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`
 }
 
@@ -206,6 +210,9 @@ export function PracticeRunner({
     setActiveIndex(index)
     setElapsedSeconds(0)
     setPaused(false)
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "instant" })
+    }
   }
 
   function moveNext() {
@@ -573,6 +580,28 @@ export function PracticeRunner({
             </div>
           </div>
 
+          <div className="space-y-1 border-t border-border pt-3 lg:hidden">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="min-w-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]">
+                {initialSession.title}
+              </p>
+              {initialSession.source === "agent" ? (
+                <Badge
+                  variant="outline"
+                  className="shrink-0 border-brand-cyan-line bg-brand-cyan-soft text-brand-cyan-ink"
+                >
+                  <SparklesIcon aria-hidden="true" />
+                  Agent
+                </Badge>
+              ) : null}
+            </div>
+            {initialSession.note ? (
+              <p className="text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+                {initialSession.note}
+              </p>
+            ) : null}
+          </div>
+
           <dl className="grid grid-cols-2 overflow-hidden rounded-xl border border-border sm:grid-cols-4">
             {[
               {
@@ -581,7 +610,13 @@ export function PracticeRunner({
               },
               { label: "Correct", value: `${stats.correct} / ${stats.total}` },
               { label: "Total time", value: formatTimer(stats.totalTime) },
-              { label: "Avg time / Q", value: `${stats.avgTime}s` },
+              {
+                label: "Avg time / Q",
+                value:
+                  stats.avgTime >= 60
+                    ? formatTimer(stats.avgTime)
+                    : `${stats.avgTime}s`,
+              },
             ].map((item, i) => (
               <div
                 key={item.label}
@@ -599,6 +634,75 @@ export function PracticeRunner({
               </div>
             ))}
           </dl>
+
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-foreground">
+                Question map
+              </h3>
+              <div className="flex items-center gap-3 text-[11px] text-muted-foreground tabular-nums">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="size-2.5 rounded-sm border border-success-line bg-success-soft"
+                  />
+                  {stats.correct}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="size-2.5 rounded-sm border border-destructive/40 bg-destructive/10"
+                  />
+                  {stats.incorrect}
+                </span>
+                {questions.length - stats.checked > 0 ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className="size-2.5 rounded-sm border border-border bg-muted"
+                    />
+                    {questions.length - stats.checked}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            <nav
+              aria-label="Summary question map"
+              className={cn(
+                "grid gap-1.5 sm:grid-cols-10",
+                questions.length > 25 ? "grid-cols-6" : "grid-cols-5",
+                questions.length > 40 &&
+                  "max-h-60 overflow-y-auto overscroll-contain pr-0.5"
+              )}
+            >
+              {questions.map((q, idx) => {
+                const status = q.check
+                  ? q.check.isCorrect
+                    ? "correct"
+                    : "incorrect"
+                  : "skipped"
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => jumpTo(idx)}
+                    aria-label={`Question ${idx + 1} (${status}) — Review`}
+                    className={cn(
+                      "flex h-9 w-full cursor-pointer items-center justify-center rounded-lg border text-xs font-medium tabular-nums transition-colors",
+                      status === "correct" &&
+                        "border-success-line bg-success-soft text-success-ink",
+                      status === "incorrect" &&
+                        "border-destructive/40 bg-destructive/10 text-destructive",
+                      status === "skipped" &&
+                        "border-border bg-background text-muted-foreground hover:bg-muted"
+                    )}
+                  >
+                    {idx + 1}
+                  </button>
+                )
+              })}
+            </nav>
+          </div>
 
           {stats.missed.length > 0 ? (
             <div className="space-y-3">
@@ -1080,7 +1184,11 @@ export function PracticeRunner({
 
               <nav
                 aria-label="Question palette"
-                className="grid grid-cols-5 gap-1.5"
+                className={cn(
+                  "grid grid-cols-5 gap-1.5",
+                  questions.length > 30 &&
+                    "max-h-60 overflow-y-auto overscroll-contain p-1 pr-1.5"
+                )}
               >
                 {questions.map((q, idx) => {
                   const isCurrent = idx === activeIndex
@@ -1167,7 +1275,7 @@ export function PracticeRunner({
                         <Badge
                           key={target.blockId}
                           variant="outline"
-                          className="h-auto max-w-full py-0.5 font-normal whitespace-normal text-muted-foreground"
+                          className="h-auto min-h-6 max-w-full rounded-lg px-2.5 py-1 text-left font-normal leading-snug whitespace-normal text-muted-foreground"
                         >
                           <span className="min-w-0 [overflow-wrap:anywhere]">
                             {target.title}
@@ -1220,10 +1328,10 @@ export function PracticeRunner({
       <Sheet open={mobileSheetOpen} onOpenChange={setMobileSheetOpen}>
         <SheetContent
           side="bottom"
-          className="max-h-[85dvh] rounded-t-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))] lg:hidden"
+          className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden rounded-t-2xl p-0 lg:hidden"
         >
-          <SheetHeader className="pr-14">
-            <div className="flex flex-wrap items-center gap-2">
+          <SheetHeader className="shrink-0 gap-2.5 border-b border-border px-4 pt-4 pb-3 sm:px-4 sm:pt-4 sm:pb-3">
+            <div className="flex flex-wrap items-center gap-2 pr-14">
               <SheetTitle className="min-w-0 [overflow-wrap:anywhere]">
                 {initialSession.title}
               </SheetTitle>
@@ -1237,21 +1345,14 @@ export function PracticeRunner({
                 </Badge>
               ) : null}
             </div>
-            {initialSession.note ? (
-              <SheetDescription className="text-xs leading-relaxed [overflow-wrap:anywhere]">
-                {initialSession.note}
-              </SheetDescription>
-            ) : (
-              <SheetDescription className="sr-only">
-                Question palette and context for this practice session.
-              </SheetDescription>
-            )}
-          </SheetHeader>
+            <SheetDescription className="sr-only">
+              {initialSession.note ||
+                "Question palette and context for this practice session."}
+            </SheetDescription>
 
-          <SheetBody className="space-y-5 px-4 pb-2">
-            {/* Progress & Past History Row */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card/60 px-3.5 py-2.5 text-xs">
-              <div className="flex items-center gap-2 tabular-nums">
+            {/* Compact Progress & Past History Row (pinned) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5 tabular-nums">
                 <span
                   className={cn(
                     "font-semibold",
@@ -1299,15 +1400,36 @@ export function PracticeRunner({
                 </div>
               ) : null}
             </div>
+          </SheetHeader>
 
-            {/* 5-column Question Heatmap Grid */}
+          <SheetBody
+            className={cn(
+              "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-3.5",
+              !(sessionCompleted && !showSummary) &&
+                "pb-[max(1rem,env(safe-area-inset-bottom))]"
+            )}
+          >
+            {initialSession.note ? (
+              <p className="text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+                {initialSession.note}
+              </p>
+            ) : null}
+
+            {/* Question Heatmap Grid */}
             <div className="space-y-2">
               <p className="text-[11px] font-medium text-muted-foreground">
                 Questions ({questions.length})
               </p>
               <nav
                 aria-label="Mobile question palette"
-                className="grid grid-cols-5 gap-2"
+                className={cn(
+                  "grid",
+                  questions.length > 25
+                    ? "grid-cols-6 gap-1.5"
+                    : "grid-cols-5 gap-2",
+                  questions.length > 30 &&
+                    "max-h-60 overflow-y-auto overscroll-contain p-1 pr-1.5"
+                )}
               >
                 {questions.map((q, idx) => {
                   const isCurrent = !showSummary && idx === activeIndex
@@ -1327,7 +1449,7 @@ export function PracticeRunner({
                       aria-label={`Question ${idx + 1} (${status})`}
                       aria-current={isCurrent ? "step" : undefined}
                       className={cn(
-                        "flex h-10 w-full cursor-pointer items-center justify-center rounded-lg border text-xs font-medium tabular-nums transition-colors",
+                        "flex h-9 w-full cursor-pointer items-center justify-center rounded-lg border text-xs font-medium tabular-nums transition-colors",
                         status === "correct" &&
                           "border-success-line bg-success-soft text-success-ink",
                         status === "incorrect" &&
@@ -1372,7 +1494,7 @@ export function PracticeRunner({
                         <Badge
                           key={target.blockId}
                           variant="outline"
-                          className="h-auto max-w-full py-0.5 font-normal whitespace-normal text-muted-foreground"
+                          className="h-auto min-h-6 max-w-full rounded-lg px-2.5 py-1 text-left font-normal leading-snug whitespace-normal text-muted-foreground"
                         >
                           <span className="min-w-0 [overflow-wrap:anywhere]">
                             {target.title}
@@ -1395,8 +1517,10 @@ export function PracticeRunner({
                 ) : null}
               </div>
             ) : null}
+          </SheetBody>
 
-            {sessionCompleted && !showSummary ? (
+          {sessionCompleted && !showSummary ? (
+            <div className="shrink-0 border-t border-border bg-card px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <Button
                 type="button"
                 variant="outline"
@@ -1408,8 +1532,8 @@ export function PracticeRunner({
               >
                 View summary
               </Button>
-            ) : null}
-          </SheetBody>
+            </div>
+          ) : null}
         </SheetContent>
       </Sheet>
 
@@ -1417,48 +1541,67 @@ export function PracticeRunner({
       <div className="fixed right-[max(0.75rem,env(safe-area-inset-right))] bottom-[calc(0.625rem+env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-40 mx-auto flex max-w-md items-center gap-2 lg:hidden">
         <div className="mobile-nav-glass flex h-14 min-w-0 flex-1 items-center rounded-full p-1.5">
           {showSummary ? (
-            stats.missed.length > 0 ? (
-              <button
-                type="button"
-                disabled={retrying}
-                onClick={handleRetryMissed}
-                className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-foreground px-4 text-[13.5px] font-semibold text-background transition-opacity disabled:opacity-50"
-              >
-                {retrying ? (
-                  <Loader2Icon
-                    className="size-4 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <RotateCcwIcon className="size-4" aria-hidden="true" />
-                )}
-                <span className="truncate">
-                  Retry Missed ({stats.missed.length}{" "}
-                  {stats.missed.length === 1 ? "Q" : "Qs"})
-                </span>
-              </button>
-            ) : (
-              <Link
-                href={workspaceRoutes.mockTests.practice(workspaceSlug)}
-                className="inline-flex h-11 w-full items-center justify-center rounded-full bg-foreground px-4 text-[13.5px] font-semibold text-background"
-              >
-                Back to Practice
-              </Link>
-            )
-          ) : activeQuestion && !activeCheck ? (
             <div className="flex w-full items-center gap-1.5">
               <button
                 type="button"
-                onClick={moveNext}
-                className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center rounded-full px-4 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+                onClick={() => {
+                  const firstMissedIdx =
+                    stats.missed.length > 0
+                      ? questions.findIndex(
+                          (q) => q.id === stats.missed[0]!.id
+                        )
+                      : 0
+                  jumpTo(firstMissedIdx >= 0 ? firstMissedIdx : 0)
+                }}
+                className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center rounded-full px-4 text-[13px] font-medium text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
-                Skip
+                Review
+              </button>
+              {stats.missed.length > 0 ? (
+                <button
+                  type="button"
+                  disabled={retrying}
+                  onClick={handleRetryMissed}
+                  className="inline-flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-foreground px-4 text-[13.5px] font-semibold text-background transition-opacity focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
+                >
+                  {retrying ? (
+                    <Loader2Icon
+                      className="size-4 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <RotateCcwIcon className="size-4" aria-hidden="true" />
+                  )}
+                  <span className="truncate">
+                    Retry Missed ({stats.missed.length}{" "}
+                    {stats.missed.length === 1 ? "Q" : "Qs"})
+                  </span>
+                </button>
+              ) : (
+                <Link
+                  href={workspaceRoutes.mockTests.practice(workspaceSlug)}
+                  className="inline-flex h-11 min-w-0 flex-1 items-center justify-center rounded-full bg-foreground px-4 text-[13.5px] font-semibold text-background focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  Back to Practice
+                </Link>
+              )}
+            </div>
+          ) : activeQuestion && !activeCheck ? (
+            <div className="flex w-full items-center gap-1">
+              <button
+                type="button"
+                disabled={activeIndex === 0}
+                onClick={() => jumpTo(activeIndex - 1)}
+                aria-label="Previous question"
+                className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+              >
+                <ArrowLeftIcon className="size-4" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 disabled={checking}
                 onClick={handleCheck}
-                className="inline-flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-foreground px-4 text-[13.5px] font-semibold text-background transition-opacity disabled:opacity-50"
+                className="inline-flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-foreground px-4 text-[13.5px] font-semibold text-background transition-opacity focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50"
               >
                 {checking ? (
                   <Loader2Icon
@@ -1468,51 +1611,32 @@ export function PracticeRunner({
                 ) : null}
                 Check Answer
               </button>
-            </div>
-          ) : activeQuestion && activeCheck ? (
-            <div className="flex w-full items-center justify-between gap-2 pl-3">
-              <div
-                className={cn(
-                  "flex min-w-0 items-center gap-1.5 text-xs font-semibold",
-                  activeCheck.isCorrect
-                    ? "text-success-ink"
-                    : "text-destructive"
-                )}
-              >
-                {activeCheck.isCorrect ? (
-                  <CheckCircle2Icon
-                    className="size-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <XCircleIcon
-                    className="size-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="truncate">
-                  {activeCheck.correctKeys &&
-                  activeCheck.correctKeys.length > 0
-                    ? `Ans: ${activeCheck.correctKeys.join(", ")}`
-                    : activeQuestion.kind === "NUMERIC" &&
-                        activeCheck.numericAnswer !== null &&
-                        activeCheck.numericAnswer !== undefined
-                      ? `Ans: ${activeCheck.numericAnswer}`
-                      : activeQuestion.kind === "SHORT_ANSWER" &&
-                          activeCheck.textAnswer
-                        ? `Ans: ${activeCheck.textAnswer}`
-                        : activeCheck.isCorrect
-                          ? "Correct"
-                          : "Incorrect"}
-                </span>
-              </div>
               <button
                 type="button"
                 onClick={moveNext}
-                className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full bg-foreground px-5 text-[13.5px] font-semibold text-background"
+                aria-label="Skip to next question"
+                className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-colors hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
-                {activeIndex < questions.length - 1 ||
-                stats.checked < questions.length ? (
+                <ArrowRightIcon className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+          ) : activeQuestion && activeCheck ? (
+            <div className="flex w-full items-center gap-1.5">
+              <button
+                type="button"
+                disabled={activeIndex === 0}
+                onClick={() => jumpTo(activeIndex - 1)}
+                className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-full px-4 text-[13px] font-medium text-foreground transition-colors hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40"
+              >
+                <ArrowLeftIcon className="size-4" aria-hidden="true" />
+                Prev
+              </button>
+              <button
+                type="button"
+                onClick={moveNext}
+                className="inline-flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full bg-foreground px-5 text-[13.5px] font-semibold text-background focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                {activeIndex < questions.length - 1 ? (
                   <>
                     Next
                     <ArrowRightIcon className="size-4" aria-hidden="true" />
@@ -1526,11 +1650,11 @@ export function PracticeRunner({
         </div>
 
         <Link
-          href={workspaceRoutes.mockTests.practice(workspaceSlug)}
-          aria-label="Exit practice session"
+          href={`/workspace/${encodeURIComponent(workspaceSlug)}`}
+          aria-label="Go to Workspace Home"
           className="mobile-nav-glass flex size-14 shrink-0 items-center justify-center rounded-full text-foreground hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-safe:transition-[background-color,scale] motion-safe:active:scale-95"
         >
-          <XIcon className="size-5" aria-hidden="true" />
+          <HomeIcon className="size-5" aria-hidden="true" />
         </Link>
       </div>
 
