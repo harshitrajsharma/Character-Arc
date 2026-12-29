@@ -17,6 +17,18 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-29 — Study Timeline Fallback Cutoff Fix (`main`)
+
+- **Context & Motivation**: Fixed the Study Timeline fallback cutoff bug where logging a single `exam-prep.*` `ProgressEvidence` row in a month suppressed all earlier pre-evidence topic updates in that same month (zero Prisma schema changes, zero MCP manifest/fingerprint changes).
+- **Changes**:
+  - [`lib/workspaces/study-timeline.ts`](../../lib/workspaces/study-timeline.ts): removed the month-wide `if (inMonthEvidence.length === 0)` gate in `getStudyTimelineData` and moved the `fallbackTopics` query (`exam-prep.topic` blocks with `updatedAt` in the viewed month) into the main `Promise.all`. Built `evidencedTopicDates` (`Set<string>` of `${row.blockId}:${formatDateInTimeZone(row.occurredAt, timeZone)}`) from `inMonthEvidence` and skipped a fallback topic only when `${topic.id}:${dateKey}` is already present, eliminating duplicates while preserving pre-evidence days and keeping `fallbackDateKeys` in streak computation.
+  - Checked `getRecentStudyActivity` in [`lib/workspaces/study-timeline.ts`](../../lib/workspaces/study-timeline.ts): confirmed it has no `fallbackTopics` query or month/window-wide fallback gate, so no change was needed there.
+  - Confirmed append-only retention: `appendExamPrepActivityEvidence` in [`lib/tools/exam-prep/activity-log.ts`](../../lib/tools/exam-prep/activity-log.ts) only calls `tx.progressEvidence.createMany`, and there are zero `progressEvidence.delete`/`update`/`upsert` calls under `lib/`. Verified positive increments in [`lib/tools/exam-prep-handlers.ts`](../../lib/tools/exam-prep-handlers.ts) (`topic.set-learning`, `topic.set-progress`, `topic.record-revision`, `topic.record-practice`, `topic.record-test`) and [`lib/tools/exam-prep/progress-authoring.ts`](../../lib/tools/exam-prep/progress-authoring.ts) append new rows without overwriting prior entries (including `topic.record-*` even when the capped count is already `5`).
+  - [`tests/workspaces/study-timeline.test.ts`](../../tests/workspaces/study-timeline.test.ts): added 3 tests covering (a) coexistence of a Dec 28 `ProgressEvidence` revision and a Dec 15 legacy fallback topic without duplicating Dec 28, (b) same-topic `ProgressEvidence` revisions on Dec 28 and Dec 29 retained on both days without duplicating Dec 29, and (c) append-only `appendExamPrepActivityEvidence` writes.
+- **Verification**:
+  - `git diff --stat prisma/schema.prisma lib/tools/definitions/mock-tests/manifest.ts lib/tools/trusted-release-fingerprints.json`: empty.
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 17 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `965 pass, 0 fail`, `7411 expect() calls` across `147` files).
+
 ### 2026-12-28 — Study Timeline (Heatmap, Streaks, Activity Feed) & `core.mock-tests@1.12.0` (`recent_activity`, `main`)
 
 - **Context & Motivation**: Added a live **Study Timeline** calendar heatmap, streak tracker, and selected-day activity feed on Workspace Home plus flexible agent-readable `practice_query(view: "recent_activity")` in `core.mock-tests@1.12.0` (zero Prisma schema changes/migrations, zero new MCP tools or OAuth scopes, immutable prior manifests `1.4.0`–`1.11.0`, semantic Tailwind tokens only).

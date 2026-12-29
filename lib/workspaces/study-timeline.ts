@@ -244,6 +244,7 @@ export async function getStudyTimelineData(
     attempts,
     testRecords,
     examDateKeys,
+    fallbackTopics,
   ] = await Promise.all([
     fetchActiveDateKeys(db, {
       workspaceId: args.workspaceId,
@@ -380,22 +381,7 @@ export async function getStudyTimelineData(
             }
             return [...new Set(keys)]
           }),
-  ])
-
-  const inMonthEvidence = evidenceRows.filter((row) =>
-    formatDateInTimeZone(row.occurredAt, timeZone).startsWith(monthPrefix)
-  )
-
-  // Day-1 fallback: if no exam-prep.* ProgressEvidence rows exist for this month,
-  // derive lightweight activity from topics updated in this month that already have progress.
-  let fallbackTopics: Array<{
-    id: string
-    title: string
-    properties: unknown
-    updatedAt: Date
-  }> = []
-  if (inMonthEvidence.length === 0) {
-    fallbackTopics = await db.block.findMany({
+    db.block.findMany({
       where: {
         workspaceId: args.workspaceId,
         status: BlockStatus.ACTIVE,
@@ -406,7 +392,18 @@ export async function getStudyTimelineData(
       orderBy: [{ updatedAt: "desc" }],
       take: 150,
       select: { id: true, title: true, properties: true, updatedAt: true },
-    })
+    }),
+  ])
+
+  const inMonthEvidence = evidenceRows.filter((row) =>
+    formatDateInTimeZone(row.occurredAt, timeZone).startsWith(monthPrefix)
+  )
+  const evidencedTopicDates = new Set<string>()
+  for (const row of inMonthEvidence) {
+    if (!row.blockId) continue
+    evidencedTopicDates.add(
+      `${row.blockId}:${formatDateInTimeZone(row.occurredAt, timeZone)}`
+    )
   }
 
   const allTopicIds = new Set<string>()
@@ -470,7 +467,7 @@ export async function getStudyTimelineData(
     })
   }
 
-  // Fallback entries only if no ProgressEvidence rows existed for the month.
+  // Fallback entries only for (topic, day) pairs without a ProgressEvidence row.
   const fallbackDateKeys: string[] = []
   for (const topic of fallbackTopics) {
     const props = asRecord(topic.properties)
@@ -490,6 +487,7 @@ export async function getStudyTimelineData(
             : "learning"
     const dateKey = formatDateInTimeZone(topic.updatedAt, timeZone)
     if (!dateKey.startsWith(monthPrefix)) continue
+    if (evidencedTopicDates.has(`${topic.id}:${dateKey}`)) continue
     fallbackDateKeys.push(dateKey)
     const link = topicLinks.get(topic.id)
     pushEvent({

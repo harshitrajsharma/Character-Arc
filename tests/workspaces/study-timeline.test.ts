@@ -3,6 +3,9 @@ import { describe, expect, mock, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
+import { EvidenceSourceType, type Prisma } from "@/generated/prisma/client"
+import { appendExamPrepActivityEvidence } from "@/lib/tools/exam-prep/activity-log"
+import { getStudyTimelineData } from "@/lib/workspaces/study-timeline"
 import {
   buildMonthHeatmapGrid,
   computeDayIntensity,
@@ -178,5 +181,240 @@ describe("study timeline pure helpers", () => {
 
     const source = readFileSync("components/workspace/study-timeline-card.tsx", "utf8")
     expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+  })
+})
+
+type EvidenceRowStub = {
+  id: string
+  blockId: string | null
+  evidenceKey: string
+  numericValue: number | null
+  properties: Record<string, unknown> | null
+  occurredAt: Date
+}
+
+type FallbackTopicStub = {
+  id: string
+  title: string
+  properties: Record<string, unknown>
+  updatedAt: Date
+}
+
+function createTimelineDbStub(args: {
+  evidenceRows: EvidenceRowStub[]
+  fallbackTopics: FallbackTopicStub[]
+}): Prisma.TransactionClient {
+  return {
+    progressEvidence: {
+      findMany: async (query: { select?: { id?: boolean } }) =>
+        query.select?.id
+          ? args.evidenceRows
+          : args.evidenceRows.map((row) => ({ occurredAt: row.occurredAt })),
+    },
+    questionPracticeLog: {
+      findMany: async () => [],
+    },
+    attempt: {
+      findMany: async () => [],
+    },
+    testRecord: {
+      findMany: async () => [],
+    },
+    block: {
+      findMany: async (query: { where?: { id?: { in?: string[] } } }) => {
+        if (query.where?.id?.in) {
+          const ids = new Set(query.where.id.in)
+          return args.fallbackTopics
+            .filter((topic) => ids.has(topic.id))
+            .map((topic) => ({ id: topic.id, title: topic.title }))
+        }
+        return args.fallbackTopics
+      },
+    },
+    blockRelation: {
+      findMany: async () => [],
+    },
+  } as unknown as Prisma.TransactionClient
+}
+
+describe("getStudyTimelineData fallback deduplication and append-only retention", () => {
+  test("keeps pre-evidence legacy topics in the same month without duplicating evidenced (topic, day) pairs", async () => {
+    const db = createTimelineDbStub({
+      evidenceRows: [
+        {
+          id: "rev-28",
+          blockId: "topic-a",
+          evidenceKey: "exam-prep.revision",
+          numericValue: 1,
+          properties: {
+            topicTitle: "Thermodynamics",
+            stage: "revision",
+            delta: 1,
+          },
+          occurredAt: new Date("2026-12-28T09:00:00.000Z"),
+        },
+      ],
+      fallbackTopics: [
+        {
+          id: "topic-a",
+          title: "Thermodynamics",
+          properties: { learningStatus: true, revisionCount: 1 },
+          updatedAt: new Date("2026-12-28T09:00:00.000Z"),
+        },
+        {
+          id: "topic-b",
+          title: "Electrostatics",
+          properties: { learningStatus: true, revisionCount: 1 },
+          updatedAt: new Date("2026-12-15T10:00:00.000Z"),
+        },
+      ],
+    })
+
+    const data = await getStudyTimelineData(db, {
+      workspaceId: "ws-1",
+      workspaceSlug: "demo-ws",
+      userId: "user-1",
+      timeZone: "UTC",
+      year: 2026,
+      month: 12,
+      examDateKeys: [],
+      now: new Date("2026-12-28T12:00:00.000Z"),
+    })
+
+    expect(data.countsByDate["2026-12-15"]).toBe(1)
+    expect(data.countsByDate["2026-12-28"]).toBe(1)
+    expect(data.cells.find((c) => c.dateKey === "2026-12-15")?.count).toBe(1)
+    expect(data.cells.find((c) => c.dateKey === "2026-12-28")?.count).toBe(1)
+    expect(data.eventsByDate["2026-12-15"]).toHaveLength(1)
+    expect(data.eventsByDate["2026-12-15"]?.[0]).toMatchObject({
+      id: "fb-topic-b",
+      kind: "revision",
+      title: "Electrostatics",
+      blockId: "topic-b",
+    })
+    expect(data.eventsByDate["2026-12-28"]).toHaveLength(1)
+    expect(data.eventsByDate["2026-12-28"]?.[0]).toMatchObject({
+      id: "ev-rev-28",
+      kind: "revision",
+      title: "Thermodynamics",
+      blockId: "topic-a",
+    })
+    expect(data.streaks).toEqual({
+      totalActiveDays: 2,
+      currentStreak: 1,
+      maxStreak: 1,
+    })
+  })
+
+  test("keeps separate revision entries when the same topic has ProgressEvidence rows on multiple days", async () => {
+    const db = createTimelineDbStub({
+      evidenceRows: [
+        {
+          id: "rev-29",
+          blockId: "topic-a",
+          evidenceKey: "exam-prep.revision",
+          numericValue: 1,
+          properties: {
+            topicTitle: "Thermodynamics",
+            stage: "revision",
+            delta: 1,
+            note: "Second pass",
+          },
+          occurredAt: new Date("2026-12-29T09:00:00.000Z"),
+        },
+        {
+          id: "rev-28",
+          blockId: "topic-a",
+          evidenceKey: "exam-prep.revision",
+          numericValue: 1,
+          properties: {
+            topicTitle: "Thermodynamics",
+            stage: "revision",
+            delta: 1,
+            note: "First pass",
+          },
+          occurredAt: new Date("2026-12-28T09:00:00.000Z"),
+        },
+      ],
+      fallbackTopics: [
+        {
+          id: "topic-a",
+          title: "Thermodynamics",
+          properties: { learningStatus: true, revisionCount: 2 },
+          updatedAt: new Date("2026-12-29T09:00:00.000Z"),
+        },
+      ],
+    })
+
+    const data = await getStudyTimelineData(db, {
+      workspaceId: "ws-1",
+      workspaceSlug: "demo-ws",
+      userId: "user-1",
+      timeZone: "UTC",
+      year: 2026,
+      month: 12,
+      examDateKeys: [],
+      now: new Date("2026-12-29T12:00:00.000Z"),
+    })
+
+    expect(data.countsByDate["2026-12-28"]).toBe(1)
+    expect(data.countsByDate["2026-12-29"]).toBe(1)
+    expect(data.eventsByDate["2026-12-28"]?.[0]).toMatchObject({
+      id: "ev-rev-28",
+      kind: "revision",
+      blockId: "topic-a",
+      subtitle: "Revised (+1) · First pass",
+    })
+    expect(data.eventsByDate["2026-12-29"]?.[0]).toMatchObject({
+      id: "ev-rev-29",
+      kind: "revision",
+      blockId: "topic-a",
+      subtitle: "Revised (+1) · Second pass",
+    })
+    expect(data.streaks).toEqual({
+      totalActiveDays: 2,
+      currentStreak: 2,
+      maxStreak: 2,
+    })
+  })
+
+  test("appendExamPrepActivityEvidence appends rows without overwriting prior entries", async () => {
+    const inserted: unknown[] = []
+    const tx = {
+      progressEvidence: {
+        createMany: async (args: { data: unknown[] }) => {
+          inserted.push(...args.data)
+          return { count: args.data.length }
+        },
+      },
+    } as unknown as Prisma.TransactionClient
+
+    await appendExamPrepActivityEvidence(tx, {
+      workspaceId: "ws-1",
+      userId: "user-1",
+      occurredAt: new Date("2026-12-28T09:00:00.000Z"),
+      entries: [{ topicId: "topic-a", topicTitle: "Thermodynamics", stage: "revision", delta: 1 }],
+    })
+    await appendExamPrepActivityEvidence(tx, {
+      workspaceId: "ws-1",
+      userId: "user-1",
+      occurredAt: new Date("2026-12-29T09:00:00.000Z"),
+      entries: [{ topicId: "topic-a", topicTitle: "Thermodynamics", stage: "revision", delta: 1 }],
+    })
+
+    expect(inserted).toHaveLength(2)
+    expect(inserted[0]).toMatchObject({
+      sourceType: EvidenceSourceType.STUDY_ACTIVITY,
+      evidenceKey: "exam-prep.revision",
+      blockId: "topic-a",
+      numericValue: 1,
+    })
+    expect(inserted[1]).toMatchObject({
+      sourceType: EvidenceSourceType.STUDY_ACTIVITY,
+      evidenceKey: "exam-prep.revision",
+      blockId: "topic-a",
+      numericValue: 1,
+      occurredAt: new Date("2026-12-29T09:00:00.000Z"),
+    })
   })
 })
