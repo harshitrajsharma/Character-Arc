@@ -36,7 +36,8 @@ export const MOBILE_TAB_LABELS: Record<NavbarDestinationKey, string> = {
 export function isFocusedMobileEditorRoute(pathname: string): boolean {
   return (
     /^\/workspace\/[^/]+\/assessments\/new\/?$/.test(pathname) ||
-    /^\/workspace\/[^/]+\/assessments\/[^/]+\/edit\/?$/.test(pathname)
+    /^\/workspace\/[^/]+\/assessments\/[^/]+\/edit\/?$/.test(pathname) ||
+    /^\/workspace\/[^/]+\/assessments\/practice\/[^/]+\/?$/.test(pathname)
   )
 }
 
