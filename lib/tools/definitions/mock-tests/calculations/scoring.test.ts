@@ -163,12 +163,18 @@ describe("numeric helpers", () => {
     expect(parseNumericAnswer("abc")).toBeNull()
   })
 
-  it("uses a relative tolerance with an absolute floor", () => {
+  it("enforces exact match for integers and 0.01 absolute tolerance for decimals by default", () => {
+    expect(isNumericClose(62719, 62718)).toBe(false)
+    expect(isNumericClose(62718, 62718)).toBe(true)
+    expect(isNumericClose(3.14, 3.145)).toBe(true)
+    expect(isNumericClose(3.2, 3.14)).toBe(false)
     expect(isNumericClose(0.505, 0.5)).toBe(true)
     expect(isNumericClose(0.6, 0.5)).toBe(false)
-    // Expected near zero still has the absolute floor of 0.01.
-    expect(isNumericClose(0.009, 0.0)).toBe(true)
-    expect(isNumericClose(0.02, 0.0)).toBe(false)
+    // Integer 0 requires exact match by default; explicit tolerances still apply.
+    expect(isNumericClose(0.009, 0.0)).toBe(false)
+    expect(isNumericClose(0.009, 0.0, 0.01)).toBe(true)
+    expect(isNumericClose(0.02, 0.0, 0.01)).toBe(false)
+    expect(isNumericClose(62719, 62718, 0.01, 0.01)).toBe(true)
   })
 
   it("normalizes whitespace and case", () => {

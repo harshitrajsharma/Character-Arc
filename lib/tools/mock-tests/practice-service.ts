@@ -777,6 +777,10 @@ export type PracticeSessionQuestionItem = {
   tags: string[]
   options: Array<{ key: string; content: string }>
   targets: Array<{ blockId: string; title: string; blockTypeKey: string }>
+  history?: {
+    attempts: number
+    correct: number
+  }
   check: {
     logId: string
     isCorrect: boolean
@@ -853,54 +857,81 @@ export async function getPracticeSessionDetail(
     latestLogByQuestion.set(log.questionId, log)
   }
 
-  const questionRows = orderedIds.length
-    ? await tx.question.findMany({
-        where: { id: { in: orderedIds }, workspaceId: args.workspaceId },
-        select: {
-          id: true,
-          kind: true,
-          stem: true,
-          difficulty: true,
-          metadata: true,
-          options: {
-            orderBy: { position: "asc" },
-            select: { id: true, key: true, content: true },
-          },
-          targets: {
-            where: {
-              workspaceId: args.workspaceId,
-              block: {
-                workspaceId: args.workspaceId,
-                status: BlockStatus.ACTIVE,
-                archivedAt: null,
-                ...(args.agentOnly ? { allowAgentAccess: true } : {}),
-              },
+  const [questionRows, historyRows] = orderedIds.length
+    ? await Promise.all([
+        tx.question.findMany({
+          where: { id: { in: orderedIds }, workspaceId: args.workspaceId },
+          select: {
+            id: true,
+            kind: true,
+            stem: true,
+            difficulty: true,
+            metadata: true,
+            options: {
+              orderBy: { position: "asc" },
+              select: { id: true, key: true, content: true },
             },
-            select: {
-              blockId: true,
-              block: {
-                select: {
-                  title: true,
-                  blockType: { select: { key: true } },
+            targets: {
+              where: {
+                workspaceId: args.workspaceId,
+                block: {
+                  workspaceId: args.workspaceId,
+                  status: BlockStatus.ACTIVE,
+                  archivedAt: null,
+                  ...(args.agentOnly ? { allowAgentAccess: true } : {}),
                 },
               },
-            },
-          },
-          ...(args.includeSolutionsForChecked
-            ? {
-                solution: {
+              select: {
+                blockId: true,
+                block: {
                   select: {
-                    numericAnswer: true,
-                    textAnswer: true,
-                    explanation: true,
-                    correctOptions: { select: { questionOptionId: true } },
+                    title: true,
+                    blockType: { select: { key: true } },
                   },
                 },
-              }
-            : {}),
-        },
-      })
-    : []
+              },
+            },
+            ...(args.includeSolutionsForChecked
+              ? {
+                  solution: {
+                    select: {
+                      numericAnswer: true,
+                      textAnswer: true,
+                      explanation: true,
+                      correctOptions: { select: { questionOptionId: true } },
+                    },
+                  },
+                }
+              : {}),
+          },
+        }),
+        tx.questionPracticeLog.findMany({
+          where: {
+            workspaceId: args.workspaceId,
+            userId: args.userId,
+            questionId: { in: orderedIds },
+          },
+          select: {
+            questionId: true,
+            isCorrect: true,
+          },
+        }),
+      ])
+    : [[], []]
+
+  const historyByQuestion = new Map<
+    string,
+    { attempts: number; correct: number }
+  >()
+  for (const entry of historyRows) {
+    const prev = historyByQuestion.get(entry.questionId) ?? {
+      attempts: 0,
+      correct: 0,
+    }
+    prev.attempts += 1
+    if (entry.isCorrect) prev.correct += 1
+    historyByQuestion.set(entry.questionId, prev)
+  }
 
   const rowById = new Map(questionRows.map((row) => [row.id, row]))
   let correctCount = 0
@@ -953,6 +984,7 @@ export async function getPracticeSessionDetail(
         title: target.block.title,
         blockTypeKey: target.block.blockType.key,
       })),
+      history: historyByQuestion.get(row.id) ?? { attempts: 0, correct: 0 },
       check: log
         ? {
             logId: log.id,

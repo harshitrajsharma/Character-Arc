@@ -22,7 +22,7 @@ export default async function PracticeSessionPage({
   if (!session) notFound()
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-4 px-3 pt-18 pb-32 sm:gap-6 sm:px-6 sm:pt-20 sm:pb-16">
+    <main className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 px-4 pt-18 pb-36 sm:gap-5 sm:pt-20 sm:pb-12 md:px-6 xl:px-10">
       <SetNavbarBreadcrumbs
         pathname={workspaceRoutes.mockTests.practiceSession(
           workspaceSlug,

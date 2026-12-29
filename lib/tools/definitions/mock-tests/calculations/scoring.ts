@@ -13,9 +13,9 @@ export type QuestionKind =
   | "NUMERIC"
   | "SHORT_ANSWER"
 
-/** Relative tolerance for numeric answers, e.g. 0.01 = within 1%. */
-export const NUMERIC_RELATIVE_TOLERANCE = 0.01
-/** Absolute tolerance floor so tiny expected values still have some slack. */
+/** Relative tolerance for numeric answers (0 = disabled by default). */
+export const NUMERIC_RELATIVE_TOLERANCE = 0
+/** Absolute tolerance for non-integer decimal numeric answers. */
 export const NUMERIC_ABSOLUTE_TOLERANCE = 0.01
 
 export type MarkResponseInput = {
@@ -74,9 +74,21 @@ export function parseNumericAnswer(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null
 }
 
-export function isNumericClose(actual: number, expected: number, absolute = NUMERIC_ABSOLUTE_TOLERANCE, relative = NUMERIC_RELATIVE_TOLERANCE): boolean {
+export function isNumericClose(
+  actual: number,
+  expected: number,
+  absolute?: number,
+  relative: number = NUMERIC_RELATIVE_TOLERANCE
+): boolean {
+  if (!Number.isFinite(actual) || !Number.isFinite(expected)) return false
+  const effectiveAbsolute =
+    absolute !== undefined
+      ? absolute
+      : Number.isInteger(expected)
+        ? 1e-9
+        : NUMERIC_ABSOLUTE_TOLERANCE
   const absoluteSlack = Math.max(
-    absolute,
+    effectiveAbsolute,
     Math.abs(expected) * relative
   )
   return Math.abs(actual - expected) <= absoluteSlack
