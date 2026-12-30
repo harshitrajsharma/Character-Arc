@@ -52,6 +52,7 @@ import {
   QuestionStem,
 } from "./questions/question-view"
 import { QuestionSourceTags } from "./questions/question-source-tags"
+import { QuestionDifficultyBadge } from "./questions/question-difficulty-badge"
 import {
   EMPTY_RESPONSE,
   isChoiceKind,
@@ -738,7 +739,7 @@ export function PracticeRunner({
                             />
                           </div>
                         </div>
-                        <div className="min-w-0 overflow-x-auto">
+                        <div className="min-w-0">
                           <QuestionStem
                             stem={q.stem}
                             compact
@@ -796,15 +797,10 @@ export function PracticeRunner({
                 >
                   {compactKindLabel(activeQuestion.kind)}
                 </Badge>
-                {activeQuestion.difficulty !== null &&
-                activeQuestion.difficulty !== undefined ? (
-                  <Badge
-                    variant="outline"
-                    className="px-2 py-0 text-[11px] font-medium"
-                  >
-                    Level {activeQuestion.difficulty}
-                  </Badge>
-                ) : null}
+                <QuestionDifficultyBadge
+                  level={activeQuestion.difficulty}
+                  className="px-2 py-0 text-[11px] font-medium"
+                />
               </div>
 
               <button
@@ -831,7 +827,7 @@ export function PracticeRunner({
               </button>
             </div>
 
-            <div className="min-w-0 overflow-x-auto">
+            <div className="min-w-0">
               <QuestionStem
                 stem={activeQuestion.stem}
                 className="text-[15px] leading-6 font-medium sm:text-base sm:leading-7"
@@ -976,7 +972,7 @@ export function PracticeRunner({
                 </div>
               </div>
 
-              <div className="min-w-0 overflow-x-auto">
+              <div className="min-w-0">
                 <QuestionExplanation explanation={activeCheck.explanation} />
               </div>
             </div>

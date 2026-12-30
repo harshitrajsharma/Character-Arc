@@ -80,7 +80,7 @@ Character Arc is free and has **no in-app AI chat or BYOK/API-key settings** —
   - `TRUE_FALSE`: **exactly 2** `options` and **1** matching `answerKeys` entry.
   - `NUMERIC` (NAT): **no `options` and no `answerKeys`**; `numericAnswer` (finite number) is **required**.
   - Do **not** use `SHORT_ANSWER` or send `textAnswer` (unsupported in auto-graded CBT mock tests).
-- `difficulty`: integer `1` (easiest) to `5` (hardest).
+- `difficulty`: integer `1`–`5` (`1` = Basic, `2` = Easy, `3` = Medium, `4` = Hard, `5` = Advanced).
 - `marks`: non-negative number, max **2 decimal places**.
 - `negativeMarks`: **`0` or negative**, max **2 decimal places** (e.g. `-0.33` for `-1/3`, `-0.67` for `-2/3`, `-0.5`, `-1`). **Never pass a positive number.**
 - `explanation`: Markdown/LaTeX worked solution shown in post-submission review (unless `revealSolutions: false` on publish).

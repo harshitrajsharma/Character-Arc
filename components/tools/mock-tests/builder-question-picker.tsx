@@ -46,6 +46,7 @@ import {
   QuestionSummary,
   QuestionView,
 } from "./questions/question-view"
+import { QUESTION_DIFFICULTY_LEVELS } from "@/lib/tools/mock-tests/question-difficulty"
 import { hasSolution } from "./questions/question-types"
 import { useBuilderQuestionBank } from "./use-builder-question-bank"
 
@@ -58,9 +59,9 @@ const types = [
 const difficulties = [
   { value: "ALL", label: "All levels" },
   { value: "UNSET", label: "Not set" },
-  ...[1, 2, 3, 4, 5].map((value) => ({
-    value: String(value),
-    label: `Level ${value}`,
+  ...QUESTION_DIFFICULTY_LEVELS.map((level) => ({
+    value: String(level.value),
+    label: level.optionLabel,
   })),
 ]
 

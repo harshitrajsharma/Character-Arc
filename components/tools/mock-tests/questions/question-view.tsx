@@ -8,6 +8,7 @@ import { Field, FieldLabel, FieldSet, FieldLegend } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import { RichContent } from "../editor/rich-content"
 import { hasRichContent } from "../editor/html-utils"
+import { QuestionDifficultyBadge } from "./question-difficulty-badge"
 import {
   formatNumber,
   questionKindLabel,
@@ -23,7 +24,7 @@ import {
 } from "./question-types"
 
 const contentClass =
-  "min-w-0 max-w-full overflow-x-auto text-sm leading-6 [overflow-wrap:anywhere] [&_img]:max-w-full [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_.katex-display]:max-w-full [&_.katex-display]:overflow-x-auto"
+  "min-w-0 max-w-full overflow-visible text-sm leading-6 [overflow-wrap:anywhere] [&_img]:max-w-full [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&_.katex-display]:max-w-full [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-1"
 
 export function QuestionOptionContent({
   option,
@@ -59,9 +60,7 @@ export function QuestionMetadata({
           ? "Short answer"
           : questionKindLabel(question.kind)}
       </Badge>
-      {question.difficulty !== null && question.difficulty !== undefined ? (
-        <Badge variant="outline">Level {question.difficulty}</Badge>
-      ) : null}
+      <QuestionDifficultyBadge level={question.difficulty} />
       {allocation?.marks !== undefined ? (
         <span>
           {formatNumber(allocation.marks)}{" "}

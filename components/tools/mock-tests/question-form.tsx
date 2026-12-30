@@ -1,6 +1,7 @@
 "use client"
 import { useQueryClient } from "@tanstack/react-query"
 import { builderBankPrefix } from "@/lib/tools/mock-tests/builder-bank-cache"
+import { QUESTION_DIFFICULTY_LEVELS } from "@/lib/tools/mock-tests/question-difficulty"
 
 import {
   useCallback,
@@ -931,11 +932,10 @@ export function QuestionForm({
   const validationMessage = submitAttempted ? validate() : null
   const difficultyItems = [
     { value: "", label: "Not set" },
-    { value: "1", label: "Easy · Level 1" },
-    { value: "2", label: "Easy · Level 2" },
-    { value: "3", label: "Medium · Level 3" },
-    { value: "4", label: "Hard · Level 4" },
-    { value: "5", label: "Advanced · Level 5" },
+    ...QUESTION_DIFFICULTY_LEVELS.map((level) => ({
+      value: String(level.value),
+      label: level.optionLabel,
+    })),
   ]
   return (
     <form

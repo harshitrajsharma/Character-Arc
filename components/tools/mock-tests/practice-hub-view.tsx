@@ -40,6 +40,7 @@ import type {
   PracticePyqFilter,
 } from "@/lib/tools/mock-tests/practice-selection"
 import type { PracticeSessionSummary } from "@/lib/tools/mock-tests/practice-service"
+import { QUESTION_DIFFICULTY_LEVELS } from "@/lib/tools/mock-tests/question-difficulty"
 import type { QuestionKind } from "@/lib/tools/definitions/mock-tests/calculations/scoring"
 import { DEFAULT_APP_TIMEZONE } from "@/lib/dates/timezone"
 import { cn } from "@/lib/utils"
@@ -737,23 +738,28 @@ export function PracticeHubView({
                   <span className="font-normal">(multi-select optional)</span>
                 </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {[1, 2, 3, 4, 5].map((level) => {
-                    const active = difficulties.includes(level)
+                  {QUESTION_DIFFICULTY_LEVELS.map((entry) => {
+                    const active = difficulties.includes(entry.value)
                     return (
                       <button
-                        key={level}
+                        key={entry.value}
                         type="button"
+                        title={entry.description}
                         onClick={() =>
-                          toggleValue(difficulties, level, setDifficulties)
+                          toggleValue(
+                            difficulties,
+                            entry.value,
+                            setDifficulties
+                          )
                         }
                         className={cn(
-                          "min-h-10 cursor-pointer rounded-full border px-3 text-xs font-medium tabular-nums transition-colors sm:min-h-8",
+                          "min-h-10 cursor-pointer rounded-full border px-3 text-xs font-medium transition-colors sm:min-h-8",
                           active
-                            ? "border-brand-violet-line bg-brand-violet-soft text-brand-violet-ink"
+                            ? entry.badgeClassName
                             : "border-border bg-card text-foreground hover:bg-muted"
                         )}
                       >
-                        L{level}
+                        {entry.label}
                       </button>
                     )
                   })}

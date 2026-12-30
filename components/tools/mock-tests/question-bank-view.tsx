@@ -48,6 +48,11 @@ import { PaginationControls } from "@/components/shared/pagination-controls"
 import { FilterSelectField } from "@/components/shared/filter-select-field"
 import { QuestionMetadata, QuestionStem } from "./questions/question-view"
 import { QuestionSourceTags } from "./questions/question-source-tags"
+import { QuestionDifficultyBadge } from "./questions/question-difficulty-badge"
+import {
+  getQuestionDifficultyMeta,
+  QUESTION_DIFFICULTY_LEVELS,
+} from "@/lib/tools/mock-tests/question-difficulty"
 import { QuestionInspectionView } from "./questions/question-inspection-view"
 import { QuestionCard } from "./questions/question-card"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
@@ -69,11 +74,10 @@ const kindOptions = [
 ]
 const difficultyOptions = [
   { value: "ALL", label: "All levels" },
-  { value: "1", label: "Level 1 · Easy" },
-  { value: "2", label: "Level 2 · Easy" },
-  { value: "3", label: "Level 3 · Medium" },
-  { value: "4", label: "Level 4 · Hard" },
-  { value: "5", label: "Level 5 · Advanced" },
+  ...QUESTION_DIFFICULTY_LEVELS.map((level) => ({
+    value: String(level.value),
+    label: level.optionLabel,
+  })),
   { value: "UNSET", label: "Not set" },
 ]
 const usageOptions = [
@@ -507,12 +511,13 @@ export function QuestionBankView({
                               Question {questionNumber}
                             </span>
                             <QuestionMetadata question={{ kind: item.kind }} />
-                            <span className="text-xs text-muted-foreground">
-                              Difficulty:{" "}
-                              {item.difficulty == null
-                                ? "Not set"
-                                : `Level ${item.difficulty}`}
-                            </span>
+                            {getQuestionDifficultyMeta(item.difficulty) ? (
+                              <QuestionDifficultyBadge level={item.difficulty} />
+                            ) : (
+                              <span className="text-xs text-muted-foreground">
+                                Difficulty: Not set
+                              </span>
+                            )}
                           </div>
                           <QuestionSourceTags
                             metadata={item.metadata}
