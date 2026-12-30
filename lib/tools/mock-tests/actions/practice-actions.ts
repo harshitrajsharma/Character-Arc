@@ -1,6 +1,7 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { after } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/prisma"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
@@ -11,6 +12,7 @@ import {
   createPracticeSession,
   practiceFilterSchema,
   submitPracticeCheck,
+  syncPracticeCheckEvidence,
 } from "../practice-service"
 import { workspaceSlugSchema } from "./common"
 
@@ -83,7 +85,7 @@ export async function submitPracticeCheckAction(
   try {
     const parsed = checkSchema.parse(input)
     const context = await getMockTestsActionContext(parsed.workspaceSlug)
-    const result = await prisma.$transaction(
+    const { pendingEvidence, ...publicResult } = await prisma.$transaction(
       (tx) =>
         submitPracticeCheck(tx, {
           workspaceId: context.workspaceId,
@@ -93,13 +95,21 @@ export async function submitPracticeCheckAction(
           selectedKeys: parsed.selectedKeys ?? [],
           answerText: parsed.answerText ?? null,
           timeSpentSeconds: parsed.timeSpentSeconds ?? null,
+          deferEvidence: true,
         }),
       { timeout: 15_000 }
     )
-    if (result.sessionCompleted) {
+    if (pendingEvidence) {
+      after(() =>
+        syncPracticeCheckEvidence(prisma, pendingEvidence).catch((err) =>
+          console.error("[practice-evidence] deferred sync failed", err)
+        )
+      )
+    }
+    if (publicResult.sessionCompleted) {
       revalidatePath(workspaceRoutes.mockTests.practice(parsed.workspaceSlug))
     }
-    return { ok: true as const, ...result }
+    return { ok: true as const, ...publicResult }
   } catch (error) {
     if (error instanceof ToolActionExecutionError) {
       return { ok: false as const, code: error.code, message: error.message }

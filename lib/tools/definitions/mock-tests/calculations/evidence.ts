@@ -70,33 +70,43 @@ export async function rebuildTopicProgressForBlocks(
     orderBy: { blockId: "asc" },
   })
 
-  for (const row of totals) {
-    if (!row.blockId) continue
-    const evidenceCount = row._count._all
-    const totalNumerator = Number(row._sum.numericValue ?? 0)
-    const totalDenominator = Number(row._sum.maxValue ?? 0)
-    const progress = {
-      proficiency:
-        totalDenominator > 0
-          ? round2(
-              Math.max(0, Math.min(100, (totalNumerator * 100) / totalDenominator))
-            )
-          : 0,
-      confidence: confidenceForCount(evidenceCount),
-      evidenceCount,
-      lastPracticedAt: row._max.occurredAt ?? args.fallbackOccurredAt,
-    }
-    await tx.topicProgress.upsert({
-      where: { userId_blockId: { userId: args.userId, blockId: row.blockId } },
-      create: {
-        workspaceId: args.workspaceId,
-        userId: args.userId,
-        blockId: row.blockId,
-        ...progress,
-      },
-      update: progress,
-    })
-  }
+  await Promise.all(
+    totals
+      .filter((row): row is typeof row & { blockId: string } =>
+        Boolean(row.blockId)
+      )
+      .map((row) => {
+        const evidenceCount = row._count._all
+        const totalNumerator = Number(row._sum.numericValue ?? 0)
+        const totalDenominator = Number(row._sum.maxValue ?? 0)
+        const progress = {
+          proficiency:
+            totalDenominator > 0
+              ? round2(
+                  Math.max(
+                    0,
+                    Math.min(100, (totalNumerator * 100) / totalDenominator)
+                  )
+                )
+              : 0,
+          confidence: confidenceForCount(evidenceCount),
+          evidenceCount,
+          lastPracticedAt: row._max.occurredAt ?? args.fallbackOccurredAt,
+        }
+        return tx.topicProgress.upsert({
+          where: {
+            userId_blockId: { userId: args.userId, blockId: row.blockId },
+          },
+          create: {
+            workspaceId: args.workspaceId,
+            userId: args.userId,
+            blockId: row.blockId,
+            ...progress,
+          },
+          update: progress,
+        })
+      })
+  )
 }
 
 /**

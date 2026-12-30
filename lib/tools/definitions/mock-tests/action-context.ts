@@ -16,11 +16,10 @@ export class MockTestsActionContextError extends Error {
 }
 
 export async function getMockTestsActionContext(workspaceSlug: string) {
-  const workspace = await getWorkspaceIdentity(workspaceSlug)
-  const installation = await getActiveToolInstallation(
-    workspaceSlug,
-    "core.mock-tests"
-  )
+  const [workspace, installation] = await Promise.all([
+    getWorkspaceIdentity(workspaceSlug),
+    getActiveToolInstallation(workspaceSlug, "core.mock-tests"),
+  ])
 
   return {
     userId: workspace.userId,

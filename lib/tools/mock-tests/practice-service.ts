@@ -6,6 +6,7 @@ import {
   PracticeSessionStatus,
   Prisma,
 } from "@/generated/prisma/client"
+import type { prisma } from "@/lib/prisma"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { getConfiguredSiteOrigin } from "@/lib/auth/urls"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
@@ -493,6 +494,33 @@ export async function createPracticeSession(
   }
 }
 
+export type PracticeEvidencePayload = {
+  workspaceId: string
+  userId: string
+  questionId: string
+  logId: string
+  isCorrect: boolean
+  occurredAt: Date
+  targets: Array<{ blockId: string; weight: number }>
+}
+
+export async function syncPracticeCheckEvidence(
+  db: typeof prisma,
+  payload: PracticeEvidencePayload
+): Promise<void> {
+  if (payload.targets.length === 0) return
+  const lockScope = `assessment-evidence:${payload.workspaceId}:${payload.userId}`
+  await db.$transaction(
+    async (tx) => {
+      if (typeof tx.$executeRaw === "function") {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockScope}, 0))`
+      }
+      await writePracticeEvidence(tx, payload)
+    },
+    { timeout: 15_000 }
+  )
+}
+
 export type SubmitPracticeCheckInput = {
   workspaceId: string
   userId: string
@@ -501,42 +529,69 @@ export type SubmitPracticeCheckInput = {
   selectedKeys?: string[]
   answerText?: string | null
   timeSpentSeconds?: number | null
+  deferEvidence?: boolean
 }
 
 export async function submitPracticeCheck(
   tx: Prisma.TransactionClient,
   args: SubmitPracticeCheckInput
 ) {
-  const question = await tx.question.findFirst({
-    where: {
-      id: args.questionId,
-      workspaceId: args.workspaceId,
-      status: { in: ["DRAFT", "PUBLISHED"] },
-    },
-    select: {
-      id: true,
-      kind: true,
-      options: {
-        orderBy: { position: "asc" },
-        select: { id: true, key: true },
+  const [question, session, sessionLogs] = await Promise.all([
+    tx.question.findFirst({
+      where: {
+        id: args.questionId,
+        workspaceId: args.workspaceId,
+        status: { in: ["DRAFT", "PUBLISHED"] },
       },
-      solution: {
-        select: {
-          numericAnswer: true,
-          textAnswer: true,
-          explanation: true,
-          correctOptions: { select: { questionOptionId: true } },
+      select: {
+        id: true,
+        kind: true,
+        options: {
+          orderBy: { position: "asc" },
+          select: { id: true, key: true },
+        },
+        solution: {
+          select: {
+            numericAnswer: true,
+            textAnswer: true,
+            explanation: true,
+            correctOptions: { select: { questionOptionId: true } },
+          },
+        },
+        targets: {
+          where: {
+            workspaceId: args.workspaceId,
+            block: {
+              workspaceId: args.workspaceId,
+              status: BlockStatus.ACTIVE,
+              archivedAt: null,
+            },
+          },
+          select: { blockId: true, weight: true },
         },
       },
-      targets: {
-        where: {
-          workspaceId: args.workspaceId,
-          block: { workspaceId: args.workspaceId, status: BlockStatus.ACTIVE, archivedAt: null },
-        },
-        select: { blockId: true, weight: true },
-      },
-    },
-  })
+    }),
+    args.sessionId
+      ? tx.practiceSession.findFirst({
+          where: {
+            id: args.sessionId,
+            workspaceId: args.workspaceId,
+            userId: args.userId,
+          },
+          select: { id: true, questionIds: true, status: true },
+        })
+      : Promise.resolve(null),
+    args.sessionId
+      ? tx.questionPracticeLog.findMany({
+          where: {
+            workspaceId: args.workspaceId,
+            userId: args.userId,
+            sessionId: args.sessionId,
+          },
+          select: { questionId: true },
+        })
+      : Promise.resolve([]),
+  ])
   if (!question) {
     throw new ToolActionExecutionError(
       "The question is not available in this workspace.",
@@ -547,14 +602,6 @@ export async function submitPracticeCheck(
   let sessionQuestionIds: string[] = []
   let activeSessionId: string | null = null
   if (args.sessionId) {
-    const session = await tx.practiceSession.findFirst({
-      where: {
-        id: args.sessionId,
-        workspaceId: args.workspaceId,
-        userId: args.userId,
-      },
-      select: { id: true, questionIds: true, status: true },
-    })
     if (!session) {
       throw new ToolActionExecutionError(
         "The practice session is not available.",
@@ -606,56 +653,11 @@ export async function submitPracticeCheck(
       : null
   const occurredAt = new Date()
 
-  const log = await tx.questionPracticeLog.create({
-    data: {
-      id: crypto.randomUUID(),
-      workspaceId: args.workspaceId,
-      userId: args.userId,
-      questionId: question.id,
-      sessionId: activeSessionId,
-      isCorrect,
-      timeSpentSeconds,
-      answerPayload: {
-        selectedKeys,
-        ...(answerText !== null ? { answerText } : {}),
-      } as Prisma.InputJsonValue,
-      occurredAt,
-    },
-    select: { id: true },
-  })
-
-  // Serialize TopicProgress rebuilds per candidate inside the transaction.
-  const lockScope = `assessment-evidence:${args.workspaceId}:${args.userId}`
-  if (typeof tx.$executeRaw === "function") {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockScope}, 0))`
-  }
-
-  await writePracticeEvidence(tx, {
-    workspaceId: args.workspaceId,
-    userId: args.userId,
-    questionId: question.id,
-    logId: log.id,
-    isCorrect,
-    occurredAt,
-    targets: question.targets.map((target) => ({
-      blockId: target.blockId,
-      weight: toNumber(target.weight) ?? 100,
-    })),
-  })
-
   let completedCount = 1
   let totalCount = 1
   let sessionCompleted = false
 
   if (activeSessionId && sessionQuestionIds.length > 0) {
-    const sessionLogs = await tx.questionPracticeLog.findMany({
-      where: {
-        workspaceId: args.workspaceId,
-        userId: args.userId,
-        sessionId: activeSessionId,
-      },
-      select: { questionId: true },
-    })
     const checkedIds = new Set(sessionLogs.map((entry) => entry.questionId))
     checkedIds.add(question.id)
     totalCount = sessionQuestionIds.length
@@ -664,14 +666,66 @@ export async function submitPracticeCheck(
     ).length
     if (completedCount >= totalCount) {
       sessionCompleted = true
-      await tx.practiceSession.update({
-        where: { id: activeSessionId },
-        data: {
-          status: PracticeSessionStatus.COMPLETED,
-          completedAt: occurredAt,
-        },
-      })
     }
+  }
+
+  const [log] = await Promise.all([
+    tx.questionPracticeLog.create({
+      data: {
+        id: crypto.randomUUID(),
+        workspaceId: args.workspaceId,
+        userId: args.userId,
+        questionId: question.id,
+        sessionId: activeSessionId,
+        isCorrect,
+        timeSpentSeconds,
+        answerPayload: {
+          selectedKeys,
+          ...(answerText !== null ? { answerText } : {}),
+        } as Prisma.InputJsonValue,
+        occurredAt,
+      },
+      select: { id: true },
+    }),
+    sessionCompleted && activeSessionId
+      ? tx.practiceSession.update({
+          where: { id: activeSessionId },
+          data: {
+            status: PracticeSessionStatus.COMPLETED,
+            completedAt: occurredAt,
+          },
+        })
+      : Promise.resolve(null),
+  ])
+
+  const evidenceTargets = question.targets.map((target) => ({
+    blockId: target.blockId,
+    weight: toNumber(target.weight) ?? 100,
+  }))
+  const evidencePayload: PracticeEvidencePayload | null =
+    evidenceTargets.length > 0
+      ? {
+          workspaceId: args.workspaceId,
+          userId: args.userId,
+          questionId: question.id,
+          logId: log.id,
+          isCorrect,
+          occurredAt,
+          targets: evidenceTargets,
+        }
+      : null
+
+  let pendingEvidence: PracticeEvidencePayload | null = null
+  if (args.deferEvidence) {
+    pendingEvidence = evidencePayload
+  } else if (evidencePayload) {
+    // Serialize TopicProgress rebuilds per candidate inside the transaction.
+    const lockScope = `assessment-evidence:${args.workspaceId}:${args.userId}`
+    if (typeof tx.$executeRaw === "function") {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockScope}, 0))`
+    }
+
+    await writePracticeEvidence(tx, evidencePayload)
   }
 
   return {
@@ -684,6 +738,7 @@ export async function submitPracticeCheck(
     completedCount,
     totalCount,
     sessionCompleted,
+    pendingEvidence,
   }
 }
 
@@ -781,6 +836,12 @@ export type PracticeSessionQuestionItem = {
     attempts: number
     correct: number
   }
+  solution?: {
+    correctKeys: string[]
+    numericAnswer: number | null
+    textAnswer: string | null
+    explanation: string | null
+  } | null
   check: {
     logId: string
     isCorrect: boolean
@@ -818,6 +879,7 @@ export async function getPracticeSessionDetail(
     userId: string
     sessionId: string
     includeSolutionsForChecked?: boolean
+    includeAllSolutions?: boolean
     agentOnly?: boolean
   }
 ): Promise<PracticeSessionDetail | null> {
@@ -891,7 +953,7 @@ export async function getPracticeSessionDetail(
                 },
               },
             },
-            ...(args.includeSolutionsForChecked
+            ...(args.includeSolutionsForChecked || args.includeAllSolutions
               ? {
                   solution: {
                     select: {
@@ -956,8 +1018,8 @@ export async function getPracticeSessionDetail(
       if (log.isCorrect) correctCount += 1
     }
 
-    const sol =
-      log && args.includeSolutionsForChecked
+    const rawSolution =
+      args.includeAllSolutions || (log && args.includeSolutionsForChecked)
         ? (row as {
             solution?: {
               numericAnswer: unknown
@@ -967,6 +1029,17 @@ export async function getPracticeSessionDetail(
             } | null
           }).solution
         : undefined
+
+    const mappedSolution = rawSolution
+      ? {
+          correctKeys: rawSolution.correctOptions
+            .map((co) => keyById.get(co.questionOptionId))
+            .filter((k): k is string => Boolean(k)),
+          numericAnswer: toNumber(rawSolution.numericAnswer),
+          textAnswer: rawSolution.textAnswer ?? null,
+          explanation: rawSolution.explanation ?? null,
+        }
+      : null
 
     questions.push({
       id: row.id,
@@ -985,6 +1058,7 @@ export async function getPracticeSessionDetail(
         blockTypeKey: target.block.blockType.key,
       })),
       history: historyByQuestion.get(row.id) ?? { attempts: 0, correct: 0 },
+      ...(args.includeAllSolutions ? { solution: mappedSolution } : {}),
       check: log
         ? {
             logId: log.id,
@@ -1000,15 +1074,8 @@ export async function getPracticeSessionDetail(
                 : null,
             timeSpentSeconds: log.timeSpentSeconds,
             occurredAt: log.occurredAt.toISOString(),
-            ...(sol
-              ? {
-                  correctKeys: sol.correctOptions
-                    .map((co) => keyById.get(co.questionOptionId))
-                    .filter((k): k is string => Boolean(k)),
-                  numericAnswer: toNumber(sol.numericAnswer),
-                  textAnswer: sol.textAnswer ?? null,
-                  explanation: sol.explanation ?? null,
-                }
+            ...(log && args.includeSolutionsForChecked && mappedSolution
+              ? mappedSolution
               : {}),
           }
         : null,

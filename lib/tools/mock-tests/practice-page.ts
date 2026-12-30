@@ -199,6 +199,7 @@ export async function getPracticeRunnerData(
     userId: context.userId,
     sessionId,
     includeSolutionsForChecked: true,
+    includeAllSolutions: true,
     agentOnly: false,
   })
 }

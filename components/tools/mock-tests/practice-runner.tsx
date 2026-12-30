@@ -40,6 +40,7 @@ import {
   retryMissedPracticeSessionAction,
   submitPracticeCheckAction,
 } from "@/lib/tools/mock-tests/actions/practice-actions"
+import { markResponse } from "@/lib/tools/definitions/mock-tests/calculations/scoring"
 import { formatQuestionSourceBadge } from "@/lib/tools/mock-tests/question-metadata"
 import type {
   PracticeSessionDetail,
@@ -234,22 +235,144 @@ export function PracticeRunner({
   function handleCheck() {
     if (!activeQuestion || checking || activeCheck) return
     const isChoice = isChoiceKind(activeQuestion.kind)
-    const hasAnswer = isChoice
-      ? activeResponse.selectedKeys.length > 0
-      : Boolean(activeResponse.answerText.trim())
+    const selectedKeys = isChoice ? [...activeResponse.selectedKeys] : []
+    const answerText = isChoice ? null : activeResponse.answerText.trim()
+    const hasAnswer = isChoice ? selectedKeys.length > 0 : Boolean(answerText)
     if (!hasAnswer) {
       toast.warning("Select or enter an answer first.")
       return
     }
 
     const spent = elapsedSeconds
+    const targetQuestion = activeQuestion
+    const sol = targetQuestion.solution
+
+    if (sol) {
+      const scored = markResponse({
+        kind: targetQuestion.kind,
+        selectedKeys,
+        answerText,
+        correctKeys: sol.correctKeys,
+        numericAnswer: sol.numericAnswer,
+        textAnswer: sol.textAnswer,
+        marks: 1,
+        negativeMarks: 0,
+      })
+      if (scored.unanswered) {
+        toast.warning("Select or enter an answer first.")
+        return
+      }
+
+      const isCorrect = scored.isCorrect === true
+      const pendingLogId = `pending-${crypto.randomUUID()}`
+      const prevCheck = targetQuestion.check
+      const prevHistory = targetQuestion.history
+      const prevSessionCompleted = sessionCompleted
+      const allCompleted = questions.every(
+        (item) => item.id === targetQuestion.id || Boolean(item.check)
+      )
+
+      const optimisticCheck: CheckState = {
+        logId: pendingLogId,
+        isCorrect,
+        selectedKeys,
+        answerText,
+        timeSpentSeconds: spent,
+        correctKeys: sol.correctKeys,
+        numericAnswer: sol.numericAnswer,
+        textAnswer: sol.textAnswer,
+        explanation: sol.explanation,
+        occurredAt: new Date().toISOString(),
+      }
+
+      justCheckedIdRef.current = pendingLogId
+      setQuestions((current) =>
+        current.map((item) => {
+          if (item.id !== targetQuestion.id) return item
+          const baseHistory = item.history ?? { attempts: 0, correct: 0 }
+          return {
+            ...item,
+            check: optimisticCheck,
+            history: {
+              attempts: baseHistory.attempts + 1,
+              correct: baseHistory.correct + (isCorrect ? 1 : 0),
+            },
+          }
+        })
+      )
+      if (allCompleted) {
+        setSessionCompleted(true)
+      }
+
+      const rollback = (message: string) => {
+        toast.error(message)
+        setQuestions((current) =>
+          current.map((item) => {
+            if (
+              item.id !== targetQuestion.id ||
+              item.check?.logId !== pendingLogId
+            ) {
+              return item
+            }
+            return {
+              ...item,
+              check: prevCheck,
+              history: prevHistory,
+            }
+          })
+        )
+        if (!prevSessionCompleted) {
+          setSessionCompleted(false)
+        }
+      }
+
+      void submitPracticeCheckAction({
+        workspaceSlug,
+        questionId: targetQuestion.id,
+        sessionId: initialSession.id,
+        selectedKeys,
+        answerText,
+        timeSpentSeconds: spent,
+      })
+        .then((result) => {
+          if (!result.ok) {
+            rollback(result.message)
+            return
+          }
+          setQuestions((current) =>
+            current.map((item) => {
+              if (
+                item.id !== targetQuestion.id ||
+                item.check?.logId !== pendingLogId
+              ) {
+                return item
+              }
+              return {
+                ...item,
+                check: {
+                  ...item.check,
+                  logId: result.logId,
+                },
+              }
+            })
+          )
+          if (result.sessionCompleted) {
+            setSessionCompleted(true)
+          }
+        })
+        .catch(() => {
+          rollback("Could not save your answer check. Please try again.")
+        })
+      return
+    }
+
     startCheck(async () => {
       const result = await submitPracticeCheckAction({
         workspaceSlug,
-        questionId: activeQuestion.id,
+        questionId: targetQuestion.id,
         sessionId: initialSession.id,
-        selectedKeys: isChoice ? [...activeResponse.selectedKeys] : [],
-        answerText: isChoice ? null : activeResponse.answerText.trim(),
+        selectedKeys,
+        answerText,
         timeSpentSeconds: spent,
       })
       if (!result.ok) {
@@ -259,8 +382,8 @@ export function PracticeRunner({
       const nextCheck: CheckState = {
         logId: result.logId,
         isCorrect: result.isCorrect,
-        selectedKeys: isChoice ? [...activeResponse.selectedKeys] : [],
-        answerText: isChoice ? null : activeResponse.answerText.trim(),
+        selectedKeys,
+        answerText,
         timeSpentSeconds: spent,
         correctKeys: result.correctKeys,
         numericAnswer: result.numericAnswer,
@@ -271,7 +394,7 @@ export function PracticeRunner({
       justCheckedIdRef.current = nextCheck.logId
       setQuestions((current) =>
         current.map((item) => {
-          if (item.id !== activeQuestion.id) return item
+          if (item.id !== targetQuestion.id) return item
           const prevHistory = item.history ?? { attempts: 0, correct: 0 }
           return {
             ...item,
