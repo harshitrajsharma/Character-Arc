@@ -1,9 +1,6 @@
 import type { Metadata } from "next"
-import Link from "next/link"
-import { LayersIcon } from "lucide-react"
 
 import { SetNavbarBreadcrumbs } from "@/components/navigation/breadcrumb-context"
-import { Button } from "@/components/ui/button"
 import { PracticeHubView } from "@/components/tools/mock-tests/practice-hub-view"
 import { getPracticeHubData } from "@/lib/tools/mock-tests/practice-page"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
@@ -37,29 +34,6 @@ export default async function PracticeHubPage({
         backHref={workspaceRoutes.mockTests.home(workspaceSlug)}
         backLabel="Back to Assessments"
       />
-
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
-            Assessments
-          </span>
-          <h1 className="mt-1 font-heading text-2xl font-bold sm:text-3xl">
-            Practice Room
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            Untimed, instant-feedback drills drawn directly from your question
-            bank. Keeps mock test history clean while feeding your topic mastery.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          className="h-10 shrink-0"
-          render={<Link href={workspaceRoutes.mockTests.questions(workspaceSlug)} />}
-        >
-          <LayersIcon data-icon="inline-start" aria-hidden="true" />
-          Question Bank
-        </Button>
-      </header>
 
       <PracticeHubView
         workspaceSlug={data.workspaceSlug}

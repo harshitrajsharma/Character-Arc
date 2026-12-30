@@ -4,8 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
-  CheckCircle2Icon,
-  ClockIcon,
+  LayersIcon,
   Loader2Icon,
   PlayCircleIcon,
   SearchIcon,
@@ -56,6 +55,21 @@ function formatShortDate(iso: string | null) {
   return Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date)
 }
 
+function formatAvgTime(seconds: number | null): string {
+  if (seconds === null || !Number.isFinite(seconds) || seconds < 0) return "—"
+  const total = Math.round(seconds)
+  if (total < 60) return `${total}s`
+  const hours = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  const mm = String(mins).padStart(2, "0")
+  const ss = String(secs).padStart(2, "0")
+  if (hours >= 1) {
+    return `${String(hours).padStart(2, "0")}:${mm}:${ss}`
+  }
+  return `${mm}:${ss}`
+}
+
 function formatBlockType(key: PracticeFilterBlockOption["blockTypeKey"]) {
   if (key === "exam-prep.subject") return "Subject"
   if (key === "exam-prep.chapter") return "Chapter"
@@ -93,6 +107,8 @@ const ORDER_CHOICES: Array<{ value: PracticeOrder; label: string }> = [
   { value: "random", label: "Random" },
 ]
 
+type PracticeTab = "ready" | "builder"
+
 type BlockTypeFilter = "ALL" | PracticeFilterBlockOption["blockTypeKey"]
 
 const BLOCK_TYPE_FILTER_CHOICES: Array<{ value: BlockTypeFilter; label: string }> = [
@@ -128,6 +144,9 @@ export function PracticeHubView({
   totalQuestionCount: number
 }) {
   const router = useRouter()
+  const [activeTab, setActiveTab] = useState<PracticeTab>(() =>
+    activeSessions.length > 0 ? "ready" : "builder"
+  )
   const [creating, startCreate] = useTransition()
   const [title, setTitle] = useState("")
   const [blockSearch, setBlockSearch] = useState("")
@@ -262,187 +281,207 @@ export function PracticeHubView({
     })
   }
 
+  function handleTabKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault()
+      setActiveTab((prev) => (prev === "ready" ? "builder" : "ready"))
+    }
+  }
+
   return (
-    <div className="flex min-w-0 flex-col gap-8">
-      {/* 30-day practice metrics strip */}
-      <section
-        aria-label="Practice summary"
-        className="overflow-hidden rounded-xl border border-border bg-card"
-      >
-        <dl className="grid grid-cols-2 lg:grid-cols-4">
-          {[
-            {
-              label: `Checks (${summary.days}d)`,
-              value: summary.totalChecks,
-              detail: `${summary.uniqueQuestionsPracticed} unique questions`,
-            },
-            {
-              label: "Accuracy",
-              value:
-                summary.accuracyPercent !== null
-                  ? `${Math.round(summary.accuracyPercent)}%`
-                  : "—",
-              detail: "Across practice checks",
-            },
-            {
-              label: "Active sessions",
-              value: activeSessions.length,
-              detail: `${completedSessions.length} completed`,
-            },
-            {
-              label: "Avg time / Q",
-              value:
-                summary.avgTimeSeconds !== null
-                  ? `${summary.avgTimeSeconds}s`
-                  : "—",
-              detail: "Untimed pace",
-            },
-          ].map((metric, index) => (
-            <div
-              key={metric.label}
+    <div className="flex min-w-0 flex-col gap-6">
+      {/* Slim flat header with segmented tabs + Question Bank */}
+      <header className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <span className="text-[11px] font-bold tracking-wider text-muted-foreground uppercase">
+            Assessments
+          </span>
+          <h1 className="mt-1 font-heading text-2xl font-bold sm:text-3xl">
+            Practice Room
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="Practice Room views"
+            onKeyDown={handleTabKeyDown}
+            className="inline-flex rounded-full border border-border bg-card p-1 text-xs"
+          >
+            <button
+              id="practice-tab-ready"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "ready"}
+              aria-controls="practice-panel-ready"
+              onClick={() => setActiveTab("ready")}
               className={cn(
-                "flex min-w-0 flex-col gap-1.5 p-4 sm:p-5",
-                index % 2 === 1 && "border-l border-border",
-                index > 1 && "border-t border-border lg:border-t-0",
-                index === 2 && "lg:border-l lg:border-border"
+                "min-h-8 cursor-pointer rounded-full px-3.5 py-1.5 font-medium whitespace-nowrap tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                activeTab === "ready"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
               )}
             >
-              <dt className="text-xs font-medium text-muted-foreground">
-                {metric.label}
-              </dt>
-              <dd className="font-heading text-2xl font-semibold tabular-nums">
-                {metric.value}
-              </dd>
-              <dd className="text-xs text-muted-foreground">{metric.detail}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      {/* Ready to practice (ACTIVE sessions) */}
-      <section aria-labelledby="ready-to-practice-heading" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2
-            id="ready-to-practice-heading"
-            className="text-base font-semibold text-foreground"
+              Ready ({activeSessions.length})
+            </button>
+            <button
+              id="practice-tab-builder"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "builder"}
+              aria-controls="practice-panel-builder"
+              onClick={() => setActiveTab("builder")}
+              className={cn(
+                "min-h-8 cursor-pointer rounded-full px-3.5 py-1.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                activeTab === "builder"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              Custom Builder
+            </button>
+          </div>
+          <Button
+            variant="outline"
+            className="h-9 shrink-0 rounded-full"
+            render={
+              <Link href={workspaceRoutes.mockTests.questions(workspaceSlug)} />
+            }
           >
-            Ready to practice
-          </h2>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {activeSessions.length} active
-          </span>
+            <LayersIcon data-icon="inline-start" aria-hidden="true" />
+            Question Bank
+          </Button>
         </div>
+      </header>
 
-        {activeSessions.length === 0 ? (
-          <Empty className="border border-dashed py-10">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <PlayCircleIcon aria-hidden="true" />
-              </EmptyMedia>
-              <EmptyTitle>No active practice sessions</EmptyTitle>
-              <EmptyDescription>
-                Build a custom drill below or ask your AI assistant to queue a
-                daily mixed session for you.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <ul className="grid gap-3 md:grid-cols-2">
-            {activeSessions.map((session) => {
-              const pct =
-                session.totalCount > 0
-                  ? Math.round(
-                      (session.completedCount / session.totalCount) * 100
-                    )
-                  : 0
-              return (
-                <li
-                  key={session.id}
-                  className="flex min-w-0 flex-col justify-between gap-4 rounded-xl border border-border bg-card p-4 sm:p-5"
-                >
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {session.source === "agent" ? (
-                        <Badge
-                          variant="outline"
-                          className="border-brand-cyan-line bg-brand-cyan-soft text-brand-cyan-ink"
-                        >
-                          <SparklesIcon aria-hidden="true" />
-                          Agent
-                        </Badge>
-                      ) : null}
-                      <h3 className="min-w-0 font-medium [overflow-wrap:anywhere] text-foreground">
-                        {session.title}
-                      </h3>
-                    </div>
-                    {session.note ? (
-                      <p className="text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-                        {session.note}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-                        <span>
-                          {session.completedCount} / {session.totalCount} solved
-                        </span>
-                        <span>{pct}%</span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full rounded-full bg-brand-violet transition-all"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs text-muted-foreground">
-                        Created {formatShortDate(session.createdAt)}
-                      </span>
-                      <Link
-                        href={workspaceRoutes.mockTests.practiceSession(
-                          workspaceSlug,
-                          session.id
-                        )}
-                        className={buttonVariants({
-                          className: "h-11 sm:h-9",
-                        })}
+      {/* Two-column split-screen workbench */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+        {/* Left column: active tab content */}
+        <div className="min-w-0">
+          {activeTab === "ready" ? (
+            <section
+              id="practice-panel-ready"
+              role="tabpanel"
+              aria-labelledby="practice-tab-ready"
+            >
+              {activeSessions.length === 0 ? (
+                <Empty className="rounded-2xl border border-dashed py-12">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <PlayCircleIcon aria-hidden="true" />
+                    </EmptyMedia>
+                    <EmptyTitle>No active practice sessions</EmptyTitle>
+                    <EmptyDescription>
+                      Build a custom drill from your question bank or ask your
+                      AI assistant to queue a daily mixed session for you.
+                    </EmptyDescription>
+                  </EmptyHeader>
+                  <Button
+                    type="button"
+                    onClick={() => setActiveTab("builder")}
+                    className="h-10 rounded-full"
+                  >
+                    Open Custom Builder
+                  </Button>
+                </Empty>
+              ) : (
+                <ul className="space-y-3">
+                  {activeSessions.map((session) => {
+                    const pct =
+                      session.totalCount > 0
+                        ? Math.round(
+                            (session.completedCount / session.totalCount) * 100
+                          )
+                        : 0
+                    return (
+                      <li
+                        key={session.id}
+                        className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-card p-4 sm:p-5"
                       >
-                        <PlayCircleIcon
-                          data-icon="inline-start"
-                          aria-hidden="true"
-                        />
-                        {session.completedCount > 0 ? "Resume" : "Start"}
-                      </Link>
-                    </div>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </section>
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {session.source === "agent" ? (
+                                <Badge
+                                  variant="outline"
+                                  className="border-brand-cyan-line bg-brand-cyan-soft text-brand-cyan-ink"
+                                >
+                                  <SparklesIcon aria-hidden="true" />
+                                  Agent
+                                </Badge>
+                              ) : null}
+                              <span className="text-xs text-muted-foreground tabular-nums">
+                                Created {formatShortDate(session.createdAt)} ·{" "}
+                                {session.totalCount}{" "}
+                                {session.totalCount === 1
+                                  ? "question"
+                                  : "questions"}
+                              </span>
+                            </div>
+                            <h2 className="font-medium [overflow-wrap:anywhere] text-foreground">
+                              {session.title}
+                            </h2>
+                            {session.note ? (
+                              <p className="line-clamp-3 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere] sm:line-clamp-none">
+                                {session.note}
+                              </p>
+                            ) : null}
+                          </div>
+                          <Link
+                            href={workspaceRoutes.mockTests.practiceSession(
+                              workspaceSlug,
+                              session.id
+                            )}
+                            className={buttonVariants({
+                              className:
+                                "h-11 w-full shrink-0 rounded-full sm:h-9 sm:w-auto",
+                            })}
+                          >
+                            <PlayCircleIcon
+                              data-icon="inline-start"
+                              aria-hidden="true"
+                            />
+                            {session.completedCount > 0 ? "Resume" : "Start"}
+                          </Link>
+                        </div>
 
-      {/* Custom Practice Builder */}
-      <section
-        aria-labelledby="custom-practice-heading"
-        className="overflow-hidden rounded-2xl border border-border bg-card"
-      >
-        <div className="border-b border-border p-4 sm:p-6">
-          <h2
-            id="custom-practice-heading"
-            className="text-base font-semibold text-foreground"
-          >
-            Custom Practice Builder
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Mix multiple subjects, PYQs, tags, and missed questions with instant
-            solutions. Feeds your weak-topic mastery without creating mock tests
-            or attempts.
-          </p>
-        </div>
+                        <div className="flex items-center gap-3">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                            <div
+                              className="h-full rounded-full bg-brand-violet transition-all"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                            {session.completedCount} / {session.totalCount}{" "}
+                            solved
+                          </span>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </section>
+          ) : (
+            <section
+              id="practice-panel-builder"
+              role="tabpanel"
+              aria-labelledby="practice-tab-builder"
+              className="overflow-hidden rounded-2xl border border-border bg-card"
+            >
+              <div className="border-b border-border p-4 sm:p-6">
+                <h2
+                  id="custom-practice-heading"
+                  className="text-base font-semibold text-foreground"
+                >
+                  Custom Practice Builder
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Mix multiple subjects, PYQs, tags, and missed questions with
+                  instant solutions. Feeds your weak-topic mastery without
+                  creating mock tests or attempts.
+                </p>
+              </div>
 
         <div className="p-4 sm:p-6">
           <FieldGroup className="gap-6">
@@ -831,84 +870,169 @@ export function PracticeHubView({
           </Button>
         </footer>
       </section>
+          )}
+        </div>
 
-      {/* Completed history */}
-      {completedSessions.length > 0 ? (
-        <section
-          aria-labelledby="completed-practice-heading"
-          className="space-y-3"
-        >
-          <h2
-            id="completed-practice-heading"
-            className="text-base font-semibold text-foreground"
+        {/* Right sticky rail: 30-day pace & completed history */}
+        <aside className="min-w-0 space-y-4 lg:sticky lg:top-20">
+          {/* Compact 2×2 30-Day Pace Card */}
+          <section
+            aria-label="Practice pace"
+            className="overflow-hidden rounded-2xl border border-border bg-card"
           >
-            Completed sessions
-          </h2>
-          <div className="overflow-hidden rounded-xl border border-border bg-card">
-            <ul className="divide-y divide-border">
-              {completedSessions.map((session) => {
-                const accuracy =
-                  session.totalCount > 0
-                    ? Math.round(
-                        (session.correctCount / session.totalCount) * 100
-                      )
-                    : 0
-                return (
-                  <li
-                    key={session.id}
-                    className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <CheckCircle2Icon
-                          className="size-4 shrink-0 text-success-ink"
-                          aria-hidden="true"
-                        />
-                        <span className="font-medium [overflow-wrap:anywhere] text-foreground">
+            <dl className="grid grid-cols-2">
+              {[
+                {
+                  label: `Checks (${summary.days}d)`,
+                  value: summary.totalChecks,
+                  detail: `${summary.uniqueQuestionsPracticed} unique`,
+                },
+                {
+                  label: "Accuracy",
+                  value:
+                    summary.accuracyPercent !== null
+                      ? `${Math.round(summary.accuracyPercent)}%`
+                      : "—",
+                  detail: "Across checks",
+                },
+                {
+                  label: "Completed",
+                  value: completedSessions.length,
+                  detail:
+                    completedSessions.length === 1 ? "session" : "sessions",
+                },
+                {
+                  label: "Avg time / Q",
+                  value: formatAvgTime(summary.avgTimeSeconds),
+                  detail: "Untimed pace",
+                },
+              ].map((metric, index) => (
+                <div
+                  key={metric.label}
+                  className={cn(
+                    "flex min-w-0 flex-col gap-1 p-4",
+                    index % 2 === 1 && "border-l border-border",
+                    index > 1 && "border-t border-border"
+                  )}
+                >
+                  <dt className="text-xs font-medium text-muted-foreground">
+                    {metric.label}
+                  </dt>
+                  <dd className="font-heading text-xl font-semibold tabular-nums">
+                    {metric.value}
+                  </dd>
+                  <dd className="text-[11px] text-muted-foreground tabular-nums">
+                    {metric.detail}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          {/* Completed History Card */}
+          <section
+            aria-labelledby="completed-practice-heading"
+            className="space-y-3 rounded-2xl border border-border bg-card p-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                id="completed-practice-heading"
+                className="text-sm font-semibold text-foreground"
+              >
+                Completed history
+              </h2>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {completedSessions.length}{" "}
+                {completedSessions.length === 1 ? "session" : "sessions"}
+              </span>
+            </div>
+
+            {completedSessions.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border bg-muted/20 px-3 py-5 text-center text-xs leading-relaxed text-muted-foreground">
+                Finished drills will appear here for quick review.
+              </p>
+            ) : (
+              <ul
+                className={cn(
+                  "space-y-2.5",
+                  completedSessions.length > 6 &&
+                    "max-h-[28rem] overflow-y-auto overscroll-contain pr-0.5"
+                )}
+              >
+                {completedSessions.map((session) => {
+                  const accuracy =
+                    session.totalCount > 0
+                      ? Math.round(
+                          (session.correctCount / session.totalCount) * 100
+                        )
+                      : 0
+                  const accuracyTone =
+                    accuracy >= 70
+                      ? {
+                          text: "text-success-ink",
+                          bar: "bg-success",
+                        }
+                      : accuracy < 50
+                        ? {
+                            text: "text-destructive",
+                            bar: "bg-destructive",
+                          }
+                        : {
+                            text: "text-foreground",
+                            bar: "bg-brand-violet",
+                          }
+                  return (
+                    <li
+                      key={session.id}
+                      className="space-y-2 rounded-xl border border-border bg-background p-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="line-clamp-2 min-w-0 text-xs leading-snug font-semibold [overflow-wrap:anywhere] text-foreground">
                           {session.title}
                         </span>
-                        {session.source === "agent" ? (
-                          <Badge
-                            variant="outline"
-                            className="border-brand-cyan-line bg-brand-cyan-soft text-brand-cyan-ink"
-                          >
-                            Agent
-                          </Badge>
-                        ) : null}
-                      </div>
-                      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
-                        <span>
-                          {session.correctCount} / {session.totalCount} correct
-                          ({accuracy}%)
+                        <span
+                          className={cn(
+                            "shrink-0 text-xs font-semibold tabular-nums",
+                            accuracyTone.text
+                          )}
+                        >
+                          {accuracy}%
                         </span>
-                        <span className="inline-flex items-center gap-1">
-                          <ClockIcon className="size-3" aria-hidden="true" />
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            accuracyTone.bar
+                          )}
+                          style={{ width: `${accuracy}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+                        <span>
+                          {session.correctCount}/{session.totalCount} ·{" "}
                           {formatShortDate(
                             session.completedAt ?? session.createdAt
                           )}
                         </span>
-                      </p>
-                    </div>
-                    <Link
-                      href={workspaceRoutes.mockTests.practiceSession(
-                        workspaceSlug,
-                        session.id
-                      )}
-                      className={buttonVariants({
-                        variant: "outline",
-                        size: "sm",
-                        className: "h-11 sm:h-9",
-                      })}
-                    >
-                      Review
-                    </Link>
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-        </section>
-      ) : null}
+                        <Link
+                          href={workspaceRoutes.mockTests.practiceSession(
+                            workspaceSlug,
+                            session.id
+                          )}
+                          className="shrink-0 font-medium text-brand-violet-ink hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          Review
+                        </Link>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        </aside>
+      </div>
     </div>
   )
 }
