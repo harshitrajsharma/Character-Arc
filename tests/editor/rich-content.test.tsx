@@ -2,7 +2,12 @@
 import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 
-import { RichContent } from "@/components/tools/mock-tests/editor/rich-content"
+import {
+  DOMPURIFY_CONFIG,
+  parseRichContentSegments,
+  RichContent,
+} from "@/components/tools/mock-tests/editor/rich-content"
+import DOMPurify from "isomorphic-dompurify"
 
 function renderRich(
   html: string,
@@ -153,5 +158,218 @@ describe("RichContent", () => {
     expect(output).toContain('class="katex"')
     expect(output).toContain("<svg")
     expect(output).toContain("<path")
+  })
+})
+
+describe("RichContent diagrams (svg & mermaid)", () => {
+  test("renders fenced ```svg blocks inline with safe vector primitives and attributes intact", () => {
+    const svgFence = [
+      "```svg",
+      '<svg viewBox="0 0 240 120" xmlns="http://www.w3.org/2000/svg">',
+      "  <title>Directed edge</title>",
+      "  <desc>Node A connected to Node B</desc>",
+      "  <defs>",
+      '    <marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto" markerUnits="strokeWidth">',
+      '      <polygon points="0 0, 10 3.5, 0 7" fill="currentColor" />',
+      "    </marker>",
+      "  </defs>",
+      '  <circle cx="40" cy="60" r="20" stroke="currentColor" fill="none" stroke-dasharray="4 2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.9" fill-opacity="0.2" />',
+      '  <ellipse cx="180" cy="60" rx="28" ry="18" stroke="currentColor" fill="none" />',
+      '  <polyline points="60,60 110,45 150,60" stroke="currentColor" fill="none" marker-start="url(#arrow)" marker-end="url(#arrow)" transform="translate(0, 0)" />',
+      '  <text x="40" y="64" dx="0" dy="0" font-size="14" font-family="sans-serif" font-weight="600" text-anchor="middle" dominant-baseline="middle"><tspan fill="currentColor">A</tspan></text>',
+      "</svg>",
+      "```",
+    ].join("\n")
+
+    const output = renderRich(svgFence)
+    expect(output).toContain("<figure")
+    expect(output).toContain("overflow-x-auto")
+    expect(output).toContain("bg-card")
+    expect(output).toContain("text-foreground")
+    expect(output).not.toContain("<pre>")
+    expect(output).toContain("<svg")
+    expect(output).toContain('viewBox="0 0 240 120"')
+    expect(output).toContain("<title>Directed edge</title>")
+    expect(output).toContain("<desc>Node A connected to Node B</desc>")
+    expect(output).toContain("<defs>")
+    expect(output).toContain("<marker")
+    expect(output).toContain('id="arrow"')
+    expect(output).toContain('markerWidth="10"')
+    expect(output).toContain('markerHeight="7"')
+    expect(output).toContain('refX="9"')
+    expect(output).toContain('refY="3.5"')
+    expect(output).toContain('orient="auto"')
+    expect(output).toContain('markerUnits="strokeWidth"')
+    expect(output).toContain("<polygon")
+    expect(output).toContain('points="0 0, 10 3.5, 0 7"')
+    expect(output).toContain("<circle")
+    expect(output).toContain('cx="40"')
+    expect(output).toContain('cy="60"')
+    expect(output).toContain('r="20"')
+    expect(output).toContain('stroke-dasharray="4 2"')
+    expect(output).toContain('stroke-linecap="round"')
+    expect(output).toContain('stroke-linejoin="round"')
+    expect(output).toContain('stroke-opacity="0.9"')
+    expect(output).toContain('fill-opacity="0.2"')
+    expect(output).toContain("<ellipse")
+    expect(output).toContain('rx="28"')
+    expect(output).toContain('ry="18"')
+    expect(output).toContain("<polyline")
+    expect(output).toContain('marker-start="url(#arrow)"')
+    expect(output).toContain('marker-end="url(#arrow)"')
+    expect(output).toContain('transform="translate(0, 0)"')
+    expect(output).toContain("<text")
+    expect(output).toContain('font-size="14"')
+    expect(output).toContain('font-family="sans-serif"')
+    expect(output).toContain('font-weight="600"')
+    expect(output).toContain('text-anchor="middle"')
+    expect(output).toContain('dominant-baseline="middle"')
+    expect(output).toContain("<tspan")
+  })
+
+  test("strips XSS payloads inside ```svg blocks completely", () => {
+    const xssSvg = [
+      "```svg",
+      '<svg viewBox="0 0 100 100" onload="alert(1)">',
+      "  <script>alert('xss')</script>",
+      '  <foreignObject x="0" y="0" width="100" height="100">',
+      '    <div xmlns="http://www.w3.org/1999/xhtml" onclick="alert(2)">bad</div>',
+      "  </foreignObject>",
+      '  <animate attributeName="x" values="0;10" dur="1s" onbegin="alert(3)" />',
+      '  <circle cx="50" cy="50" r="20" onclick="alert(4)" stroke="currentColor" fill="none" />',
+      '  <style>svg { display: none; }</style>',
+      "</svg>",
+      "```",
+    ].join("\n")
+
+    const output = renderRich(xssSvg)
+    expect(output).not.toContain("<script")
+    expect(output).not.toContain("onload")
+    expect(output).not.toContain("onclick")
+    expect(output).not.toContain("onbegin")
+    expect(output).not.toContain("<foreignObject")
+    expect(output).not.toContain("<foreignobject")
+    expect(output).not.toContain("<animate")
+    expect(output).not.toContain("<style")
+    expect(output).toContain("<circle")
+    expect(output).toContain('cx="50"')
+  })
+
+  test("keeps fenced ```xml blocks rendered as code blocks instead of inline SVG", () => {
+    const xmlFence = [
+      "```xml",
+      '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="4" /></svg>',
+      "```",
+    ].join("\n")
+
+    const output = renderRich(xmlFence)
+    expect(output).toContain("<pre>")
+    expect(output).toContain("<code")
+    expect(output).toContain("&lt;svg")
+    expect(output).not.toContain("<figure")
+  })
+
+  test("detects ```mermaid blocks in order without leaking raw text and preserves surrounding math, tables, svg, and code", () => {
+    const mixed = [
+      "Consider the automaton below with cost $x_1^2$:",
+      "",
+      "```mermaid",
+      "stateDiagram-v2",
+      "  [*] --> q0",
+      "  q0 --> q1 : $a$",
+      "```",
+      "",
+      "| State | Next |",
+      "| --- | --- |",
+      "| q0 | q1 |",
+      "",
+      "```svg",
+      '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="10" stroke="currentColor" fill="none" /></svg>',
+      "```",
+      "",
+      "```ts",
+      "const ok = true",
+      "```",
+    ].join("\n")
+
+    const segments = parseRichContentSegments(mixed)
+    expect(segments.map((s) => s.type)).toEqual([
+      "html",
+      "mermaid",
+      "html",
+      "svg",
+      "html",
+    ])
+
+    expect(segments[0]).toMatchObject({ type: "html" })
+    if (segments[0].type === "html") {
+      expect(segments[0].html).toContain('class="katex"')
+    }
+    expect(segments[1]).toEqual({
+      type: "mermaid",
+      code: "stateDiagram-v2\n  [*] --> q0\n  q0 --> q1 : $a$",
+    })
+    if (segments[2].type === "html") {
+      expect(segments[2].html).toContain("<table")
+      expect(segments[2].html).toContain("<td>q0</td>")
+    }
+    if (segments[3].type === "svg") {
+      expect(segments[3].svg).toContain("<circle")
+    }
+    if (segments[4].type === "html") {
+      expect(segments[4].html).toContain("<pre>")
+      expect(segments[4].html).toContain("const ok = true")
+    }
+
+    const ssrOutput = renderRich(mixed)
+    expect(ssrOutput).not.toContain("stateDiagram-v2")
+    expect(ssrOutput).not.toContain("```mermaid")
+    expect(ssrOutput).toContain('aria-label="Loading diagram"')
+    expect(ssrOutput).toContain('class="katex"')
+    expect(ssrOutput).toContain("<table")
+    expect(ssrOutput).toContain("<figure")
+    expect(ssrOutput).toContain("<circle")
+    expect(ssrOutput).toContain("<pre>")
+  })
+
+  test("does not parse 4-backtick literal ```mermaid spans as diagrams and preserves $ inside ```svg text", () => {
+    const literal = "Use ```` ```mermaid stateDiagram-v2 ``` ```` in Markdown"
+    const literalSegments = parseRichContentSegments(literal)
+    expect(literalSegments).toHaveLength(1)
+    expect(literalSegments[0].type).toBe("html")
+    if (literalSegments[0].type === "html") {
+      expect(literalSegments[0].html).toContain("<code>")
+      expect(literalSegments[0].html).toContain("```mermaid")
+    }
+
+    const svgWithDollars = [
+      "```svg",
+      '<svg viewBox="0 0 120 40"><text x="10" y="25">$5 and $10</text></svg>',
+      "```",
+    ].join("\n")
+    const svgOut = renderRich(svgWithDollars)
+    expect(svgOut).toContain("$5 and $10")
+    expect(svgOut).not.toContain("katex")
+  })
+
+  test("normalizes mid-line ```mermaid fences into mermaid segments", () => {
+    const inlineMermaid = "Diagram: ```mermaid graph LR; A-->B ```"
+    const segments = parseRichContentSegments(inlineMermaid)
+    expect(segments.map((s) => s.type)).toEqual(["html", "mermaid"])
+    expect(segments[1]).toEqual({
+      type: "mermaid",
+      code: "graph LR; A-->B",
+    })
+  })
+
+  test("DOMPURIFY_CONFIG preserves safe Mermaid-style SVG CSS vars and strips unsafe foreignObject", () => {
+    const sample =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 80" style="max-width:180px;--_mb:#f0f1fe;--_nt:#111"><g><rect x="0" y="0" width="80" height="40" rx="6" fill="var(--_mb)" /><text x="40" y="20" text-anchor="middle">Node</text></g><foreignObject><div>bad</div></foreignObject></svg>'
+    const clean = DOMPurify.sanitize(sample, DOMPURIFY_CONFIG)
+    expect(clean).toContain("--_mb")
+    expect(clean).toContain("<text")
+    expect(clean).toContain(">Node<")
+    expect(clean).not.toContain("foreignobject")
+    expect(clean).not.toContain("foreignObject")
   })
 })

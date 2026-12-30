@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useLayoutEffect, useMemo, useRef } from "react"
+import dynamic from "next/dynamic"
 import DOMPurify from "isomorphic-dompurify"
 import { Marked } from "marked"
 
@@ -11,6 +12,22 @@ import {
   renderTex,
   tokenizeLegacyMathWithRanges,
 } from "@/components/tools/mock-tests/editor/legacy-math"
+
+const MermaidDiagram = dynamic(
+  () =>
+    import("@/components/tools/mock-tests/editor/mermaid-diagram").then(
+      (mod) => mod.MermaidDiagram
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        aria-label="Loading diagram"
+        className="my-3 h-28 w-full animate-pulse rounded-xl bg-muted/50"
+      />
+    ),
+  }
+)
 
 const TIPTAP_HTML_PATTERN =
   /^\s*<(?:p|div|pre|table|ul|ol|blockquote|h[1-6]|hr|figure)\b[^>]*>|data-math-(?:inline|block)\b/i
@@ -61,6 +78,7 @@ const KNOWN_FENCE_LANGUAGES = new Set([
   "html",
   "xml",
   "svg",
+  "mermaid",
   "css",
   "scss",
   "sass",
@@ -143,7 +161,7 @@ const markdownParser = new Marked({
   breaks: false,
 })
 
-const DOMPURIFY_CONFIG = {
+export const DOMPURIFY_CONFIG = {
   ALLOWED_TAGS: [
     "p",
     "br",
@@ -186,7 +204,7 @@ const DOMPURIFY_CONFIG = {
     "div",
     "label",
     "input",
-    // KaTeX MathML / HTML / SVG tags
+    // KaTeX MathML / HTML / SVG tags + safe vector diagram primitives
     "math",
     "semantics",
     "mrow",
@@ -212,6 +230,16 @@ const DOMPURIFY_CONFIG = {
     "line",
     "rect",
     "g",
+    "circle",
+    "ellipse",
+    "polygon",
+    "polyline",
+    "text",
+    "tspan",
+    "defs",
+    "marker",
+    "title",
+    "desc",
   ],
   ALLOWED_ATTR: [
     "class",
@@ -250,6 +278,36 @@ const DOMPURIFY_CONFIG = {
     "stroke",
     "fill",
     "stroke-width",
+    "cx",
+    "cy",
+    "r",
+    "rx",
+    "ry",
+    "x",
+    "y",
+    "dx",
+    "dy",
+    "points",
+    "transform",
+    "stroke-dasharray",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-opacity",
+    "fill-opacity",
+    "marker-start",
+    "marker-end",
+    "markerWidth",
+    "markerHeight",
+    "refX",
+    "refY",
+    "orient",
+    "markerUnits",
+    "id",
+    "font-size",
+    "font-family",
+    "font-weight",
+    "text-anchor",
+    "dominant-baseline",
   ],
   FORBID_TAGS: [
     "script",
@@ -264,6 +322,7 @@ const DOMPURIFY_CONFIG = {
     "animatetransform",
     "set",
     "mglyph",
+    "foreignobject",
   ],
   FORBID_ATTR: ["formaction"],
   ALLOW_DATA_ATTR: false,
@@ -486,19 +545,37 @@ function scanAndNormalizeCode(
   }
 }
 
-function renderMarkdownToSafeHtml(raw: string): string {
-  if (!raw) return ""
+export type RichContentSegment =
+  | { type: "html"; html: string }
+  | { type: "svg"; svg: string }
+  | { type: "mermaid"; code: string }
 
-  // Steps 1 & 2: Scan CommonMark backtick spans/fences, normalize mid-line triple fences,
-  // and mask all code blocks/spans before extracting math
-  const codeSentinel = pickSentinel(raw, "CACODE")
-  const mathSentinel = pickSentinel(raw, "CAMATH")
-
-  const { codeMasked, codeBlocks, hasFencedCodeBlock } = scanAndNormalizeCode(
-    raw,
-    codeSentinel
+function parseFencedBlock(
+  blockText: string
+): { lang: string; body: string } | null {
+  if (!blockText.startsWith("```")) return null
+  const openMatch = /^(`{3,})[ \t]*([a-zA-Z0-9_+-]*)(?:[ \t][^\n]*)?\n/.exec(
+    blockText
   )
+  if (!openMatch) return null
+  const fenceLen = openMatch[1].length
+  const lang = openMatch[2].toLowerCase()
+  const afterOpen = blockText.slice(openMatch[0].length)
+  const lastNl = afterOpen.lastIndexOf("\n")
+  const body = lastNl === -1 ? "" : afterOpen.slice(0, lastNl)
+  const closingLine = lastNl === -1 ? afterOpen : afterOpen.slice(lastNl + 1)
+  const closeMatch = /^ {0,3}(`{3,})[ \t]*$/.exec(closingLine)
+  if (!closeMatch || closeMatch[1].length < fenceLen) return null
+  return { lang, body }
+}
 
+function renderMaskedMarkdownChunkToSafeHtml(
+  codeMasked: string,
+  codeBlocks: string[],
+  codeSentinel: string,
+  mathSentinel: string,
+  forceBlock: boolean
+): string {
   const mathRanges = tokenizeLegacyMathWithRanges(codeMasked)
   let mathMasked = codeMasked
   if (mathRanges.length > 0) {
@@ -529,7 +606,7 @@ function renderMarkdownToSafeHtml(raw: string): string {
 
   // Step 3: Parse single-line options inline (no <p> margin) vs full block GFM
   const isSingleLineInline =
-    !hasFencedCodeBlock && !BLOCK_CONSTRUCT_PATTERN.test(codeMasked.trim())
+    !forceBlock && !BLOCK_CONSTRUCT_PATTERN.test(codeMasked.trim())
   const parsedHtml = isSingleLineInline
     ? markdownParser.parseInline(markedInput.trim(), { async: false })
     : markdownParser.parse(markedInput, { async: false })
@@ -555,6 +632,104 @@ function renderMarkdownToSafeHtml(raw: string): string {
 
   // Step 5: Sanitize final HTML while preserving KaTeX HTML/MathML/SVG tags
   return DOMPurify.sanitize(htmlWithMath, DOMPURIFY_CONFIG)
+}
+
+export function parseRichContentSegments(raw: string): RichContentSegment[] {
+  if (!raw) return []
+  if (TIPTAP_HTML_PATTERN.test(raw)) {
+    return [{ type: "html", html: DOMPurify.sanitize(raw, DOMPURIFY_CONFIG) }]
+  }
+
+  // Steps 1 & 2: Scan CommonMark backtick spans/fences, normalize mid-line triple fences,
+  // and mask all code blocks/spans before extracting diagrams or math
+  const codeSentinel = pickSentinel(raw, "CACODE")
+  const mathSentinel = pickSentinel(raw, "CAMATH")
+
+  const { codeMasked, codeBlocks, hasFencedCodeBlock } = scanAndNormalizeCode(
+    raw,
+    codeSentinel
+  )
+
+  const diagramMap = new Map<
+    number,
+    { type: "svg"; svg: string } | { type: "mermaid"; code: string }
+  >()
+
+  for (let i = 0; i < codeBlocks.length; i++) {
+    const parsed = parseFencedBlock(codeBlocks[i] ?? "")
+    if (!parsed) continue
+    if (parsed.lang === "svg") {
+      diagramMap.set(i, {
+        type: "svg",
+        svg: DOMPurify.sanitize(parsed.body.trim(), DOMPURIFY_CONFIG),
+      })
+    } else if (parsed.lang === "mermaid") {
+      diagramMap.set(i, {
+        type: "mermaid",
+        code: parsed.body.trim(),
+      })
+    }
+  }
+
+  if (diagramMap.size === 0) {
+    return [
+      {
+        type: "html",
+        html: renderMaskedMarkdownChunkToSafeHtml(
+          codeMasked,
+          codeBlocks,
+          codeSentinel,
+          mathSentinel,
+          hasFencedCodeBlock
+        ),
+      },
+    ]
+  }
+
+  const segments: RichContentSegment[] = []
+  const tokenRe = new RegExp(
+    `${escapeRegExp(codeSentinel)}(\\d+)\uE001`,
+    "g"
+  )
+  let cursor = 0
+  let match: RegExpExecArray | null
+  while ((match = tokenRe.exec(codeMasked)) !== null) {
+    const idx = Number(match[1])
+    const diagram = diagramMap.get(idx)
+    if (!diagram) continue
+
+    const chunk = codeMasked.slice(cursor, match.index)
+    if (chunk.trim().length > 0) {
+      const html = renderMaskedMarkdownChunkToSafeHtml(
+        chunk,
+        codeBlocks,
+        codeSentinel,
+        mathSentinel,
+        true
+      )
+      if (html.trim().length > 0) {
+        segments.push({ type: "html", html })
+      }
+    }
+    segments.push(diagram)
+    cursor = match.index + match[0].length
+  }
+
+  const tail = codeMasked.slice(cursor)
+  if (tail.trim().length > 0) {
+    const html = renderMaskedMarkdownChunkToSafeHtml(
+      tail,
+      codeBlocks,
+      codeSentinel,
+      mathSentinel,
+      true
+    )
+    if (html.trim().length > 0) {
+      segments.push({ type: "html", html })
+    }
+  }
+
+  return segments
 }
 
 const pendingMath = new WeakMap<Element, () => void>()
@@ -659,13 +834,7 @@ export const RichContent = React.memo(
   }) {
     const rootRef = useRef<HTMLDivElement | null>(null)
     const isTipTap = useMemo(() => TIPTAP_HTML_PATTERN.test(html), [html])
-    const renderedHtml = useMemo(
-      () =>
-        isTipTap
-          ? DOMPurify.sanitize(html, DOMPURIFY_CONFIG)
-          : renderMarkdownToSafeHtml(html),
-      [html, isTipTap]
-    )
+    const segments = useMemo(() => parseRichContentSegments(html), [html])
 
     useLayoutEffect(() => {
       if (!isTipTap) return
@@ -690,15 +859,43 @@ export const RichContent = React.memo(
       renderMath()
     }, [html, isTipTap, deferOffscreenMath])
 
+    if (segments.length === 1 && segments[0].type === "html") {
+      return (
+        <div
+          ref={rootRef}
+          style={style}
+          className={cn("rich-text", className)}
+          // TipTap HTML is sanitized by Tiptap's schema on the way in;
+          // Markdown/plain text is parsed and sanitized by DOMPurify above.
+          dangerouslySetInnerHTML={{ __html: segments[0].html }}
+        />
+      )
+    }
+
     return (
-      <div
-        ref={rootRef}
-        style={style}
-        className={cn("rich-text", className)}
-        // TipTap HTML is sanitized by Tiptap's schema on the way in;
-        // Markdown/plain text is parsed and sanitized by DOMPurify above.
-        dangerouslySetInnerHTML={{ __html: renderedHtml }}
-      />
+      <div ref={rootRef} style={style} className={cn("rich-text", className)}>
+        {segments.map((segment, index) => {
+          if (segment.type === "mermaid") {
+            return <MermaidDiagram key={index} code={segment.code} />
+          }
+          if (segment.type === "svg") {
+            return (
+              <figure
+                key={index}
+                className="my-3 max-w-full overflow-x-auto rounded-xl border border-border bg-card p-3 text-foreground [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
+                dangerouslySetInnerHTML={{ __html: segment.svg }}
+              />
+            )
+          }
+          return (
+            <div
+              key={index}
+              className="contents"
+              dangerouslySetInnerHTML={{ __html: segment.html }}
+            />
+          )
+        })}
+      </div>
     )
   },
   (prev, next) =>

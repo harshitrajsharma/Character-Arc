@@ -88,6 +88,14 @@ Character Arc is free and has **no in-app AI chat or BYOK/API-key settings** —
 - `tags`: optional array of up to 10 trimmed lowercase tags (each 1–40 chars; duplicates removed). **Never duplicate syllabus subject/chapter/topic names in `tags`** — use `targets` / `blockIds` for syllabus hierarchy, and reserve `tags` strictly for cross-cutting labels like `nptel-mock`, `tricky`, or `formula-based`.
 - `targets`: array of `{ blockId, weight, isPrimary? }` where `blockId` is an active agent-visible Exam Prep block UUID and `weight` is `0–100`.
 
+### Diagrams in Questions (`stem`, `options`, `explanation`)
+
+- Use ```` ```mermaid ```` for trees, heaps, linked lists, flowcharts, ER diagrams, and DFAs/NFAs (`stateDiagram-v2`).
+- Use ```` ```svg ```` for Digital Logic circuits (AND/OR/XOR/NOT/MUX/flip-flops), timing diagrams, weighted/directed graphs, and custom K-maps.
+- Always set `viewBox="0 0 W H"` and use `stroke="currentColor"` / `fill="currentColor"` (no hardcoded black/white fills) so diagrams adapt seamlessly to dark mode, light mode, and the light CBT exam room.
+- Keep using GFM Markdown tables for truth tables, scheduling tables, and adjacency matrices.
+- Scripts, event handlers, `<style>`, `<foreignObject>`, and SMIL animation tags are stripped automatically during rendering. Use fenced ```` ```xml ```` when you want raw XML/SVG markup shown as code instead of rendered inline.
+
 ## Exact `mock_query` & `mock_attempt_query` Views
 
 - `mock_query`:

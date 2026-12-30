@@ -17,6 +17,19 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-30 — Batch A Diagram Support: Safe Inline `svg` & Lazy `mermaid` in `RichContent` (`main`)
+
+- **Context & Motivation**: Added safe inline fenced ```` ```svg ```` diagram rendering and lazy-loaded fenced ```` ```mermaid ```` diagram rendering to `RichContent`, plus authoring guidance for connected AI agents in `public/skills/mock-test-builder.md` (zero Prisma schema, Supabase Storage, server action, or MCP manifest changes).
+- **Changes**:
+  - Installed `mermaid` (`^13.0.0`) in `package.json` / `package-lock.json` (no other dependencies added).
+  - Created [`components/tools/mock-tests/editor/mermaid-diagram.tsx`](../../components/tools/mock-tests/editor/mermaid-diagram.tsx): `"use client"` component dynamically importing `mermaid` inside `useEffect` (0 KB on pages/questions without Mermaid blocks), reading `useTheme().resolvedTheme` with `MutationObserver` fallback on `document.documentElement.classList` and forced light-mode detection for `.cbt-exam-root` / `[data-cbt-theme="light"]`, initializing with `startOnLoad: false`, `securityLevel: "strict"`, `theme: isDark ? "dark" : "default"`, and `fontFamily: "inherit"`, sanitizing rendered SVG via shared `DOMPURIFY_CONFIG`, showing a pulsing `h-28` skeleton while loading, and falling back to a muted `<pre><code>` block with `"Diagram syntax error"` on invalid syntax.
+  - Updated [`components/tools/mock-tests/editor/rich-content.tsx`](../../components/tools/mock-tests/editor/rich-content.tsx): exported expanded `DOMPURIFY_CONFIG` (added safe SVG primitives, attributes, and `foreignobject` in `FORBID_TAGS`), added `"mermaid"` to `KNOWN_FENCE_LANGUAGES`, exported `parseRichContentSegments` to detect ```` ```svg ```` and ```` ```mermaid ```` fences after CommonMark code-fence masking (so 4-backtick literal spans, ```` ```xml ````, and `$` signs inside diagrams are handled safely), rendered ```` ```svg ```` inline inside a scrollable `<figure className="my-3 max-w-full overflow-x-auto rounded-xl border border-border bg-card p-3 text-foreground [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full">`, and mounted `<MermaidDiagram />` via `next/dynamic(..., { ssr: false })`.
+  - Updated [`public/skills/mock-test-builder.md`](../../public/skills/mock-test-builder.md) with a concise **Diagrams in Questions (`stem`, `options`, `explanation`)** section covering Mermaid vs SVG vs GFM tables, `viewBox`, and `currentColor` adaptation.
+  - Extended [`tests/editor/rich-content.test.tsx`](../../tests/editor/rich-content.test.tsx) with 7 unit/security tests covering safe SVG primitives/attributes, XSS stripping, ```` ```xml ```` code-block preservation, mixed segment ordering without leaking raw Mermaid text, 4-backtick literal spans, `$` preservation inside SVG `<text>`, mid-line Mermaid fences, and DOMPurify compatibility with Mermaid CSS custom properties.
+- **Verification**:
+  - Confirmed zero hardcoded colors across `mermaid-diagram.tsx` and `rich-content.tsx` and confirmed only `mermaid: ^13.0.0` was added to `package.json` (no Prisma schema, Supabase Storage, server action, or MCP manifest changes).
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 18 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `975 pass, 0 fail`, `7731 expect() calls` across `147` files).
+
 ### 2026-12-29 — Workspace Home `Up next` Strip (`main`)
 
 - **Context & Motivation**: Promoted active Practice Room sessions and brand-new unattempted mock tests directly above **Study Timeline** on Workspace Home via a clean **`Up next`** strip, removing the bottom `Ready to take` box and keeping targeted drills out of Workspace Home (zero Prisma schema changes, zero MCP manifest/fingerprint changes, semantic Tailwind tokens only).
