@@ -5,13 +5,18 @@ import WorkspaceLoading from "@/app/(app)/workspace/[workspaceSlug]/loading"
 import { ExamHorizonCard } from "@/components/workspace/exam-horizon-card"
 import { ReadyTestsCard } from "@/components/workspace/ready-tests-card"
 import { TestTrajectoryCard } from "@/components/workspace/test-trajectory-card"
-import { UpNextStrip } from "@/components/workspace/up-next-strip"
 import { UpcomingTestsCard } from "@/components/workspace/upcoming-tests-card"
 import { WorkspaceCockpitHeader } from "@/components/workspace/workspace-cockpit-header"
 import { buildMonthHeatmapGrid } from "@/lib/workspaces/study-timeline-model"
 import type { PracticeSessionSummary } from "@/lib/tools/mock-tests/practice-service"
 
 mock.module("server-only", () => ({}))
+mock.module("next/navigation", () => ({
+  useRouter: () => ({ push: () => {}, refresh: () => {}, replace: () => {} }),
+  usePathname: () => "/workspace/prep",
+  useSearchParams: () => new URLSearchParams(),
+}))
+const { UpNextStrip } = await import("@/components/workspace/up-next-strip")
 const { WorkspaceHomeView } = await import(
   "@/components/workspace/workspace-home"
 )

@@ -16,7 +16,8 @@ import {
 import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
+import { StartPracticeButton } from "@/components/tools/mock-tests/start-practice-button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Empty,
@@ -426,22 +427,17 @@ export function PracticeHubView({
                               </p>
                             ) : null}
                           </div>
-                          <Link
+                          <StartPracticeButton
                             href={workspaceRoutes.mockTests.practiceSession(
                               workspaceSlug,
                               session.id
                             )}
-                            className={buttonVariants({
-                              className:
-                                "h-11 w-full shrink-0 rounded-full sm:h-9 sm:w-auto",
-                            })}
-                          >
-                            <PlayCircleIcon
-                              data-icon="inline-start"
-                              aria-hidden="true"
-                            />
-                            {session.completedCount > 0 ? "Resume" : "Start"}
-                          </Link>
+                            label={
+                              session.completedCount > 0 ? "Resume" : "Start"
+                            }
+                            pendingLabel="Opening…"
+                            className="h-11 w-full shrink-0 rounded-full sm:h-9 sm:w-auto"
+                          />
                         </div>
 
                         <div className="flex items-center gap-3">
@@ -1015,15 +1011,18 @@ export function PracticeHubView({
                             session.completedAt ?? session.createdAt
                           )}
                         </span>
-                        <Link
+                        <StartPracticeButton
                           href={workspaceRoutes.mockTests.practiceSession(
                             workspaceSlug,
                             session.id
                           )}
-                          className="shrink-0 font-medium text-brand-violet-ink hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
-                        >
-                          Review
-                        </Link>
+                          label="Review"
+                          pendingLabel="Opening…"
+                          showIcon={false}
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 shrink-0 rounded-full px-2.5 text-xs font-medium text-brand-violet-ink hover:bg-brand-violet-soft hover:text-brand-violet-ink"
+                        />
                       </div>
                     </li>
                   )

@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { ArrowRightIcon, SparklesIcon } from "lucide-react"
 import { NavigationLinkFeedback } from "@/components/navigation/navigation-link-feedback"
+import { StartPracticeButton } from "@/components/tools/mock-tests/start-practice-button"
 import { Badge } from "@/components/ui/badge"
 import { buttonVariants } from "@/components/ui/button"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
@@ -183,19 +184,13 @@ export function UpNextStrip({
                       />
                     </div>
                   </div>
-                  <Link
+                  <StartPracticeButton
                     href={sessionHref}
-                    className={cn(
-                      buttonVariants({ size: "sm" }),
-                      "relative min-h-10 shrink-0 gap-1 overflow-hidden rounded-full px-3.5 text-xs sm:min-h-8 motion-reduce:transition-none"
-                    )}
-                  >
-                    <span>
-                      {session.completedCount > 0 ? "Resume" : "Start"}
-                    </span>
-                    <ArrowRightIcon className="size-3.5" aria-hidden="true" />
-                    <NavigationLinkFeedback />
-                  </Link>
+                    label={session.completedCount > 0 ? "Resume" : "Start"}
+                    pendingLabel="Opening…"
+                    size="sm"
+                    className="min-h-10 shrink-0 rounded-full px-3.5 text-xs sm:min-h-8"
+                  />
                 </div>
               </li>
             )
