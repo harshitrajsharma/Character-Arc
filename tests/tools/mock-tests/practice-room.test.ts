@@ -522,6 +522,90 @@ describe("Practice Room services & core.mock-tests@1.11.0 contract", () => {
     })
   })
 
+  test("submitPracticeCheck locks session row before reading sessionLogs and preserves completedAt on COMPLETED sessions", async () => {
+    const sessionId = "66666666-6666-4666-8666-666666666661"
+    const originalCompletedAt = new Date("2026-12-27T09:00:00.000Z")
+    const callOrder: string[] = []
+    let rawSqlSeen = ""
+    let rawArgsSeen: unknown[] = []
+    let updateCalls = 0
+    const sessionState = {
+      id: sessionId,
+      questionIds: [Q1],
+      status: "COMPLETED" as "ACTIVE" | "COMPLETED",
+      completedAt: originalCompletedAt,
+    }
+    const qRow = {
+      id: Q1,
+      kind: "SINGLE_CHOICE",
+      options: [
+        { id: "opt-a", key: "A" },
+        { id: "opt-b", key: "B" },
+      ],
+      solution: {
+        numericAnswer: null,
+        textAnswer: null,
+        explanation: "BFS visits every vertex and edge once.",
+        correctOptions: [{ questionOptionId: "opt-a" }],
+      },
+      targets: [],
+    }
+
+    const fakeTx = {
+      $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        const sql = strings.join("?")
+        if (sql.includes("practice_sessions") && sql.includes("FOR UPDATE")) {
+          callOrder.push("lock:practice_sessions")
+          rawSqlSeen = sql
+          rawArgsSeen = values
+        }
+        return 1
+      },
+      question: {
+        findFirst: async () => qRow,
+      },
+      practiceSession: {
+        findFirst: async () => {
+          callOrder.push("practiceSession.findFirst")
+          return {
+            id: sessionState.id,
+            questionIds: sessionState.questionIds,
+            status: sessionState.status,
+          }
+        },
+        update: async () => {
+          updateCalls += 1
+          return sessionState
+        },
+      },
+      questionPracticeLog: {
+        create: async ({ data }: { data: { id: string } }) => ({ id: data.id }),
+        findMany: async () => {
+          callOrder.push("questionPracticeLog.findMany")
+          return [{ questionId: Q1 }]
+        },
+      },
+    } as never
+
+    const result = await submitPracticeCheck(fakeTx, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      questionId: Q1,
+      sessionId,
+      selectedKeys: ["A"],
+    })
+
+    expect(rawSqlSeen).toContain("SELECT id FROM practice_sessions WHERE id =")
+    expect(rawSqlSeen).toContain("FOR UPDATE")
+    expect(rawArgsSeen).toEqual([sessionId])
+    expect(callOrder.indexOf("lock:practice_sessions")).toBe(0)
+    expect(callOrder.indexOf("practiceSession.findFirst")).toBeGreaterThan(0)
+    expect(callOrder.indexOf("questionPracticeLog.findMany")).toBeGreaterThan(0)
+    expect(updateCalls).toBe(0)
+    expect(sessionState.completedAt).toBe(originalCompletedAt)
+    expect(result.sessionCompleted).toBe(true)
+  })
+
   test("1.11.0 validates practice.create-session and practice.query while leaving 1.10.0 untouched", () => {
     expect(
       validateToolActionInput(

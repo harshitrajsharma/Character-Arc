@@ -103,9 +103,12 @@ export function PracticeRunner({
 }) {
   const router = useRouter()
   const [questions, setQuestions] = useState(initialSession.questions)
-  const [sessionCompleted, setSessionCompleted] = useState(
+  const [serverCompleted, setServerCompleted] = useState(
     initialSession.status === "completed"
   )
+  const sessionCompleted =
+    serverCompleted ||
+    (questions.length > 0 && questions.every((q) => Boolean(q.check)))
   const [showSummary, setShowSummary] = useState(
     initialSession.status === "completed"
   )
@@ -267,10 +270,6 @@ export function PracticeRunner({
       const pendingLogId = `pending-${crypto.randomUUID()}`
       const prevCheck = targetQuestion.check
       const prevHistory = targetQuestion.history
-      const prevSessionCompleted = sessionCompleted
-      const allCompleted = questions.every(
-        (item) => item.id === targetQuestion.id || Boolean(item.check)
-      )
 
       const optimisticCheck: CheckState = {
         logId: pendingLogId,
@@ -300,9 +299,6 @@ export function PracticeRunner({
           }
         })
       )
-      if (allCompleted) {
-        setSessionCompleted(true)
-      }
 
       const rollback = (message: string) => {
         toast.error(message)
@@ -321,9 +317,6 @@ export function PracticeRunner({
             }
           })
         )
-        if (!prevSessionCompleted) {
-          setSessionCompleted(false)
-        }
       }
 
       void submitPracticeCheckAction({
@@ -357,7 +350,7 @@ export function PracticeRunner({
             })
           )
           if (result.sessionCompleted) {
-            setSessionCompleted(true)
+            setServerCompleted(true)
           }
         })
         .catch(() => {
@@ -407,7 +400,7 @@ export function PracticeRunner({
         })
       )
       if (result.sessionCompleted) {
-        setSessionCompleted(true)
+        setServerCompleted(true)
       }
     })
   }
@@ -520,7 +513,7 @@ export function PracticeRunner({
       const result = await retryMissedPracticeSessionAction({
         workspaceSlug,
         questionIds: stats.missed.map((q) => q.id),
-        sourceSessionTitle: initialSession.title,
+        sourceSessionTitle: initialSession.title.trim().slice(0, 120),
       })
       if (!result.ok) {
         toast.error(result.message)
@@ -1755,7 +1748,8 @@ export function PracticeRunner({
                 onClick={moveNext}
                 className="inline-flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-full bg-foreground px-5 text-[13.5px] font-semibold text-background focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
-                {activeIndex < questions.length - 1 ? (
+                {activeIndex < questions.length - 1 ||
+                stats.checked < questions.length ? (
                   <>
                     Next
                     <ArrowRightIcon className="size-4" aria-hidden="true" />

@@ -82,6 +82,28 @@ describe("markResponse", () => {
     expect(partial.awardedMarks).toBe(-1)
   })
 
+  it("rejects duplicate MSQ keys when comparing against distinct correct keys", () => {
+    const duplicateSelected = markResponse(
+      base({
+        kind: "MULTIPLE_CHOICE",
+        selectedKeys: ["A", "A"],
+        correctKeys: ["A", "B"],
+      })
+    )
+    expect(duplicateSelected.isCorrect).toBe(false)
+    expect(duplicateSelected.awardedMarks).toBe(-1)
+
+    const duplicateCorrect = markResponse(
+      base({
+        kind: "MULTIPLE_CHOICE",
+        selectedKeys: ["A", "B"],
+        correctKeys: ["A", "A"],
+      })
+    )
+    expect(duplicateCorrect.isCorrect).toBe(false)
+    expect(duplicateCorrect.awardedMarks).toBe(-1)
+  })
+
   it("treats a zero negative penalty as no penalty", () => {
     const result = markResponse(
       base({ selectedKeys: ["B"], correctKeys: ["A"], negativeMarks: 0 })

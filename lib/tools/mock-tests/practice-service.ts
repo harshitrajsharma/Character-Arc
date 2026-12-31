@@ -536,6 +536,10 @@ export async function submitPracticeCheck(
   tx: Prisma.TransactionClient,
   args: SubmitPracticeCheckInput
 ) {
+  if (args.sessionId && typeof tx.$executeRaw === "function") {
+    await tx.$executeRaw`SELECT id FROM practice_sessions WHERE id = ${args.sessionId}::uuid FOR UPDATE`
+  }
+
   const [question, session, sessionLogs] = await Promise.all([
     tx.question.findFirst({
       where: {
@@ -687,7 +691,9 @@ export async function submitPracticeCheck(
       },
       select: { id: true },
     }),
-    sessionCompleted && activeSessionId
+    sessionCompleted &&
+    activeSessionId &&
+    session?.status !== PracticeSessionStatus.COMPLETED
       ? tx.practiceSession.update({
           where: { id: activeSessionId },
           data: {

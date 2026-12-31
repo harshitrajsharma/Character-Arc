@@ -17,6 +17,21 @@ This document tracks all major architectural milestones, system decisions, tool 
 
 ## 📅 Log Entries
 
+### 2026-12-31 — Practice Room, CBT Attempt Player & Exam Prep Bug Fixes (`main`)
+- **Context & Motivation**: Fixed verified High & Medium bugs across Practice Room server/actions/UI, CBT Attempt Player, MSQ scoring, and Exam Prep recommendations/zero-target math (zero Prisma schema or MCP manifest changes).
+- **Changes**:
+  - [`lib/tools/mock-tests/practice-service.ts`](../../lib/tools/mock-tests/practice-service.ts): Acquired `SELECT id FROM practice_sessions WHERE id = ... FOR UPDATE` via `tx.$executeRaw` before reading `session` / `sessionLogs` in `submitPracticeCheck`, and guarded `tx.practiceSession.update` with `session?.status !== PracticeSessionStatus.COMPLETED` so already-completed sessions preserve their original `completedAt`.
+  - [`lib/tools/mock-tests/actions/practice-actions.ts`](../../lib/tools/mock-tests/actions/practice-actions.ts): Switched `createPracticeSessionAction` and `submitPracticeCheckAction` to `getMockTestsWriteContext` (keeping `previewPracticeCountAction` on `getMockTestsActionContext`), and parsed `input` via `retrySchema.parse(input)` in `retryMissedPracticeSessionAction`.
+  - [`components/tools/mock-tests/practice-runner.tsx`](../../components/tools/mock-tests/practice-runner.tsx): Replaced mutable `sessionCompleted` state with `serverCompleted` + derived `sessionCompleted = serverCompleted || (questions.length > 0 && questions.every((q) => Boolean(q.check)))` so failed optimistic rollbacks cannot clobber concurrent completions; sliced `sourceSessionTitle` to 120 chars in `handleRetryMissed`; matched desktop condition (`activeIndex < questions.length - 1 || stats.checked < questions.length`) on mobile pill dock Next/Summary button.
+  - [`components/tools/mock-tests/attempt-player.tsx`](../../components/tools/mock-tests/attempt-player.tsx): Seeded `questionStartedAt.current` from `attempt.questions[initialPosition.index]`, and attempted a single bounded `flushPending()` (1500ms timeout, `timeUpFlushingRef` guard) before `queue.stop()` and `beginSubmit()` in `handleTimeUp()`.
+  - [`lib/tools/definitions/mock-tests/calculations/scoring.ts`](../../lib/tools/definitions/mock-tests/calculations/scoring.ts): Deduplicated `setsEqual(left, right)` using `Set` size and membership checks so duplicate MSQ keys (`["A", "A"]` vs `["A", "B"]`) are rejected.
+  - [`lib/tools/exam-prep/recommendations/engine.ts`](../../lib/tools/exam-prep/recommendations/engine.ts): Formatted same-day overdue revisions (`nextRev < now`, `overdueDays === 0`) as `"Overdue today"` instead of `"Overdue by 0 days"`.
+  - [`lib/tools/exam-prep/calculations/test-records.ts`](../../lib/tools/exam-prep/calculations/test-records.ts): Updated `calculateTargetPercentage(completed, target)` to return `0` when `target <= 0` (noting that `exam-subjects-engine.ts`, `overview.ts`, `statistics.ts`, `test-record-progress.test.ts`, and `exam-subject-recommendations.test.ts` previously relied on `100` for `NO_TEST_POLICY` / disabled test targets because `PROGRESS_MODE_WEIGHTS.test = 0.15` is not redistributed).
+  - Tests updated/added in `scoring.test.ts`, `practice-room.test.ts`, `recommendations-engine.test.ts`, `test-record-progress.test.ts`, and `exam-subject-recommendations.test.ts`.
+- **Verification**:
+  - Confirmed zero Prisma schema or MCP manifest changes (`git diff --stat -- prisma/schema.prisma prisma/migrations lib/tools/definitions/*/manifest.ts lib/tools/registry.ts lib/tools/trusted-release-fingerprints.json` empty).
+  - `npm run verify`: passed (`prisma validate`, `tools:validate` across all 18 releases, `tsc --noEmit`, `eslint app components lib proxy.ts next.config.ts --quiet`, and `bun test --isolate`: `980 pass, 0 fail, 7741 expect() calls` across `147` files).
+
 ### 2026-12-30 — Batch A Diagram Support: Safe Inline `svg` & Lazy `mermaid` in `RichContent` (`main`)
 
 - **Context & Motivation**: Added safe inline fenced ```` ```svg ```` diagram rendering and lazy-loaded fenced ```` ```mermaid ```` diagram rendering to `RichContent`, plus authoring guidance for connected AI agents in `public/skills/mock-test-builder.md` (zero Prisma schema, Supabase Storage, server action, or MCP manifest changes).

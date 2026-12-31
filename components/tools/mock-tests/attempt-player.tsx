@@ -96,6 +96,7 @@ type PlayerQuestion = PlayerAttempt["questions"][number]
 
 const SAVE_DELAY_MS = 300
 const SAVE_MAX_WAIT_MS = 1200
+const TIME_UP_FLUSH_TIMEOUT_MS = 1500
 const CBT_TOOLBAR_BUTTON_CLASS =
   "inline-flex min-h-7 cursor-pointer items-center gap-1.5 px-2 text-sm font-normal whitespace-nowrap hover:bg-(--cbt-toolbar-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white aria-expanded:bg-(--cbt-toolbar-hover)"
 
@@ -506,6 +507,7 @@ export function AttemptPlayer({
   const [hasRevisionConflict, setHasRevisionConflict] = useState(false)
   const [deadlineReached, setDeadlineReached] = useState(false)
   const hasReachedDeadline = useRef(false)
+  const timeUpFlushingRef = useRef(false)
   const submitOperation = useRef<{
     idempotencyKey: string
     expectedAnswerRevision?: number
@@ -675,9 +677,9 @@ export function AttemptPlayer({
   }, [cancelScheduledSave, queue])
 
   useEffect(() => {
-    const firstQuestion = attempt.questions[0]
-    if (firstQuestion)
-      questionStartedAt.current[firstQuestion.id] ??= Date.now()
+    const initialQuestion = attempt.questions[initialPosition.index]
+    if (initialQuestion)
+      questionStartedAt.current[initialQuestion.id] ??= Date.now()
     function handleBeforeUnload(event: BeforeUnloadEvent) {
       if (queue.getSnapshot().pendingCount > 0) event.preventDefault()
     }
@@ -693,7 +695,13 @@ export function AttemptPlayer({
       window.removeEventListener("beforeunload", handleBeforeUnload)
       window.removeEventListener("online", handleOnline)
     }
-  }, [attempt.questions, cancelScheduledSave, flushPending, queue])
+  }, [
+    attempt.questions,
+    cancelScheduledSave,
+    flushPending,
+    initialPosition.index,
+    queue,
+  ])
 
   useEffect(() => {
     let retryTimer: number | undefined
@@ -1124,9 +1132,40 @@ export function AttemptPlayer({
     hasReachedDeadline.current = true
     setDeadlineReached(true)
     cancelScheduledSave()
-    void queue.stop()
-    beginSubmit()
-  }, [beginSubmit, cancelScheduledSave, queue])
+    setShowSubmitModal(true)
+    setSubmitting(true)
+
+    const snapshot = queue.getSnapshot()
+    const shouldFlush =
+      snapshot.pendingCount > 0 &&
+      navigator.onLine &&
+      snapshot.failure?.code !== "ATTEMPT_EXPIRED"
+
+    if (!shouldFlush) {
+      void queue.stop()
+      beginSubmit()
+      return
+    }
+
+    timeUpFlushingRef.current = true
+    setSubmitPhase("syncing_answers")
+    void (async () => {
+      let timeoutId: number | undefined
+      try {
+        await Promise.race([
+          flushPending().catch(() => false),
+          new Promise<void>((resolve) => {
+            timeoutId = window.setTimeout(resolve, TIME_UP_FLUSH_TIMEOUT_MS)
+          }),
+        ])
+      } finally {
+        if (timeoutId !== undefined) window.clearTimeout(timeoutId)
+        timeUpFlushingRef.current = false
+      }
+      void queue.stop()
+      beginSubmit()
+    })()
+  }, [beginSubmit, cancelScheduledSave, flushPending, queue])
 
   useEffect(
     () =>
@@ -1139,7 +1178,8 @@ export function AttemptPlayer({
 
   useEffect(() => {
     function retryDeadlineSubmission() {
-      if (hasReachedDeadline.current) beginSubmit()
+      if (hasReachedDeadline.current && !timeUpFlushingRef.current)
+        beginSubmit()
     }
     window.addEventListener("online", retryDeadlineSubmission)
     return () => window.removeEventListener("online", retryDeadlineSubmission)

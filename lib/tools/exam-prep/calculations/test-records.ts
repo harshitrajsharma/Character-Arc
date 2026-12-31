@@ -331,8 +331,8 @@ function combineScopePercentages(
 }
 
 function calculateTargetPercentage(completed: number, target: number): number {
-  return target === 0
-    ? 100
+  return target <= 0
+    ? 0
     : roundToOneDecimal(Math.min(100, (completed / target) * 100))
 }
 

@@ -236,7 +236,10 @@ export function generateRecommendations(
               reason: isHighYield
                 ? "High-yield topic revision is overdue."
                 : "Scheduled revision is overdue.",
-              evidence: `Overdue by ${overdueDays} day${overdueDays !== 1 ? "s" : ""}`,
+              evidence:
+                overdueDays === 0
+                  ? "Overdue today"
+                  : `Overdue by ${overdueDays} day${overdueDays !== 1 ? "s" : ""}`,
               urgency: urgencyFromPriority(priority),
               stage: "revision",
               actionLabel: "Start Revision",

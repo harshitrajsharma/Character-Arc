@@ -57,9 +57,10 @@ function isAnswered(input: MarkResponseInput): boolean {
 }
 
 function setsEqual(left: string[], right: string[]): boolean {
-  if (left.length !== right.length) return false
-  const seen = new Set(right)
-  return left.every((key) => seen.has(key))
+  const leftSet = new Set(left)
+  const rightSet = new Set(right)
+  if (leftSet.size !== rightSet.size) return false
+  return [...leftSet].every((key) => rightSet.has(key))
 }
 
 /** Collapses whitespace and lowercases for forgiving short-answer compare. */

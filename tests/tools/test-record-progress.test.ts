@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  calculateChapterTestProgress,
   calculateTestScoreEvidence,
   calculateExpectedMarksEvidence,
   calculateSubjectTestProgress,
@@ -40,7 +41,7 @@ describe("TestRecord progress evidence", () => {
     })
   })
 
-  test("returns 100 when both test targets are disabled", () => {
+  test("returns 0 when both test targets are disabled", () => {
     const result = calculateSubjectTestProgress({
       chapterIds: ["chapter-1"],
       records: [],
@@ -51,9 +52,20 @@ describe("TestRecord progress evidence", () => {
       },
     })
 
-    expect(result.percentage).toBe(100)
+    expect(result.percentage).toBe(0)
     expect(result.completedRecords).toBe(0)
     expect(result.targetRecords).toBe(0)
+  })
+
+  test("returns 0 for chapter test progress when target is zero or negative", () => {
+    expect(
+      calculateChapterTestProgress([record("c1", 9, 10, "chapter-1")], 0)
+        .percentage
+    ).toBe(0)
+    expect(
+      calculateChapterTestProgress([record("c1", 9, 10, "chapter-1")], -1)
+        .percentage
+    ).toBe(0)
   })
 
   test("ignores invalid records and records for inactive chapters", () => {

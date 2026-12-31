@@ -645,6 +645,29 @@ describe("Recommendation engine", () => {
     expect(overdueRec!.urgency).toBe("warning")
   })
 
+  test("same-day overdue revision labels evidence as Overdue today", () => {
+    const twoHoursAgo = new Date(NOW.getTime() - 2 * 60 * 60 * 1000)
+    const input = makeInput({
+      chapters: [
+        makeChapter({
+          topics: [
+            makeTopic({
+              id: "t-same-day",
+              learningStatus: true,
+              nextRevision: twoHoursAgo,
+            }),
+          ],
+        }),
+      ],
+    })
+
+    const result = generateRecommendations(input)
+    const overdueRec = result.all.find((r) => r.type === "overdue-revision")
+    expect(overdueRec).toBeDefined()
+    expect(overdueRec!.evidence).toBe("Overdue today")
+    expect(overdueRec!.evidence).not.toBe("Overdue by 0 days")
+  })
+
   test("recommendation stage matches expected action", () => {
     const input = makeInput({
       chapters: [

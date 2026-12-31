@@ -501,7 +501,9 @@ describe("exam-level subject recommendations", () => {
     const completed = makeSubject({
       id: "completed",
       topics: [learnedTopic("complete-topic")],
-      progressPolicy: NO_TEST_POLICY,
+      progressPolicy: DEFAULT_TEST_POLICY,
+      chapterTestRecords: [makeTestRecord("completed-ch-test")],
+      subjectTestRecords: [makeTestRecord("completed-sub-test")],
     })
     const completeResult = generateExamSubjectRecommendations({
       subjects: [completed],

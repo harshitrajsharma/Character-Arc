@@ -6,7 +6,10 @@ import { z } from "zod"
 import { prisma } from "@/lib/prisma"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
-import { getMockTestsActionContext } from "@/lib/tools/definitions/mock-tests/action-context"
+import {
+  getMockTestsActionContext,
+  getMockTestsWriteContext,
+} from "@/lib/tools/definitions/mock-tests/action-context"
 import {
   countAllMatchingPracticeQuestions,
   createPracticeSession,
@@ -29,7 +32,7 @@ export async function createPracticeSessionAction(
 ) {
   try {
     const parsed = createSchema.parse(input)
-    const context = await getMockTestsActionContext(parsed.workspaceSlug)
+    const context = await getMockTestsWriteContext(parsed.workspaceSlug)
     const result = await prisma.$transaction((tx) =>
       createPracticeSession(tx, {
         workspaceId: context.workspaceId,
@@ -84,7 +87,7 @@ export async function submitPracticeCheckAction(
 ) {
   try {
     const parsed = checkSchema.parse(input)
-    const context = await getMockTestsActionContext(parsed.workspaceSlug)
+    const context = await getMockTestsWriteContext(parsed.workspaceSlug)
     const { pendingEvidence, ...publicResult } = await prisma.$transaction(
       (tx) =>
         submitPracticeCheck(tx, {
@@ -127,12 +130,13 @@ const retrySchema = z.object({
 export async function retryMissedPracticeSessionAction(
   input: z.input<typeof retrySchema>
 ) {
-  const title = input.sourceSessionTitle
-    ? `Retry Missed · ${input.sourceSessionTitle}`.slice(0, 160)
-    : `Retry Missed (${input.questionIds.length} Qs)`
+  const parsed = retrySchema.parse(input)
+  const title = parsed.sourceSessionTitle
+    ? `Retry Missed · ${parsed.sourceSessionTitle}`.slice(0, 160)
+    : `Retry Missed (${parsed.questionIds.length} Qs)`
   return createPracticeSessionAction({
-    workspaceSlug: input.workspaceSlug,
+    workspaceSlug: parsed.workspaceSlug,
     title,
-    questionIds: input.questionIds,
+    questionIds: parsed.questionIds,
   })
 }
