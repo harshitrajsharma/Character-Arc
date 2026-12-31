@@ -307,7 +307,7 @@ export function StudyTimelineCard({
             </div>
             <p className="text-xs text-muted-foreground tabular-nums">
               {consistencyPct}% consistency · {streaks.totalActiveDays} active
-              this year
+              in past year
             </p>
           </div>
 

@@ -868,15 +868,16 @@ describe("Practice Room services & core.mock-tests@1.11.0 contract", () => {
         findMany: async ({
           where,
         }: {
-          where: { allowAgentAccess?: boolean; id: { in: string[] } }
+          where: { allowAgentAccess?: boolean; id?: { in: string[] } }
         }) => {
+          if (!where.id?.in) return []
           const rows = [
             { id: TOPIC_PUBLIC, title: "Deadlocks", allowAgentAccess: true },
             { id: TOPIC_HIDDEN, title: "Secret Topic", allowAgentAccess: false },
           ]
           return rows.filter(
             (r) =>
-              where.id.in.includes(r.id) &&
+              where.id!.in.includes(r.id) &&
               (!where.allowAgentAccess || r.allowAgentAccess)
           )
         },

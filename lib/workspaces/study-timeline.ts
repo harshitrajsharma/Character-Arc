@@ -146,49 +146,60 @@ async function fetchActiveDateKeys(
 ): Promise<string[]> {
   const since365 = new Date(args.now.getTime() - 365 * 86_400_000)
 
-  const [evRows, practiceRows, attemptRows, recordRows] = await Promise.all([
-    db.progressEvidence.findMany({
-      where: {
-        workspaceId: args.workspaceId,
-        userId: args.userId,
-        sourceType: EvidenceSourceType.STUDY_ACTIVITY,
-        evidenceKey: { in: [...EXAM_PREP_TIMELINE_KEYS] },
-        occurredAt: { gte: since365 },
-      },
-      select: { occurredAt: true },
-    }),
-    db.questionPracticeLog.findMany({
-      where: {
-        workspaceId: args.workspaceId,
-        userId: args.userId,
-        occurredAt: { gte: since365 },
-      },
-      select: { occurredAt: true },
-    }),
-    db.attempt.findMany({
-      where: {
-        workspaceId: args.workspaceId,
-        userId: args.userId,
-        status: { in: ["SUBMITTED", "EVALUATED"] },
-        OR: [
-          { submittedAt: { gte: since365 } },
-          { evaluatedAt: { gte: since365 } },
-        ],
-      },
-      select: { submittedAt: true, evaluatedAt: true },
-    }),
-    db.testRecord.findMany({
-      where: {
-        workspaceId: args.workspaceId,
-        userId: args.userId,
-        OR: [
-          { attemptedAt: { gte: since365 } },
-          { createdAt: { gte: since365 } },
-        ],
-      },
-      select: { attemptedAt: true, createdAt: true },
-    }),
-  ])
+  const [evRows, practiceRows, attemptRows, recordRows, topicRows] =
+    await Promise.all([
+      db.progressEvidence.findMany({
+        where: {
+          workspaceId: args.workspaceId,
+          userId: args.userId,
+          sourceType: EvidenceSourceType.STUDY_ACTIVITY,
+          evidenceKey: { in: [...EXAM_PREP_TIMELINE_KEYS] },
+          occurredAt: { gte: since365 },
+        },
+        select: { occurredAt: true },
+      }),
+      db.questionPracticeLog.findMany({
+        where: {
+          workspaceId: args.workspaceId,
+          userId: args.userId,
+          occurredAt: { gte: since365 },
+        },
+        select: { occurredAt: true },
+      }),
+      db.attempt.findMany({
+        where: {
+          workspaceId: args.workspaceId,
+          userId: args.userId,
+          status: { in: ["SUBMITTED", "EVALUATED"] },
+          OR: [
+            { submittedAt: { gte: since365 } },
+            { evaluatedAt: { gte: since365 } },
+          ],
+        },
+        select: { submittedAt: true, evaluatedAt: true },
+      }),
+      db.testRecord.findMany({
+        where: {
+          workspaceId: args.workspaceId,
+          userId: args.userId,
+          OR: [
+            { attemptedAt: { gte: since365 } },
+            { createdAt: { gte: since365 } },
+          ],
+        },
+        select: { attemptedAt: true, createdAt: true },
+      }),
+      db.block.findMany({
+        where: {
+          workspaceId: args.workspaceId,
+          status: BlockStatus.ACTIVE,
+          archivedAt: null,
+          blockType: { key: "exam-prep.topic" },
+          updatedAt: { gte: since365 },
+        },
+        select: { properties: true, updatedAt: true },
+      }),
+    ])
 
   const keys = new Set<string>()
   for (const row of evRows) {
@@ -205,6 +216,15 @@ async function fetchActiveDateKeys(
     keys.add(
       formatDateInTimeZone(row.attemptedAt ?? row.createdAt, args.timeZone)
     )
+  }
+  for (const topic of topicRows) {
+    const props = asRecord(topic.properties)
+    const learned = props.learningStatus === true
+    const rev = Number(props.revisionCount ?? 0)
+    const prac = Number(props.practiceCount ?? 0)
+    const test = Number(props.testCount ?? 0)
+    if (!learned && rev <= 0 && prac <= 0 && test <= 0) continue
+    keys.add(formatDateInTimeZone(topic.updatedAt, args.timeZone))
   }
   return [...keys].filter(Boolean)
 }

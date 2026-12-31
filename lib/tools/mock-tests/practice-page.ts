@@ -35,7 +35,7 @@ export async function getPracticeHubData(workspaceSlug: string) {
       workspaceId: context.workspaceId,
       workspaceSlug: context.workspaceSlug,
       userId: context.userId,
-      limit: 40,
+      limit: 100,
     }),
     getPracticeInsights(prisma, {
       workspaceId: context.workspaceId,

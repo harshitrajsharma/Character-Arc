@@ -150,7 +150,7 @@ describe("study timeline pure helpers", () => {
     )
     expect(html).toContain("Study Timeline")
     expect(html).toContain("1 / 28 days")
-    expect(html).toContain("4% consistency · 12 active this year")
+    expect(html).toContain("4% consistency · 12 active in past year")
     expect(html).toContain("Active today")
     expect(html).toContain("December 2026")
     expect(html).toContain("December 28, 2026")
@@ -221,14 +221,25 @@ function createTimelineDbStub(args: {
       findMany: async () => [],
     },
     block: {
-      findMany: async (query: { where?: { id?: { in?: string[] } } }) => {
+      findMany: async (query: {
+        where?: {
+          id?: { in?: string[] }
+          updatedAt?: { gte?: Date; lte?: Date }
+        }
+      }) => {
         if (query.where?.id?.in) {
           const ids = new Set(query.where.id.in)
           return args.fallbackTopics
             .filter((topic) => ids.has(topic.id))
             .map((topic) => ({ id: topic.id, title: topic.title }))
         }
-        return args.fallbackTopics
+        const gte = query.where?.updatedAt?.gte
+        const lte = query.where?.updatedAt?.lte
+        return args.fallbackTopics.filter((topic) => {
+          if (gte && topic.updatedAt < gte) return false
+          if (lte && topic.updatedAt > lte) return false
+          return true
+        })
       },
     },
     blockRelation: {
@@ -416,5 +427,80 @@ describe("getStudyTimelineData fallback deduplication and append-only retention"
       numericValue: 1,
       occurredAt: new Date("2026-12-29T09:00:00.000Z"),
     })
+  })
+
+  test("counts legacy December fallback topics toward streaks when viewing January of the next year", async () => {
+    const db = createTimelineDbStub({
+      evidenceRows: [
+        {
+          id: "rev-jan-01",
+          blockId: "topic-c",
+          evidenceKey: "exam-prep.revision",
+          numericValue: 1,
+          properties: {
+            topicTitle: "Graphs",
+            stage: "revision",
+            delta: 1,
+          },
+          occurredAt: new Date("2027-01-01T08:00:00.000Z"),
+        },
+      ],
+      fallbackTopics: [
+        {
+          id: "topic-legacy-dec-30",
+          title: "Paging",
+          properties: { learningStatus: true, revisionCount: 0 },
+          updatedAt: new Date("2026-12-30T10:00:00.000Z"),
+        },
+        {
+          id: "topic-legacy-dec-31",
+          title: "Deadlocks",
+          properties: { learningStatus: false, practiceCount: 1 },
+          updatedAt: new Date("2026-12-31T10:00:00.000Z"),
+        },
+        {
+          id: "topic-empty-dec-29",
+          title: "Empty Topic",
+          properties: {
+            learningStatus: false,
+            revisionCount: 0,
+            practiceCount: 0,
+            testCount: 0,
+          },
+          updatedAt: new Date("2026-12-29T10:00:00.000Z"),
+        },
+      ],
+    })
+
+    const now = new Date("2027-01-01T12:00:00.000Z")
+    const [decData, janData] = await Promise.all([
+      getStudyTimelineData(db, {
+        workspaceId: "ws-1",
+        workspaceSlug: "demo-ws",
+        userId: "user-1",
+        timeZone: "UTC",
+        year: 2026,
+        month: 12,
+        examDateKeys: [],
+        now,
+      }),
+      getStudyTimelineData(db, {
+        workspaceId: "ws-1",
+        workspaceSlug: "demo-ws",
+        userId: "user-1",
+        timeZone: "UTC",
+        year: 2027,
+        month: 1,
+        examDateKeys: [],
+        now,
+      }),
+    ])
+
+    expect(decData.streaks).toEqual({
+      totalActiveDays: 3,
+      currentStreak: 3,
+      maxStreak: 3,
+    })
+    expect(janData.streaks).toEqual(decData.streaks)
   })
 })

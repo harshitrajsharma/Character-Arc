@@ -766,7 +766,7 @@ export async function listPracticeSessions(
     limit?: number
   }
 ): Promise<PracticeSessionSummary[]> {
-  const limit = Math.max(1, Math.min(50, args.limit ?? 20))
+  const limit = Math.max(1, Math.min(100, args.limit ?? 20))
   const sessions = await tx.practiceSession.findMany({
     where: {
       workspaceId: args.workspaceId,
