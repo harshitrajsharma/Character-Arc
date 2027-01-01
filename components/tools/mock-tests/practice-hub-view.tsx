@@ -174,6 +174,7 @@ export function PracticeHubView({
   availableTags,
   blockOptions,
   totalQuestionCount,
+  initialTab,
 }: {
   workspaceSlug: string
   activeSessions: PracticeSessionSummary[]
@@ -190,11 +191,28 @@ export function PracticeHubView({
   availableTags: Array<{ tag: string; count: number }>
   blockOptions: PracticeFilterBlockOption[]
   totalQuestionCount: number
+  initialTab?: PracticeTab
 }) {
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<PracticeTab>(() =>
-    activeSessions.length > 0 ? "ready" : "builder"
+  const defaultTab: PracticeTab =
+    initialTab ?? (activeSessions.length > 0 ? "ready" : "builder")
+  const [activeTab, setActiveTab] = useState<PracticeTab>(defaultTab)
+  const [prevInitialTab, setPrevInitialTab] = useState<PracticeTab | undefined>(
+    initialTab
   )
+  if (initialTab !== prevInitialTab) {
+    setPrevInitialTab(initialTab)
+    setActiveTab(
+      initialTab ?? (activeSessions.length > 0 ? "ready" : "builder")
+    )
+  }
+
+  function handleTabChange(nextTab: PracticeTab) {
+    setActiveTab(nextTab)
+    const base = workspaceRoutes.mockTests.practice(workspaceSlug)
+    const nextUrl = nextTab === "ready" ? base : `${base}?tab=${nextTab}`
+    router.replace(nextUrl, { scroll: false })
+  }
   const [historySearch, setHistorySearch] = useState("")
   const [historySource, setHistorySource] = useState<HistorySourceFilter>("ALL")
   const [historySort, setHistorySort] = useState<HistorySort>("newest")
@@ -412,7 +430,7 @@ export function PracticeHubView({
   }
 
   function openHistoryTab() {
-    setActiveTab("history")
+    handleTabChange("history")
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" })
     }
@@ -520,7 +538,7 @@ export function PracticeHubView({
 
       <Tabs
         value={activeTab}
-        onValueChange={(value) => setActiveTab(value as PracticeTab)}
+        onValueChange={(value) => handleTabChange(value as PracticeTab)}
         className="gap-5"
       >
         <TabsList
@@ -576,7 +594,7 @@ export function PracticeHubView({
                       </EmptyHeader>
                       <Button
                         type="button"
-                        onClick={() => setActiveTab("builder")}
+                        onClick={() => handleTabChange("builder")}
                         className="h-10 rounded-full"
                       >
                         Open Custom Builder
@@ -1350,7 +1368,7 @@ export function PracticeHubView({
                 <Button
                   type="button"
                   onClick={() =>
-                    setActiveTab(
+                    handleTabChange(
                       activeSessions.length > 0 ? "ready" : "builder"
                     )
                   }

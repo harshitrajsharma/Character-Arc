@@ -17,6 +17,7 @@ import {
   FileCheckIcon,
   HistoryIcon,
   LibraryIcon,
+  ListChecksIcon,
   Loader2Icon,
   SparklesIcon,
   TargetIcon,
@@ -350,11 +351,19 @@ export function NavbarSearch({ memberships }: NavbarSearchProps) {
             : []),
           {
             key: "attempt-history",
-            label: "Attempt history",
+            label: "Assessment history",
             description: "Your test attempts and results",
             category: "Navigation",
             href: `${workspaceRoutes.mockTests.home(primarySlug)}?tab=attempts`,
             icon: HistoryIcon,
+          },
+          {
+            key: "practice-history",
+            label: "Practice history",
+            description: "Completed Practice Room drills and scores",
+            category: "Navigation",
+            href: `${workspaceRoutes.mockTests.practice(primarySlug)}?tab=history`,
+            icon: ListChecksIcon,
           }
         )
       if (canCreate && keys.includes("core.exam-prep"))

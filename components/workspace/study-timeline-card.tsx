@@ -531,7 +531,7 @@ export function StudyTimelineCard({
             )}
           </div>
 
-          {/* Activity feed (native page scroll on mobile, capped pane on desktop) */}
+          {/* Activity feed (native page scroll on mobile, fills calendar height on desktop) */}
           {visibleEvents.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-4 py-8 text-center sm:py-10">
               <CalendarDaysIcon
@@ -548,7 +548,8 @@ export function StudyTimelineCard({
               </p>
             </div>
           ) : (
-            <ul className="space-y-2 lg:max-h-[380px] lg:overflow-y-auto lg:pr-1">
+            <div className="lg:relative lg:min-h-0 lg:flex-1">
+              <ul className="space-y-2 lg:absolute lg:inset-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-1">
               {visibleEvents.map((event) => {
                 const meta = STAGE_META[event.kind]
                 const Icon = meta.icon
@@ -615,7 +616,8 @@ export function StudyTimelineCard({
                   </li>
                 )
               })}
-            </ul>
+              </ul>
+            </div>
           )}
         </div>
       </div>

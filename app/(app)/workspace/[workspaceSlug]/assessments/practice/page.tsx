@@ -8,12 +8,28 @@ import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 export const metadata: Metadata = { title: "Practice Room — Assessments" }
 export const dynamic = "force-dynamic"
 
+function parsePracticeTab(
+  raw: string | string[] | undefined
+): "ready" | "builder" | "history" | undefined {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  if (value === "ready" || value === "builder" || value === "history") {
+    return value
+  }
+  return undefined
+}
+
 export default async function PracticeHubPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ workspaceSlug: string }>
+  searchParams: Promise<{ tab?: string | string[] }>
 }) {
-  const { workspaceSlug } = await params
+  const [{ workspaceSlug }, resolvedSearchParams] = await Promise.all([
+    params,
+    searchParams,
+  ])
+  const initialTab = parsePracticeTab(resolvedSearchParams.tab)
   const data = await getPracticeHubData(workspaceSlug)
 
   return (
@@ -43,6 +59,7 @@ export default async function PracticeHubPage({
         availableTags={data.availableTags}
         blockOptions={data.blockOptions}
         totalQuestionCount={data.totalQuestionCount}
+        initialTab={initialTab}
       />
     </main>
   )
