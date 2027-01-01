@@ -61,6 +61,9 @@ describe("redesigned public landing page", () => {
     expect(html).toContain(`href="${ASK_AI_LINKS.claude}"`)
     expect(html).toContain(`href="${ASK_AI_LINKS.perplexity}"`)
     expect(html).toContain("Gemini")
+    expect(html).toContain('aria-label="Preview Character Arc screens"')
+    expect(html).toContain("Home &amp; Timeline")
+    expect(html).toContain("Mastery Matrix")
     expect(html).toContain("Copy prompt")
 
     // Public llms.txt & skill links
@@ -112,7 +115,11 @@ describe("redesigned public landing page", () => {
     expect(html).toContain('id="workflow"')
     expect(html).toContain("Create your free workspace")
     expect(html).toContain("Connect your AI app once")
-    expect(html).toContain("Chat to plan, open the app to track &amp; test")
+    expect(html).toContain("Chat to plan, open to practice &amp; test")
+    expect(html).toContain("Shared subjects synced")
+    expect(html).toContain("characterarc.xyz/api/mcp")
+    expect(html).toContain("Syllabus &amp; streak updated")
+    expect(html).toContain("15Q Practice drill ready")
 
     // No broken anchor or hardcoded hex color in landing markup
     expect(html).not.toContain("#agents")

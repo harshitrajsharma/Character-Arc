@@ -22,7 +22,7 @@ export const ASK_AI_LINKS = {
 } as const
 
 const pillClassName =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-border bg-background px-4 py-2 text-sm font-medium text-foreground transition outline-none hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
+  "inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium whitespace-nowrap text-foreground transition outline-none hover:border-brand-neon-line/70 hover:bg-muted/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40 sm:text-sm sm:min-h-10 sm:px-3.5"
 
 export function LandingAskAi() {
   const [geminiNotice, setGeminiNotice] = useState<string | null>(null)
@@ -68,13 +68,13 @@ export function LandingAskAi() {
   return (
     <div
       id="ask-ai"
-      className="mx-auto mt-8 w-full max-w-2xl scroll-mt-24 rounded-2xl border border-border bg-card/60 p-5 text-center sm:mt-10 sm:p-6"
+      className="mx-auto mt-7 w-full max-w-4xl scroll-mt-24 text-center sm:mt-8"
     >
-      <p className="text-sm font-medium text-muted-foreground">
+      <p className="text-xs font-medium text-muted-foreground sm:text-sm">
         Not sure how it fits your exam? Ask the AI app you already use
       </p>
 
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
         <a
           href={ASK_AI_LINKS.chatgpt}
           target="_blank"

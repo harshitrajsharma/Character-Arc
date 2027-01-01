@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils"
 const LOOP_STAGES = [
   {
     key: "learn",
+    step: "01",
     label: "Learn",
     detail: "Shared syllabus & topics",
     href: "#step-02",
@@ -22,6 +23,7 @@ const LOOP_STAGES = [
   },
   {
     key: "revise",
+    step: "02",
     label: "Revise",
     detail: "Standard & High Yield reps",
     href: "#step-02",
@@ -30,6 +32,7 @@ const LOOP_STAGES = [
   },
   {
     key: "practice",
+    step: "03",
     label: "Practice",
     detail: "Instant untimed drills",
     href: "#step-04",
@@ -39,6 +42,7 @@ const LOOP_STAGES = [
   },
   {
     key: "test",
+    step: "04",
     label: "Test",
     detail: "CBT mocks & mastery matrix",
     href: "#step-05",
@@ -59,65 +63,62 @@ const STEP_ANCHORS = [
 
 export function LandingLoopStrip() {
   return (
-    <div className="mt-12 rounded-2xl border border-border bg-card/80 p-5 shadow-xs backdrop-blur-xs sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
+    <div className="mt-12 overflow-hidden rounded-2xl border border-border bg-card/80 p-5 shadow-xs backdrop-blur-xs sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-4">
         <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-foreground">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-neon-line bg-brand-neon-soft px-3 py-1 text-brand-neon-ink">
-            <LayersIcon className="size-3.5" aria-hidden="true" />
+            <LayersIcon className="size-3.5 shrink-0" aria-hidden="true" />
             Multi-exam shared subjects
           </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-violet-line bg-brand-violet-soft px-3 py-1 text-brand-violet-ink">
-            <LibraryIcon className="size-3.5" aria-hidden="true" />
+            <LibraryIcon className="size-3.5 shrink-0" aria-hidden="true" />
             1 reusable Question Bank
           </span>
         </div>
         <p className="text-xs text-muted-foreground">
-          Every stage feeds straight into the next
+          Every stage feeds the next
         </p>
       </div>
 
-      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr] lg:items-center lg:gap-2">
-        {LOOP_STAGES.map((stage, idx) => (
-          <div
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {LOOP_STAGES.map((stage) => (
+          <Link
             key={stage.key}
-            className="contents"
+            href={stage.href}
+            className="group flex min-w-0 flex-col gap-2.5 rounded-xl border border-border bg-background/80 p-3.5 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:border-brand-neon-line [@media(hover:hover)]:hover:shadow-xs"
           >
-            <Link
-              href={stage.href}
-              className={cn(
-                "group flex items-center gap-3 rounded-xl border border-border bg-background/80 p-3.5 transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:border-brand-neon-line [@media(hover:hover)]:hover:shadow-xs"
-              )}
-            >
-              <span
-                className={cn(
-                  "flex size-9 shrink-0 items-center justify-center rounded-lg border",
-                  stage.accentClass
-                )}
-              >
-                <stage.icon className="size-4" aria-hidden="true" />
-              </span>
-              <span className="min-w-0">
-                <span className="block font-heading text-sm font-semibold text-foreground">
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className={cn(
+                    "flex size-8 shrink-0 items-center justify-center rounded-lg border",
+                    stage.accentClass
+                  )}
+                >
+                  <stage.icon className="size-4" aria-hidden="true" />
+                </span>
+                <span className="truncate font-heading text-sm font-semibold text-foreground">
                   {stage.label}
                 </span>
-                <span className="block truncate text-xs text-muted-foreground">
-                  {stage.detail}
-                </span>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[11px] font-medium text-muted-foreground">
+                {stage.step}
+                <ArrowRightIcon
+                  aria-hidden="true"
+                  className="size-3 text-brand-neon-ink opacity-0 transition-all duration-200 group-focus-visible:opacity-100 [@media(hover:hover)]:group-hover:translate-x-0.5 [@media(hover:hover)]:group-hover:opacity-100"
+                />
               </span>
-            </Link>
-            {idx < LOOP_STAGES.length - 1 ? (
-              <ArrowRightIcon
-                aria-hidden="true"
-                className="hidden size-4 shrink-0 text-muted-foreground/60 lg:block"
-              />
-            ) : null}
-          </div>
+            </div>
+            <span className="truncate text-xs text-muted-foreground">
+              {stage.detail}
+            </span>
+          </Link>
         ))}
       </div>
 
       <nav
         aria-label="Walkthrough steps"
-        className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/70 pt-4"
+        className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3.5"
       >
         <span className="mr-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
           Jump to:

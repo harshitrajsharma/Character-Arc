@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 export interface LandingScreenshotItem {
   stepId: string
   routeLabel: string
+  stageTag: string
   lightSrc?: string
   darkSrc: string
   expectedPath: string
@@ -23,6 +24,7 @@ export const LANDING_SCREENSHOTS: readonly LandingScreenshotItem[] = [
   {
     stepId: "step-01",
     routeLabel: "characterarc.xyz/workspace",
+    stageTag: "Multi-exam sync",
     lightSrc: "/landing/01-workspace-dashboard-light.png",
     darkSrc: "/landing/01-workspace-dashboard-dark.png",
     expectedPath:
@@ -40,6 +42,7 @@ export const LANDING_SCREENSHOTS: readonly LandingScreenshotItem[] = [
   {
     stepId: "step-02",
     routeLabel: "characterarc.xyz/exams/ibps-po",
+    stageTag: "Shared syllabus",
     lightSrc: "/landing/02-subject-syllabus-light.png",
     darkSrc: "/landing/02-subject-syllabus-dark.png",
     expectedPath: "public/landing/02-subject-syllabus-{light,dark}.png",
@@ -56,6 +59,7 @@ export const LANDING_SCREENSHOTS: readonly LandingScreenshotItem[] = [
   {
     stepId: "step-03",
     routeLabel: "characterarc.xyz/assessments/questions",
+    stageTag: "KaTeX + SVG/Mermaid",
     lightSrc: "/landing/03-question-bank-light.png",
     darkSrc: "/landing/03-question-bank-dark.png",
     expectedPath: "public/landing/03-question-bank-{light,dark}.png",
@@ -73,6 +77,7 @@ export const LANDING_SCREENSHOTS: readonly LandingScreenshotItem[] = [
   {
     stepId: "step-04",
     routeLabel: "characterarc.xyz/assessments/practice",
+    stageTag: "0ms instant check",
     lightSrc: "/landing/04-practice-room-light.png",
     darkSrc: "/landing/04-practice-room-dark.png",
     expectedPath: "public/landing/04-practice-room-{light,dark}.png",
@@ -89,6 +94,7 @@ export const LANDING_SCREENSHOTS: readonly LandingScreenshotItem[] = [
   {
     stepId: "step-05",
     routeLabel: "characterarc.xyz/assessments/cbt",
+    stageTag: "TCS iON CBT",
     lightSrc: "/landing/05-cbt-exam-room-light.png",
     darkSrc: "/landing/05-cbt-exam-room-dark.png",
     expectedPath: "public/landing/05-cbt-exam-room-{light,dark}.png",
@@ -105,6 +111,7 @@ export const LANDING_SCREENSHOTS: readonly LandingScreenshotItem[] = [
   {
     stepId: "step-06",
     routeLabel: "characterarc.xyz/assessments/analysis",
+    stageTag: "Retake matrix",
     lightSrc: "/landing/06-attempt-analysis-light.png",
     darkSrc: "/landing/06-attempt-analysis-dark.png",
     expectedPath: "public/landing/06-attempt-analysis-{light,dark}.png",
@@ -187,15 +194,20 @@ export function LandingFeatureWalkthrough() {
                     <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition-[transform,box-shadow] duration-300 [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:shadow-md">
                       <div
                         aria-hidden="true"
-                        className="flex items-center gap-2 border-b border-border/70 bg-muted/40 px-3.5 py-2"
+                        className="flex items-center justify-between gap-3 border-b border-border/70 bg-muted/40 px-3.5 py-2"
                       >
-                        <div className="flex items-center gap-1.5">
-                          <span className="size-2.5 rounded-full bg-muted-foreground/25" />
-                          <span className="size-2.5 rounded-full bg-muted-foreground/25" />
-                          <span className="size-2.5 rounded-full bg-muted-foreground/25" />
+                        <div className="flex min-w-0 items-center gap-2">
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="size-2.5 rounded-full bg-muted-foreground/25" />
+                            <span className="size-2.5 rounded-full bg-muted-foreground/25" />
+                            <span className="size-2.5 rounded-full bg-muted-foreground/25" />
+                          </div>
+                          <span className="ml-2 truncate rounded-md border border-border/60 bg-background/70 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                            {feature.routeLabel}
+                          </span>
                         </div>
-                        <span className="ml-2 truncate rounded-md border border-border/60 bg-background/70 px-2.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                          {feature.routeLabel}
+                        <span className="hidden shrink-0 items-center rounded-full border border-border bg-background/80 px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
+                          {feature.stageTag}
                         </span>
                       </div>
 

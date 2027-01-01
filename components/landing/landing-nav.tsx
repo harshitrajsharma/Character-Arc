@@ -9,7 +9,7 @@ import { LandingContainer } from "@/components/landing/primitives"
 
 export function LandingNav() {
   return (
-    <header className="sticky top-0 z-40 border-b border-border/60 bg-transparent backdrop-blur-xl">
+    <header className="sticky top-0 z-40 border-b border-border/70 bg-background/80 backdrop-blur-xl">
       <LandingContainer className="flex h-18 items-center justify-between gap-4">
         <Link
           href="/"
