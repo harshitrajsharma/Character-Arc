@@ -21,7 +21,7 @@ const steps = [
   {
     title: "Chat to plan, open the app to track & test",
     description:
-      "Your AI handles syllabus updates and mock test creation; you open Character Arc to see progress and take timed CBT exams.",
+      "Your AI updates your syllabus, adds questions, and queues drills or mock tests; you open Character Arc to track progress, drill in the Practice Room, and take timed CBT exams as one loop.",
     icon: MessageSquareTextIcon,
   },
 ] as const

@@ -23,6 +23,9 @@ describe("redesigned public landing page", () => {
       absolute: "Character Arc — AI-First Exam Prep & CBT Mock Tests",
     })
     expect(metadata.description).toContain("TCS iON")
+    expect(metadata.description).toContain("Question Bank")
+    expect(metadata.description).toContain("Practice Room")
+    expect(metadata.description).toContain("Attempt Mastery Matrix")
     expect(metadata.description).toContain("no API keys")
   })
 
@@ -65,27 +68,42 @@ describe("redesigned public landing page", () => {
     expect(html).toContain('href="/skills/exam-prep-coach.md"')
     expect(html).toContain('href="/skills/mock-test-builder.md"')
 
-    // Real-screenshot walkthrough with theme-aware light/dark PNGs
+    // Real-screenshot walkthrough with full Learn → Revise → Practice → Test loop & Attempt Mastery Matrix
     expect(html).toContain('id="product"')
-    expect(LANDING_SCREENSHOTS).toHaveLength(4)
+    expect(html).toContain("Learn → Revise → Practice → Test")
+    expect(html).toContain("Multi-exam shared subjects")
+    expect(html).toContain("1 reusable Question Bank")
+    expect(html).toContain("shared subjects synced automatically")
+    expect(html).toContain("Study Timeline heatmap")
+    expect(html).toContain("Question Bank")
+    expect(html).toContain("Practice Room")
+    expect(html).toContain("Attempt Mastery Matrix")
+    expect(html).toContain("Persistent gap")
+    expect(html).toContain('href="#step-01"')
+    expect(html).toContain('href="#step-06"')
+    expect(html).toContain('id="step-01"')
+    expect(html).toContain('id="step-06"')
+    expect(LANDING_SCREENSHOTS).toHaveLength(6)
     for (const shot of LANDING_SCREENSHOTS) {
       expect(html).toContain(escapeHtml(shot.title))
-      const lightDiskPath = join(
-        process.cwd(),
-        "public",
-        shot.lightSrc.replace(/^\//, "")
-      )
       const darkDiskPath = join(
         process.cwd(),
         "public",
         shot.darkSrc.replace(/^\//, "")
       )
-      expect(existsSync(lightDiskPath)).toBe(true)
       expect(existsSync(darkDiskPath)).toBe(true)
-      expect(statSync(lightDiskPath).size).toBeGreaterThan(0)
       expect(statSync(darkDiskPath).size).toBeGreaterThan(0)
-      expect(html).toContain(`src="${shot.lightSrc}"`)
       expect(html).toContain(`src="${shot.darkSrc}"`)
+      if (shot.lightSrc) {
+        const lightDiskPath = join(
+          process.cwd(),
+          "public",
+          shot.lightSrc.replace(/^\//, "")
+        )
+        expect(existsSync(lightDiskPath)).toBe(true)
+        expect(statSync(lightDiskPath).size).toBeGreaterThan(0)
+        expect(html).toContain(`src="${shot.lightSrc}"`)
+      }
     }
     expect(html).toContain("dark:hidden")
     expect(html).toContain("dark:block")
@@ -107,6 +125,7 @@ describe("redesigned public landing page", () => {
     for (const file of files) {
       const content = readFileSync(join(dir, file), "utf8")
       expect(content).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+      expect(content).not.toMatch(/\brgba?\(/i)
     }
   })
 })

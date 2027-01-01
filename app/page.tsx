@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     absolute: "Character Arc — AI-First Exam Prep & CBT Mock Tests",
   },
   description:
-    "Free exam preparation workspace and TCS iON–style CBT mock exam room for Indian competitive exams. Chat with ChatGPT, Claude, or Gemini to track your syllabus, log revisions, and launch mock tests — no API keys needed.",
+    "Free exam preparation workspace and TCS iON–style CBT mock exam room for Indian competitive exams. Chat with ChatGPT, Claude, or Gemini to run your full Learn → Revise → Practice → Test loop with shared multi-exam subjects, a reusable Question Bank, Practice Room, and Attempt Mastery Matrix — no API keys needed.",
 }
 
 export default async function HomePage() {
