@@ -18,15 +18,19 @@ import {
   PlayIcon,
   RotateCcwIcon,
   SparklesIcon,
+  StarIcon,
+  TargetIcon,
   TrophyIcon,
+  Undo2Icon,
   XCircleIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
+import { highYieldBadgeClass } from "@/components/tools/exam-prep/subjects/shared-styles"
+import { TopicProgressStepper } from "@/components/tools/exam-prep/subjects/syllabus/topic-progress-stepper"
 import {
   Sheet,
   SheetBody,
@@ -142,7 +146,7 @@ export function PracticeRunner({
   const [checking, startCheck] = useTransition()
   const [retrying, startRetry] = useTransition()
   const [syncedTopics, setSyncedTopics] = useState<
-    Array<SyncedPracticeTopic & { included: boolean; saving?: boolean }>
+    Array<SyncedPracticeTopic & { autoIncremented: boolean; saving?: boolean }>
   >([])
   const feedbackRef = useRef<HTMLDivElement | null>(null)
   const justCheckedIdRef = useRef<string | null>(null)
@@ -365,7 +369,7 @@ export function PracticeRunner({
             setSyncedTopics(
               result.syncedPracticeTopics.map((topic) => ({
                 ...topic,
-                included: true,
+                autoIncremented: true,
               }))
             )
           }
@@ -426,31 +430,28 @@ export function PracticeRunner({
         setSyncedTopics(
           result.syncedPracticeTopics.map((topic) => ({
             ...topic,
-            included: true,
+            autoIncremented: true,
           }))
         )
       }
     })
   }
 
-  async function handleToggleSyncedTopic(blockId: string) {
+  async function handleStepSyncedTopic(blockId: string, nextCount: number) {
     const target = syncedTopics.find((t) => t.blockId === blockId)
-    if (!target || target.saving) return
-    const nextIncluded = !target.included
-    const delta: -1 | 1 = nextIncluded ? 1 : -1
-    const optimisticCount = Math.max(
-      0,
-      Math.min(5, target.practiceCount + delta)
-    )
+    if (!target || target.saving || !target.autoIncremented) return
+    const maxCount = Math.min(5, target.previousCount + 1)
+    if (
+      nextCount === target.practiceCount ||
+      (nextCount !== target.previousCount && nextCount !== maxCount)
+    ) {
+      return
+    }
+    const delta: -1 | 1 = nextCount < target.practiceCount ? -1 : 1
     setSyncedTopics((current) =>
       current.map((t) =>
         t.blockId === blockId
-          ? {
-              ...t,
-              included: nextIncluded,
-              practiceCount: optimisticCount,
-              saving: true,
-            }
+          ? { ...t, practiceCount: nextCount, saving: true }
           : t
       )
     )
@@ -474,12 +475,7 @@ export function PracticeRunner({
       setSyncedTopics((current) =>
         current.map((t) =>
           t.blockId === blockId
-            ? {
-                ...t,
-                included: target.included,
-                practiceCount: target.practiceCount,
-                saving: false,
-              }
+            ? { ...t, practiceCount: target.practiceCount, saving: false }
             : t
         )
       )
@@ -487,6 +483,73 @@ export function PracticeRunner({
         error instanceof Error
           ? error.message
           : "Could not update syllabus practice rep."
+      )
+    }
+  }
+
+  async function handleBulkToggleSyncedTopics(delta: -1 | 1) {
+    const candidates = syncedTopics.filter((topic) => {
+      if (!topic.autoIncremented || topic.saving) return false
+      const maxCount = Math.min(5, topic.previousCount + 1)
+      return delta === -1
+        ? topic.practiceCount > topic.previousCount
+        : topic.practiceCount < maxCount
+    })
+    if (candidates.length === 0) return
+
+    const candidateIds = new Set(candidates.map((t) => t.blockId))
+    const prevById = new Map(
+      candidates.map((t) => [t.blockId, t.practiceCount])
+    )
+    setSyncedTopics((current) =>
+      current.map((t) => {
+        if (!candidateIds.has(t.blockId)) return t
+        const nextCount =
+          delta === -1
+            ? t.previousCount
+            : Math.min(5, t.previousCount + 1)
+        return { ...t, practiceCount: nextCount, saving: true }
+      })
+    )
+
+    const results = await Promise.allSettled(
+      candidates.map(async (topic) => {
+        const res = await togglePracticeTopicSyncAction({
+          workspaceSlug,
+          blockId: topic.blockId,
+          delta,
+        })
+        if (!res.ok) throw new Error(res.message)
+        return res
+      })
+    )
+
+    let failedCount = 0
+    const confirmedById = new Map<string, number>()
+    results.forEach((outcome, index) => {
+      const id = candidates[index].blockId
+      if (outcome.status === "fulfilled") {
+        confirmedById.set(id, outcome.value.practiceCount)
+      } else {
+        failedCount += 1
+      }
+    })
+
+    setSyncedTopics((current) =>
+      current.map((t) => {
+        if (!candidateIds.has(t.blockId)) return t
+        const confirmed = confirmedById.get(t.blockId)
+        return {
+          ...t,
+          practiceCount: confirmed ?? prevById.get(t.blockId) ?? t.practiceCount,
+          saving: false,
+        }
+      })
+    )
+
+    if (failedCount > 0) {
+      toast.error(
+        `Could not update ${failedCount} ${failedCount === 1 ? "topic" : "topics"}. Please try again.`
       )
     }
   }
@@ -838,70 +901,217 @@ export function PracticeRunner({
             ))}
           </dl>
 
-          {syncedTopics.length > 0 ? (
-            <div className="space-y-3 rounded-xl border border-border bg-background/60 p-4">
-              <div className="space-y-0.5">
-                <h3 className="text-sm font-semibold text-foreground">
-                  Syllabus practice reps updated
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Uncheck any topic you don&apos;t want counted as a practice
-                  rep.
-                </p>
-              </div>
-              <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
-                {syncedTopics.map((topic) => (
-                  <li
-                    key={topic.blockId}
-                    className="flex items-center justify-between gap-3 px-3.5 py-2.5"
-                  >
-                    <label
-                      htmlFor={`sync-topic-${topic.blockId}`}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"
-                    >
-                      <Checkbox
-                        id={`sync-topic-${topic.blockId}`}
-                        checked={topic.included}
-                        disabled={topic.saving}
-                        onCheckedChange={() =>
-                          void handleToggleSyncedTopic(topic.blockId)
-                        }
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span
+          {syncedTopics.length > 0 ? (() => {
+            const countedCount = syncedTopics.filter(
+              (topic) => topic.practiceCount > topic.previousCount
+            ).length
+            const anySaving = syncedTopics.some((topic) => topic.saving)
+            const allReverted = countedCount === 0
+            return (
+              <div className="space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-brand-amber-line bg-brand-amber-soft text-brand-amber-ink">
+                      <TargetIcon className="size-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-heading text-sm font-semibold text-foreground sm:text-base">
+                          Syllabus Practice Progress Updated
+                        </h3>
+                        <Badge
+                          variant="outline"
                           className={cn(
-                            "block truncate text-sm font-medium",
-                            topic.included
-                              ? "text-foreground"
-                              : "text-muted-foreground line-through"
+                            "tabular-nums",
+                            allReverted
+                              ? "border-border bg-muted text-muted-foreground"
+                              : "border-success-line bg-success-soft text-success-ink"
                           )}
                         >
-                          {topic.title}
-                        </span>
-                        <span className="text-[11px] text-muted-foreground tabular-nums">
-                          {topic.questionCount}{" "}
-                          {topic.questionCount === 1 ? "Q" : "Qs"}
-                        </span>
-                      </span>
-                    </label>
-                    <Badge
-                      variant="outline"
-                      className={cn(
-                        "shrink-0 tabular-nums",
-                        topic.included
-                          ? "border-success-line bg-success-soft text-success-ink"
-                          : "border-border bg-muted text-muted-foreground"
-                      )}
-                    >
-                      {topic.included
-                        ? `${topic.previousCount} → ${topic.practiceCount}/5`
-                        : `${topic.practiceCount}/5 · skipped`}
-                    </Badge>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+                          {allReverted
+                            ? "0 reps added · all reverted"
+                            : `${countedCount} of ${syncedTopics.length} topics counted · +${countedCount} ${countedCount === 1 ? "rep" : "reps"}`}
+                        </Badge>
+                      </div>
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        This session automatically added +1 Practice rep to each
+                        linked syllabus topic below. Use − / + to undo or
+                        re-apply this session&apos;s rep — prior syllabus reps
+                        are protected.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={anySaving}
+                    onClick={() =>
+                      void handleBulkToggleSyncedTopics(allReverted ? 1 : -1)
+                    }
+                    className="h-9 shrink-0 rounded-full px-3.5"
+                  >
+                    {allReverted ? (
+                      <>
+                        <RotateCcwIcon
+                          data-icon="inline-start"
+                          className="size-3.5"
+                          aria-hidden="true"
+                        />
+                        Restore all
+                      </>
+                    ) : (
+                      <>
+                        <Undo2Icon
+                          data-icon="inline-start"
+                          className="size-3.5"
+                          aria-hidden="true"
+                        />
+                        Undo all
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-y border-border/70 py-2 text-[11px] text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-3 rounded-full bg-brand-violet"
+                      />
+                      Prior reps
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-3 rounded-full bg-success ring-2 ring-success/25"
+                      />
+                      Added by this session
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-3 rounded-full bg-muted"
+                      />
+                      Remaining to target
+                    </span>
+                  </div>
+                  <span className="font-medium text-foreground">
+                    Stage: Practice
+                  </span>
+                </div>
+
+                <ul className="space-y-2">
+                  {syncedTopics.map((topic) => {
+                    const currentCount = topic.practiceCount
+                    const requiredCount =
+                      topic.requiredCount ?? (topic.important ? 5 : 3)
+                    const applied = currentCount > topic.previousCount
+                    const completed = currentCount >= requiredCount
+                    const maxCount = Math.min(5, topic.previousCount + 1)
+
+                    return (
+                      <li
+                        key={topic.blockId}
+                        className={cn(
+                          "flex flex-col gap-3 rounded-xl border bg-card px-3.5 py-3 transition-all sm:flex-row sm:items-center sm:justify-between",
+                          completed &&
+                            "border-success-line bg-success-soft/30",
+                          !applied &&
+                            topic.autoIncremented &&
+                            "bg-muted/30 opacity-80",
+                          !completed &&
+                            (applied || !topic.autoIncremented) &&
+                            "border-border"
+                        )}
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={cn(
+                                "text-sm leading-snug font-medium",
+                                completed
+                                  ? "text-success-ink"
+                                  : "text-foreground"
+                              )}
+                            >
+                              {topic.title}
+                            </span>
+                            {topic.important ? (
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  "px-2 py-0 text-[11px]",
+                                  highYieldBadgeClass
+                                )}
+                              >
+                                <StarIcon
+                                  className="size-3 fill-current"
+                                  aria-hidden="true"
+                                />
+                                High yield
+                              </Badge>
+                            ) : null}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                            {topic.breadcrumb ? (
+                              <>
+                                <span>{topic.breadcrumb}</span>
+                                <span aria-hidden="true">·</span>
+                              </>
+                            ) : null}
+                            <span className="tabular-nums">
+                              {topic.questionCount}{" "}
+                              {topic.questionCount === 1 ? "Q" : "Qs"} in session
+                            </span>
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                "px-2 py-0 text-[11px] font-medium tabular-nums",
+                                !topic.autoIncremented
+                                  ? "border-border bg-muted text-muted-foreground"
+                                  : applied
+                                    ? "border-success-line bg-success-soft text-success-ink"
+                                    : "border-border bg-muted text-muted-foreground"
+                              )}
+                            >
+                              {!topic.autoIncremented
+                                ? "Learn first · skipped"
+                                : applied
+                                  ? "+1 from this session"
+                                  : `Excluded · kept at ${currentCount}/${requiredCount}`}
+                            </Badge>
+                          </div>
+                        </div>
+
+                        <TopicProgressStepper
+                          className="justify-end"
+                          stage="practice"
+                          count={currentCount}
+                          required={requiredCount}
+                          pending={Boolean(topic.saving)}
+                          locked={!topic.autoIncremented}
+                          minCount={topic.previousCount}
+                          maxCount={maxCount}
+                          newlyAddedFromCount={topic.previousCount}
+                          decreaseDisabledHint="Prior syllabus reps are protected and cannot be reduced here."
+                          increaseDisabledHint="This session adds at most +1 practice rep."
+                          onChange={(nextCount) =>
+                            void handleStepSyncedTopic(
+                              topic.blockId,
+                              nextCount
+                            )
+                          }
+                        />
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )
+          })() : null}
 
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -20,6 +20,11 @@ type TopicProgressStepperProps = {
   required: number
   pending: boolean
   locked?: boolean
+  minCount?: number
+  maxCount?: number
+  newlyAddedFromCount?: number
+  decreaseDisabledHint?: string
+  increaseDisabledHint?: string
   onChange: (count: number) => void
 }
 
@@ -30,12 +35,19 @@ export function TopicProgressStepper({
   required,
   pending,
   locked = false,
+  minCount = 0,
+  maxCount = 100,
+  newlyAddedFromCount,
+  decreaseDisabledHint,
+  increaseDisabledHint,
   onChange,
 }: TopicProgressStepperProps) {
   const targetMet = count >= required
   const isOverachieving = count > required
   const controlsDisabled = locked
   const lockHint = "Mark the topic as learned before recording progress."
+  const decreaseDisabled = controlsDisabled || count <= minCount
+  const increaseDisabled = controlsDisabled || count >= maxCount
 
   return (
     <div
@@ -51,8 +63,14 @@ export function TopicProgressStepper({
         variant="outline"
         size="icon-sm"
         className="size-11 sm:size-9"
-        disabled={controlsDisabled || count <= 0}
-        title={locked ? lockHint : undefined}
+        disabled={decreaseDisabled}
+        title={
+          locked
+            ? lockHint
+            : count <= minCount
+              ? decreaseDisabledHint
+              : undefined
+        }
         onClick={() => onChange(count - 1)}
         aria-label={`Decrease ${stage} progress`}
       >
@@ -79,15 +97,24 @@ export function TopicProgressStepper({
           aria-hidden="true"
         >
           <div className="flex items-center gap-1">
-            {Array.from({ length: required }, (_, index) => (
-              <span
-                key={index}
-                className={cn(
-                  "h-1.5 w-3 rounded-full bg-muted transition-[background-color,transform] duration-200",
-                  index < count && "scale-y-125 bg-brand-violet"
-                )}
-              />
-            ))}
+            {Array.from({ length: required }, (_, index) => {
+              const isFilled = index < count
+              const isNewlyAdded =
+                isFilled &&
+                newlyAddedFromCount !== undefined &&
+                count > newlyAddedFromCount &&
+                index >= newlyAddedFromCount
+              return (
+                <span
+                  key={index}
+                  className={cn(
+                    "h-1.5 w-3 rounded-full bg-muted transition-[background-color,transform] duration-200",
+                    isFilled && "scale-y-125 bg-brand-violet",
+                    isNewlyAdded && "bg-success ring-2 ring-success/25"
+                  )}
+                />
+              )
+            })}
           </div>
           <span
             className={cn(
@@ -110,8 +137,14 @@ export function TopicProgressStepper({
           targetMet &&
             "border-success-line bg-success-soft text-success-ink hover:bg-success-soft"
         )}
-        disabled={controlsDisabled || count >= 100}
-        title={locked ? lockHint : undefined}
+        disabled={increaseDisabled}
+        title={
+          locked
+            ? lockHint
+            : count >= maxCount
+              ? increaseDisabledHint
+              : undefined
+        }
         onClick={() => onChange(count + 1)}
         aria-label={`Increase ${stage} progress`}
       >

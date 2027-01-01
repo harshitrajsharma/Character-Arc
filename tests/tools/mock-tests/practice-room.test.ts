@@ -1269,23 +1269,43 @@ describe("Practice session completion sync to Exam Prep topics", () => {
     })
     expect(resMulti.sessionCompleted).toBe(true)
     expect(resMulti.syncedPracticeTopics).toEqual([
-      { blockId: TOPIC_A, title: "Percentages", previousCount: 1, practiceCount: 2, questionCount: 2 },
+      {
+        blockId: TOPIC_A,
+        title: "Percentages",
+        previousCount: 1,
+        practiceCount: 2,
+        questionCount: 2,
+        important: false,
+        requiredCount: 3,
+      },
     ])
     expect(multi.updatedBlocks).toHaveLength(1)
     expect(multi.updatedBlocks[0].properties.practiceCount).toBe(2)
     expect(typeof multi.updatedBlocks[0].properties.lastPracticed).toBe("string")
     expect(multi.createdEvidence).toHaveLength(0)
 
-    // Single-topic session qualifies even with 1 question
+    // Single-topic session qualifies even with 1 question and resolves batched breadcrumb
     const single = makeSyncTx({
       sessionTitle: "Quick Single Check",
       sessionStatus: "ACTIVE",
       sessionQuestionIds: [Q1],
       priorCheckedIds: [],
       targetRows: [
-        { questionId: Q1, blockId: TOPIC_A, block: { id: TOPIC_A, title: "Percentages", properties: { learningStatus: true, practiceCount: 4 } } },
+        { questionId: Q1, blockId: TOPIC_A, block: { id: TOPIC_A, title: "Percentages", properties: { learningStatus: true, important: true, practiceCount: 4 } } },
       ],
     })
+    ;(single.tx as Record<string, unknown>).blockRelation = {
+      findMany: async ({
+        where,
+      }: {
+        where: { relationType: { key: string } }
+      }) => {
+        if (where.relationType.key === "exam-prep.chapter-has-topic") {
+          return [{ toBlockId: TOPIC_A, fromBlock: { id: "chap-1", title: "Arithmetic" } }]
+        }
+        return [{ toBlockId: "chap-1", fromBlock: { title: "Quant" } }]
+      },
+    }
     const resSingle = await submitPracticeCheck(single.tx, {
       workspaceId: WS_ID,
       userId: USER_ID,
@@ -1295,7 +1315,16 @@ describe("Practice session completion sync to Exam Prep topics", () => {
       deferEvidence: true,
     })
     expect(resSingle.syncedPracticeTopics).toEqual([
-      { blockId: TOPIC_A, title: "Percentages", previousCount: 4, practiceCount: 5, questionCount: 1 },
+      {
+        blockId: TOPIC_A,
+        title: "Percentages",
+        previousCount: 4,
+        practiceCount: 5,
+        questionCount: 1,
+        important: true,
+        requiredCount: 5,
+        breadcrumb: "Quant · Arithmetic",
+      },
     ])
   })
 

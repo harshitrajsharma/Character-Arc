@@ -10,6 +10,7 @@ import type { prisma } from "@/lib/prisma"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { getConfiguredSiteOrigin } from "@/lib/auth/urls"
 import { ToolActionExecutionError } from "@/lib/tools/errors"
+import { getRequiredPractices } from "@/lib/tools/exam-prep/progress/rules"
 import { writePracticeEvidence } from "@/lib/tools/definitions/mock-tests/calculations/evidence"
 import {
   markResponse,
@@ -527,6 +528,9 @@ export type SyncedPracticeTopic = {
   previousCount: number
   practiceCount: number
   questionCount: number
+  important?: boolean
+  requiredCount?: number
+  breadcrumb?: string
 }
 
 function isJsonRecord(value: unknown): value is Record<string, unknown> {
@@ -667,6 +671,8 @@ async function syncCompletedSessionTopics(
     const previousCount = toNonNegativeInt(props.practiceCount)
     if (previousCount >= 5) continue
     const practiceCount = Math.min(5, previousCount + 1)
+    const important = props.important === true
+    const requiredCount = getRequiredPractices({ important })
 
     updates.push(
       tx.block.update({
@@ -686,12 +692,67 @@ async function syncCompletedSessionTopics(
       previousCount,
       practiceCount,
       questionCount,
+      important,
+      requiredCount,
     })
   }
 
   if (updates.length > 0) {
     await Promise.all(updates)
   }
+
+  if (
+    synced.length > 0 &&
+    typeof tx.blockRelation?.findMany === "function"
+  ) {
+    const topicIds = synced.map((item) => item.blockId)
+    const chapterEdges = await tx.blockRelation.findMany({
+      where: {
+        workspaceId: args.workspaceId,
+        toBlockId: { in: topicIds },
+        relationType: { key: "exam-prep.chapter-has-topic" },
+      },
+      select: {
+        toBlockId: true,
+        fromBlock: { select: { id: true, title: true } },
+      },
+    })
+    const chapterByTopic = new Map<string, { id: string; title: string }>()
+    for (const edge of chapterEdges) {
+      if (!chapterByTopic.has(edge.toBlockId) && edge.fromBlock) {
+        chapterByTopic.set(edge.toBlockId, edge.fromBlock)
+      }
+    }
+    const chapterIds = [...new Set([...chapterByTopic.values()].map((c) => c.id))]
+    const subjectByChapter = new Map<string, string>()
+    if (chapterIds.length > 0) {
+      const subjectEdges = await tx.blockRelation.findMany({
+        where: {
+          workspaceId: args.workspaceId,
+          toBlockId: { in: chapterIds },
+          relationType: { key: "exam-prep.subject-has-chapter" },
+        },
+        select: {
+          toBlockId: true,
+          fromBlock: { select: { title: true } },
+        },
+      })
+      for (const edge of subjectEdges) {
+        if (!subjectByChapter.has(edge.toBlockId) && edge.fromBlock?.title) {
+          subjectByChapter.set(edge.toBlockId, edge.fromBlock.title)
+        }
+      }
+    }
+    for (const item of synced) {
+      const chapter = chapterByTopic.get(item.blockId)
+      if (!chapter) continue
+      const subjectTitle = subjectByChapter.get(chapter.id)
+      item.breadcrumb = subjectTitle
+        ? `${subjectTitle} · ${chapter.title}`
+        : chapter.title
+    }
+  }
+
   return synced
 }
 
