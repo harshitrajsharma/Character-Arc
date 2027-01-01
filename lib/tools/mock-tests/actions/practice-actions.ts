@@ -11,6 +11,7 @@ import {
   getMockTestsWriteContext,
 } from "@/lib/tools/definitions/mock-tests/action-context"
 import {
+  adjustPracticeTopicCount,
   countAllMatchingPracticeQuestions,
   createPracticeSession,
   practiceFilterSchema,
@@ -111,6 +112,9 @@ export async function submitPracticeCheckAction(
     }
     if (publicResult.sessionCompleted) {
       revalidatePath(workspaceRoutes.mockTests.practice(parsed.workspaceSlug))
+      if (publicResult.syncedPracticeTopics.length > 0) {
+        revalidatePath(workspaceRoutes.home(parsed.workspaceSlug))
+      }
     }
     return { ok: true as const, ...publicResult }
   } catch (error) {
@@ -139,4 +143,34 @@ export async function retryMissedPracticeSessionAction(
     title,
     questionIds: parsed.questionIds,
   })
+}
+
+const toggleTopicSyncSchema = z.object({
+  workspaceSlug: workspaceSlugSchema,
+  blockId: z.uuid(),
+  delta: z.union([z.literal(-1), z.literal(1)]),
+})
+
+export async function togglePracticeTopicSyncAction(
+  input: z.input<typeof toggleTopicSyncSchema>
+) {
+  try {
+    const parsed = toggleTopicSyncSchema.parse(input)
+    const context = await getMockTestsWriteContext(parsed.workspaceSlug)
+    const result = await prisma.$transaction((tx) =>
+      adjustPracticeTopicCount(tx, {
+        workspaceId: context.workspaceId,
+        blockId: parsed.blockId,
+        delta: parsed.delta,
+      })
+    )
+    revalidatePath(workspaceRoutes.home(parsed.workspaceSlug))
+    revalidatePath(workspaceRoutes.mockTests.practice(parsed.workspaceSlug))
+    return { ok: true as const, ...result }
+  } catch (error) {
+    if (error instanceof ToolActionExecutionError) {
+      return { ok: false as const, code: error.code, message: error.message }
+    }
+    throw error
+  }
 }

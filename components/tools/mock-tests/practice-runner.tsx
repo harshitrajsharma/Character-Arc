@@ -25,6 +25,7 @@ import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import {
   Sheet,
@@ -39,12 +40,14 @@ import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import {
   retryMissedPracticeSessionAction,
   submitPracticeCheckAction,
+  togglePracticeTopicSyncAction,
 } from "@/lib/tools/mock-tests/actions/practice-actions"
 import { markResponse } from "@/lib/tools/definitions/mock-tests/calculations/scoring"
 import { formatQuestionSourceBadge } from "@/lib/tools/mock-tests/question-metadata"
 import type {
   PracticeSessionDetail,
   PracticeSessionQuestionItem,
+  SyncedPracticeTopic,
 } from "@/lib/tools/mock-tests/practice-service"
 import {
   QuestionExplanation,
@@ -138,6 +141,9 @@ export function PracticeRunner({
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false)
   const [checking, startCheck] = useTransition()
   const [retrying, startRetry] = useTransition()
+  const [syncedTopics, setSyncedTopics] = useState<
+    Array<SyncedPracticeTopic & { included: boolean; saving?: boolean }>
+  >([])
   const feedbackRef = useRef<HTMLDivElement | null>(null)
   const justCheckedIdRef = useRef<string | null>(null)
 
@@ -352,6 +358,17 @@ export function PracticeRunner({
           if (result.sessionCompleted) {
             setServerCompleted(true)
           }
+          if (
+            result.syncedPracticeTopics &&
+            result.syncedPracticeTopics.length > 0
+          ) {
+            setSyncedTopics(
+              result.syncedPracticeTopics.map((topic) => ({
+                ...topic,
+                included: true,
+              }))
+            )
+          }
         })
         .catch(() => {
           rollback("Could not save your answer check. Please try again.")
@@ -402,7 +419,76 @@ export function PracticeRunner({
       if (result.sessionCompleted) {
         setServerCompleted(true)
       }
+      if (
+        result.syncedPracticeTopics &&
+        result.syncedPracticeTopics.length > 0
+      ) {
+        setSyncedTopics(
+          result.syncedPracticeTopics.map((topic) => ({
+            ...topic,
+            included: true,
+          }))
+        )
+      }
     })
+  }
+
+  async function handleToggleSyncedTopic(blockId: string) {
+    const target = syncedTopics.find((t) => t.blockId === blockId)
+    if (!target || target.saving) return
+    const nextIncluded = !target.included
+    const delta: -1 | 1 = nextIncluded ? 1 : -1
+    const optimisticCount = Math.max(
+      0,
+      Math.min(5, target.practiceCount + delta)
+    )
+    setSyncedTopics((current) =>
+      current.map((t) =>
+        t.blockId === blockId
+          ? {
+              ...t,
+              included: nextIncluded,
+              practiceCount: optimisticCount,
+              saving: true,
+            }
+          : t
+      )
+    )
+    try {
+      const result = await togglePracticeTopicSyncAction({
+        workspaceSlug,
+        blockId,
+        delta,
+      })
+      if (!result.ok) {
+        throw new Error(result.message)
+      }
+      setSyncedTopics((current) =>
+        current.map((t) =>
+          t.blockId === blockId
+            ? { ...t, practiceCount: result.practiceCount, saving: false }
+            : t
+        )
+      )
+    } catch (error) {
+      setSyncedTopics((current) =>
+        current.map((t) =>
+          t.blockId === blockId
+            ? {
+                ...t,
+                included: target.included,
+                practiceCount: target.practiceCount,
+                saving: false,
+              }
+            : t
+        )
+      )
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not update syllabus practice rep."
+      )
+    }
   }
 
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
@@ -751,6 +837,71 @@ export function PracticeRunner({
               </div>
             ))}
           </dl>
+
+          {syncedTopics.length > 0 ? (
+            <div className="space-y-3 rounded-xl border border-border bg-background/60 p-4">
+              <div className="space-y-0.5">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Syllabus practice reps updated
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Uncheck any topic you don&apos;t want counted as a practice
+                  rep.
+                </p>
+              </div>
+              <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+                {syncedTopics.map((topic) => (
+                  <li
+                    key={topic.blockId}
+                    className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                  >
+                    <label
+                      htmlFor={`sync-topic-${topic.blockId}`}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-3"
+                    >
+                      <Checkbox
+                        id={`sync-topic-${topic.blockId}`}
+                        checked={topic.included}
+                        disabled={topic.saving}
+                        onCheckedChange={() =>
+                          void handleToggleSyncedTopic(topic.blockId)
+                        }
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className={cn(
+                            "block truncate text-sm font-medium",
+                            topic.included
+                              ? "text-foreground"
+                              : "text-muted-foreground line-through"
+                          )}
+                        >
+                          {topic.title}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground tabular-nums">
+                          {topic.questionCount}{" "}
+                          {topic.questionCount === 1 ? "Q" : "Qs"}
+                        </span>
+                      </span>
+                    </label>
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        "shrink-0 tabular-nums",
+                        topic.included
+                          ? "border-success-line bg-success-soft text-success-ink"
+                          : "border-border bg-muted text-muted-foreground"
+                      )}
+                    >
+                      {topic.included
+                        ? `${topic.previousCount} → ${topic.practiceCount}/5`
+                        : `${topic.practiceCount}/5 · skipped`}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

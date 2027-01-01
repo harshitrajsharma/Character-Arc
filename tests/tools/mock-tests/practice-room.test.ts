@@ -29,6 +29,7 @@ import {
   type PracticeQuestionHistory,
 } from "@/lib/tools/mock-tests/practice-selection"
 import {
+  adjustPracticeTopicCount,
   createPracticeSession,
   getPracticeInsights,
   getPracticeSessionDetail,
@@ -1169,5 +1170,253 @@ describe("Practice Room services & core.mock-tests@1.11.0 contract", () => {
         date: "2026-02-30",
       })
     ).toThrow("Invalid")
+  })
+})
+
+describe("Practice session completion sync to Exam Prep topics", () => {
+  const SESSION_ID = "77777777-7777-4777-8777-777777777777"
+  const TOPIC_A = "88888888-8888-4888-8888-888888888881"
+  const TOPIC_B = "88888888-8888-4888-8888-888888888882"
+  const TOPIC_UNLEARNED = "88888888-8888-4888-8888-888888888883"
+
+  function makeSyncTx(options: {
+    sessionTitle: string
+    sessionStatus: "ACTIVE" | "COMPLETED"
+    sessionQuestionIds: string[]
+    priorCheckedIds: string[]
+    targetRows: Array<{
+      questionId: string
+      blockId: string
+      block: { id: string; title: string; properties: Record<string, unknown> }
+    }>
+  }) {
+    const updatedBlocks: Array<{ id: string; properties: Record<string, unknown> }> = []
+    const createdEvidence: unknown[] = []
+    const tx = {
+      question: {
+        findFirst: async () => ({
+          id: options.sessionQuestionIds[options.sessionQuestionIds.length - 1],
+          kind: "SINGLE_CHOICE",
+          options: [{ id: "opt-a", key: "A" }],
+          solution: {
+            numericAnswer: null,
+            textAnswer: null,
+            explanation: "ok",
+            correctOptions: [{ questionOptionId: "opt-a" }],
+          },
+          targets: [],
+        }),
+      },
+      practiceSession: {
+        findFirst: async () => ({
+          id: SESSION_ID,
+          title: options.sessionTitle,
+          questionIds: options.sessionQuestionIds,
+          status: options.sessionStatus,
+        }),
+        update: async () => ({ id: SESSION_ID }),
+      },
+      questionPracticeLog: {
+        findMany: async () =>
+          options.priorCheckedIds.map((questionId) => ({ questionId })),
+        create: async () => ({ id: "log-final" }),
+      },
+      questionTarget: {
+        findMany: async () => options.targetRows,
+      },
+      block: {
+        update: async ({
+          where,
+          data,
+        }: {
+          where: { id: string }
+          data: { properties: Record<string, unknown> }
+        }) => {
+          updatedBlocks.push({ id: where.id, properties: data.properties })
+          return { id: where.id }
+        },
+      },
+      progressEvidence: {
+        create: async (args: unknown) => {
+          createdEvidence.push(args)
+          return { id: "ev-1" }
+        },
+      },
+    }
+    return { tx: tx as never, updatedBlocks, createdEvidence }
+  }
+
+  test("bumps qualifying learned topics (>= 2 Qs or single-topic session) once on ACTIVE -> COMPLETED without writing ProgressEvidence", async () => {
+    const multi = makeSyncTx({
+      sessionTitle: "Quant Drill",
+      sessionStatus: "ACTIVE",
+      sessionQuestionIds: [Q1, Q2, Q3],
+      priorCheckedIds: [Q1, Q2],
+      targetRows: [
+        { questionId: Q1, blockId: TOPIC_A, block: { id: TOPIC_A, title: "Percentages", properties: { learningStatus: true, practiceCount: 1 } } },
+        { questionId: Q2, blockId: TOPIC_A, block: { id: TOPIC_A, title: "Percentages", properties: { learningStatus: true, practiceCount: 1 } } },
+        { questionId: Q3, blockId: TOPIC_B, block: { id: TOPIC_B, title: "Ratios", properties: { learningStatus: true, practiceCount: 1 } } },
+        { questionId: Q3, blockId: TOPIC_UNLEARNED, block: { id: TOPIC_UNLEARNED, title: "Profit", properties: { learningStatus: false, practiceCount: 0 } } },
+      ],
+    })
+    const resMulti = await submitPracticeCheck(multi.tx, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      questionId: Q3,
+      sessionId: SESSION_ID,
+      selectedKeys: ["A"],
+      deferEvidence: true,
+    })
+    expect(resMulti.sessionCompleted).toBe(true)
+    expect(resMulti.syncedPracticeTopics).toEqual([
+      { blockId: TOPIC_A, title: "Percentages", previousCount: 1, practiceCount: 2, questionCount: 2 },
+    ])
+    expect(multi.updatedBlocks).toHaveLength(1)
+    expect(multi.updatedBlocks[0].properties.practiceCount).toBe(2)
+    expect(typeof multi.updatedBlocks[0].properties.lastPracticed).toBe("string")
+    expect(multi.createdEvidence).toHaveLength(0)
+
+    // Single-topic session qualifies even with 1 question
+    const single = makeSyncTx({
+      sessionTitle: "Quick Single Check",
+      sessionStatus: "ACTIVE",
+      sessionQuestionIds: [Q1],
+      priorCheckedIds: [],
+      targetRows: [
+        { questionId: Q1, blockId: TOPIC_A, block: { id: TOPIC_A, title: "Percentages", properties: { learningStatus: true, practiceCount: 4 } } },
+      ],
+    })
+    const resSingle = await submitPracticeCheck(single.tx, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      questionId: Q1,
+      sessionId: SESSION_ID,
+      selectedKeys: ["A"],
+      deferEvidence: true,
+    })
+    expect(resSingle.syncedPracticeTopics).toEqual([
+      { blockId: TOPIC_A, title: "Percentages", previousCount: 4, practiceCount: 5, questionCount: 1 },
+    ])
+  })
+
+  test("skips Retry Missed, unlearned topics, maxed topics (5), and already-COMPLETED sessions", async () => {
+    const retry = makeSyncTx({
+      sessionTitle: "Retry Missed · Quant Drill",
+      sessionStatus: "ACTIVE",
+      sessionQuestionIds: [Q1, Q2],
+      priorCheckedIds: [Q1],
+      targetRows: [
+        { questionId: Q1, blockId: TOPIC_A, block: { id: TOPIC_A, title: "Percentages", properties: { learningStatus: true, practiceCount: 1 } } },
+        { questionId: Q2, blockId: TOPIC_A, block: { id: TOPIC_A, title: "Percentages", properties: { learningStatus: true, practiceCount: 1 } } },
+      ],
+    })
+    const retryRes = await submitPracticeCheck(retry.tx, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      questionId: Q2,
+      sessionId: SESSION_ID,
+      selectedKeys: ["A"],
+      deferEvidence: true,
+    })
+    expect(retryRes.syncedPracticeTopics).toEqual([])
+    expect(retry.updatedBlocks).toHaveLength(0)
+
+    const alreadyDone = makeSyncTx({
+      sessionTitle: "Quant Drill",
+      sessionStatus: "COMPLETED",
+      sessionQuestionIds: [Q1, Q2],
+      priorCheckedIds: [Q1],
+      targetRows: [
+        { questionId: Q1, blockId: TOPIC_A, block: { id: TOPIC_A, title: "Percentages", properties: { learningStatus: true, practiceCount: 1 } } },
+        { questionId: Q2, blockId: TOPIC_A, block: { id: TOPIC_A, title: "Percentages", properties: { learningStatus: true, practiceCount: 1 } } },
+      ],
+    })
+    const doneRes = await submitPracticeCheck(alreadyDone.tx, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      questionId: Q2,
+      sessionId: SESSION_ID,
+      selectedKeys: ["A"],
+      deferEvidence: true,
+    })
+    expect(doneRes.syncedPracticeTopics).toEqual([])
+    expect(alreadyDone.updatedBlocks).toHaveLength(0)
+
+    const unlearnedOrMaxed = makeSyncTx({
+      sessionTitle: "Mixed Drill",
+      sessionStatus: "ACTIVE",
+      sessionQuestionIds: [Q1, Q2],
+      priorCheckedIds: [Q1],
+      targetRows: [
+        { questionId: Q1, blockId: TOPIC_A, block: { id: TOPIC_A, title: "Percentages", properties: { learningStatus: true, practiceCount: 5 } } },
+        { questionId: Q2, blockId: TOPIC_A, block: { id: TOPIC_A, title: "Percentages", properties: { learningStatus: true, practiceCount: 5 } } },
+        { questionId: Q1, blockId: TOPIC_UNLEARNED, block: { id: TOPIC_UNLEARNED, title: "Profit", properties: { learningStatus: false, practiceCount: 0 } } },
+        { questionId: Q2, blockId: TOPIC_UNLEARNED, block: { id: TOPIC_UNLEARNED, title: "Profit", properties: { learningStatus: false, practiceCount: 0 } } },
+      ],
+    })
+    const skipRes = await submitPracticeCheck(unlearnedOrMaxed.tx, {
+      workspaceId: WS_ID,
+      userId: USER_ID,
+      questionId: Q2,
+      sessionId: SESSION_ID,
+      selectedKeys: ["A"],
+      deferEvidence: true,
+    })
+    expect(skipRes.syncedPracticeTopics).toEqual([])
+    expect(unlearnedOrMaxed.updatedBlocks).toHaveLength(0)
+  })
+
+  test("adjustPracticeTopicCount clamps practiceCount within 0..5 and enforces learningStatus", async () => {
+    const makeAdjustTx = (properties: Record<string, unknown>) => {
+      let saved: Record<string, unknown> | null = null
+      return {
+        getSaved: () => saved,
+        tx: {
+          block: {
+            findFirst: async () => ({ id: TOPIC_A, properties }),
+            update: async ({ data }: { data: { properties: Record<string, unknown> } }) => {
+              saved = data.properties
+              return { id: TOPIC_A }
+            },
+          },
+        } as never,
+      }
+    }
+
+    const low = makeAdjustTx({ learningStatus: true, practiceCount: 0 })
+    const lowRes = await adjustPracticeTopicCount(low.tx, {
+      workspaceId: WS_ID,
+      blockId: TOPIC_A,
+      delta: -1,
+    })
+    expect(lowRes.practiceCount).toBe(0)
+    expect(low.getSaved()?.practiceCount).toBe(0)
+
+    const high = makeAdjustTx({ learningStatus: true, practiceCount: 5 })
+    const highRes = await adjustPracticeTopicCount(high.tx, {
+      workspaceId: WS_ID,
+      blockId: TOPIC_A,
+      delta: 1,
+    })
+    expect(highRes.practiceCount).toBe(5)
+    expect(high.getSaved()?.practiceCount).toBe(5)
+
+    const bump = makeAdjustTx({ learningStatus: true, practiceCount: 2 })
+    const bumpRes = await adjustPracticeTopicCount(bump.tx, {
+      workspaceId: WS_ID,
+      blockId: TOPIC_A,
+      delta: 1,
+    })
+    expect(bumpRes.practiceCount).toBe(3)
+    expect(typeof bump.getSaved()?.lastPracticed).toBe("string")
+
+    const unlearned = makeAdjustTx({ learningStatus: false, practiceCount: 0 })
+    await expect(
+      adjustPracticeTopicCount(unlearned.tx, {
+        workspaceId: WS_ID,
+        blockId: TOPIC_A,
+        delta: 1,
+      })
+    ).rejects.toThrow("learned")
   })
 })

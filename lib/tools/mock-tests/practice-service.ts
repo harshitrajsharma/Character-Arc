@@ -521,6 +521,180 @@ export async function syncPracticeCheckEvidence(
   )
 }
 
+export type SyncedPracticeTopic = {
+  blockId: string
+  title: string
+  previousCount: number
+  practiceCount: number
+  questionCount: number
+}
+
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+}
+
+function toNonNegativeInt(value: unknown): number {
+  const num = Number(value ?? 0)
+  return Number.isFinite(num) ? Math.max(0, Math.floor(num)) : 0
+}
+
+export async function adjustPracticeTopicCount(
+  tx: Prisma.TransactionClient,
+  args: {
+    workspaceId: string
+    blockId: string
+    delta: -1 | 1
+  }
+): Promise<{ blockId: string; practiceCount: number }> {
+  const block = await tx.block.findFirst({
+    where: {
+      id: args.blockId,
+      workspaceId: args.workspaceId,
+      status: BlockStatus.ACTIVE,
+      archivedAt: null,
+      blockType: { key: "exam-prep.topic" },
+    },
+    select: {
+      id: true,
+      properties: true,
+    },
+  })
+  if (!block) {
+    throw new ToolActionExecutionError(
+      "The syllabus topic is not available in this workspace.",
+      "NOT_AVAILABLE"
+    )
+  }
+  const props = isJsonRecord(block.properties) ? { ...block.properties } : {}
+  if (props.learningStatus !== true) {
+    throw new ToolActionExecutionError(
+      "Mark this topic as learned before adjusting practice reps.",
+      "INVALID_INPUT"
+    )
+  }
+  const prev = toNonNegativeInt(props.practiceCount)
+  const next = Math.max(0, Math.min(5, prev + args.delta))
+  const nextProps: Record<string, unknown> = {
+    ...props,
+    practiceCount: next,
+  }
+  if (args.delta === 1 && next > prev) {
+    nextProps.lastPracticed = new Date().toISOString()
+  }
+  await tx.block.update({
+    where: { id: block.id },
+    data: {
+      properties: nextProps as Prisma.InputJsonValue,
+    },
+  })
+  return { blockId: block.id, practiceCount: next }
+}
+
+async function syncCompletedSessionTopics(
+  tx: Prisma.TransactionClient,
+  args: {
+    workspaceId: string
+    sessionQuestionIds: string[]
+    occurredAt: Date
+  }
+): Promise<SyncedPracticeTopic[]> {
+  if (
+    args.sessionQuestionIds.length === 0 ||
+    typeof tx.questionTarget?.findMany !== "function" ||
+    typeof tx.block?.update !== "function"
+  ) {
+    return []
+  }
+
+  const targets = await tx.questionTarget.findMany({
+    where: {
+      workspaceId: args.workspaceId,
+      questionId: { in: args.sessionQuestionIds },
+      block: {
+        workspaceId: args.workspaceId,
+        status: BlockStatus.ACTIVE,
+        archivedAt: null,
+        blockType: { key: "exam-prep.topic" },
+      },
+    },
+    select: {
+      questionId: true,
+      blockId: true,
+      block: {
+        select: {
+          id: true,
+          title: true,
+          properties: true,
+        },
+      },
+    },
+  })
+
+  if (targets.length === 0) return []
+
+  const byTopic = new Map<
+    string,
+    {
+      title: string
+      properties: unknown
+      questionIds: Set<string>
+    }
+  >()
+  for (const target of targets) {
+    if (!target.block) continue
+    let entry = byTopic.get(target.blockId)
+    if (!entry) {
+      entry = {
+        title: target.block.title,
+        properties: target.block.properties,
+        questionIds: new Set(),
+      }
+      byTopic.set(target.blockId, entry)
+    }
+    entry.questionIds.add(target.questionId)
+  }
+
+  const distinctTopicCount = byTopic.size
+  const occurredIso = args.occurredAt.toISOString()
+  const synced: SyncedPracticeTopic[] = []
+  const updates: Array<Promise<unknown>> = []
+
+  for (const [blockId, entry] of byTopic.entries()) {
+    const questionCount = entry.questionIds.size
+    if (questionCount < 2 && distinctTopicCount !== 1) continue
+    const props = isJsonRecord(entry.properties) ? { ...entry.properties } : {}
+    if (props.learningStatus !== true) continue
+    const previousCount = toNonNegativeInt(props.practiceCount)
+    if (previousCount >= 5) continue
+    const practiceCount = Math.min(5, previousCount + 1)
+
+    updates.push(
+      tx.block.update({
+        where: { id: blockId },
+        data: {
+          properties: {
+            ...props,
+            practiceCount,
+            lastPracticed: occurredIso,
+          } as Prisma.InputJsonValue,
+        },
+      })
+    )
+    synced.push({
+      blockId,
+      title: entry.title,
+      previousCount,
+      practiceCount,
+      questionCount,
+    })
+  }
+
+  if (updates.length > 0) {
+    await Promise.all(updates)
+  }
+  return synced
+}
+
 export type SubmitPracticeCheckInput = {
   workspaceId: string
   userId: string
@@ -582,7 +756,7 @@ export async function submitPracticeCheck(
             workspaceId: args.workspaceId,
             userId: args.userId,
           },
-          select: { id: true, questionIds: true, status: true },
+          select: { id: true, title: true, questionIds: true, status: true },
         })
       : Promise.resolve(null),
     args.sessionId
@@ -673,6 +847,13 @@ export async function submitPracticeCheck(
     }
   }
 
+  const transitionedToCompleted = Boolean(
+    sessionCompleted &&
+      activeSessionId &&
+      session &&
+      session.status !== PracticeSessionStatus.COMPLETED
+  )
+
   const [log] = await Promise.all([
     tx.questionPracticeLog.create({
       data: {
@@ -691,9 +872,7 @@ export async function submitPracticeCheck(
       },
       select: { id: true },
     }),
-    sessionCompleted &&
-    activeSessionId &&
-    session?.status !== PracticeSessionStatus.COMPLETED
+    transitionedToCompleted && activeSessionId
       ? tx.practiceSession.update({
           where: { id: activeSessionId },
           data: {
@@ -703,6 +882,17 @@ export async function submitPracticeCheck(
         })
       : Promise.resolve(null),
   ])
+
+  const syncedPracticeTopics =
+    transitionedToCompleted &&
+    session &&
+    !session.title.startsWith("Retry Missed")
+      ? await syncCompletedSessionTopics(tx, {
+          workspaceId: args.workspaceId,
+          sessionQuestionIds,
+          occurredAt,
+        })
+      : []
 
   const evidenceTargets = question.targets.map((target) => ({
     blockId: target.blockId,
@@ -744,6 +934,7 @@ export async function submitPracticeCheck(
     completedCount,
     totalCount,
     sessionCompleted,
+    syncedPracticeTopics,
     pendingEvidence,
   }
 }
