@@ -33,9 +33,9 @@ describe("redesigned public landing page", () => {
     const html = renderToStaticMarkup(<LandingPage />)
 
     // Hero copy & CTAs
-    expect(html).toContain(
-      "Free · Built for Indian competitive &amp; CBT exams · No API keys"
-    )
+    expect(html).toContain("Built for Indian competitive &amp; ")
+    expect(html).toContain("CBT exams")
+    expect(html).toContain("No API keys")
     expect(html).toContain("track a whole exam")
     expect(html).toContain("inside endless AI chats.")
     expect(html).toContain("Chat with ChatGPT, Claude, or Gemini")

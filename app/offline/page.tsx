@@ -1,52 +1,31 @@
 import Link from "next/link"
-import { WifiOffIcon, RefreshCwIcon, HomeIcon } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+import { WifiOffIcon } from "lucide-react"
+
+import { CharacterArcLogo } from "@/components/brand/character-arc-logo"
+import { OfflineRetryActions } from "@/components/pwa/offline-retry-actions"
 
 export default function OfflinePage() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
-      <Card className="w-full max-w-md border-border/80 shadow-lg">
-        <CardHeader className="text-center">
-          <div className="mx-auto mb-3 flex size-14 items-center justify-center rounded-2xl bg-brand-neon-soft text-brand-neon-ink">
-            <WifiOffIcon className="size-7" aria-hidden="true" />
-          </div>
-          <CardTitle className="text-2xl font-bold tracking-tight">
-            You&apos;re currently offline
-          </CardTitle>
-          <CardDescription className="text-sm text-muted-foreground">
-            Character Arc couldn&apos;t connect to the network. Check your
-            connection or retry once you&apos;re back online.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-center text-sm text-muted-foreground">
-          <p>
-            Reconnect to load your workspace, assessments and results. Private
-            study pages are not stored for offline access on this device.
-          </p>
-        </CardContent>
-        <CardFooter className="flex flex-col gap-2 sm:flex-row sm:justify-center">
-          <Button render={<a href="" />} className="w-full gap-2 sm:w-auto">
-            <RefreshCwIcon className="size-4" aria-hidden="true" />
-            Retry Connection
-          </Button>
-          <Button
-            variant="outline"
-            render={<Link href="/" />}
-            className="w-full gap-2 sm:w-auto"
-          >
-            <HomeIcon className="size-4" aria-hidden="true" />
-            Go to Home
-          </Button>
-        </CardFooter>
-      </Card>
-    </div>
+    <main className="flex min-h-svh w-full flex-col items-center justify-center bg-background px-4 py-16 text-foreground">
+      <Link href="/" className="mb-10 inline-flex items-center">
+        <CharacterArcLogo className="h-7 w-auto sm:h-8" />
+      </Link>
+      <div className="w-full max-w-md rounded-3xl border border-border bg-card p-8 text-center shadow-xs">
+        <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-brand-amber-soft text-brand-amber-ink">
+          <WifiOffIcon className="size-6" aria-hidden="true" />
+        </div>
+        <h1 className="mt-5 font-heading text-xl font-semibold tracking-tight text-foreground">
+          You&apos;re currently offline
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          Character Arc couldn&apos;t connect to the network. Reconnect to load
+          your workspace, assessments, and results — private study pages are not
+          stored offline on this device.
+        </p>
+        <div className="mt-6">
+          <OfflineRetryActions />
+        </div>
+      </div>
+    </main>
   )
 }

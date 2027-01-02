@@ -68,9 +68,9 @@ export function LandingAskAi() {
   return (
     <div
       id="ask-ai"
-      className="mx-auto mt-7 w-full max-w-4xl scroll-mt-24 text-center sm:mt-8"
+      className="mx-auto mt-6 w-full max-w-4xl scroll-mt-24 text-center sm:mt-8"
     >
-      <p className="text-xs font-medium text-muted-foreground sm:text-sm">
+      <p className="px-2 text-xs font-medium text-balance text-muted-foreground sm:text-sm">
         Not sure how it fits your exam? Ask the AI app you already use
       </p>
 

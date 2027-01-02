@@ -23,20 +23,25 @@ export function LandingHero() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_22%_8%,color-mix(in_oklch,var(--brand-neon)_10%,transparent),transparent_48%),radial-gradient(circle_at_78%_12%,color-mix(in_oklch,var(--brand-violet)_11%,transparent),transparent_48%)] dark:bg-[radial-gradient(circle_at_22%_8%,color-mix(in_oklch,var(--brand-neon)_18%,transparent),transparent_50%),radial-gradient(circle_at_78%_12%,color-mix(in_oklch,var(--brand-violet)_18%,transparent),transparent_50%)]"
       />
-      <LandingContainer className="relative pt-8 pb-14 sm:pt-10 sm:pb-16 lg:pt-12">
+      <LandingContainer className="relative pt-6 pb-12 sm:pt-10 sm:pb-16 lg:pt-12">
         <LandingStagger className="mx-auto flex max-w-4xl flex-col items-center text-center">
           <LandingStaggerItem>
-            <p className="inline-flex min-h-8 max-w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-full border border-brand-neon-line bg-brand-neon-soft px-3.5 py-1 text-[11px] font-medium text-brand-neon-ink sm:text-xs">
+            <p className="inline-flex min-h-7 max-w-full items-center justify-center gap-1.5 rounded-full border border-brand-neon-line bg-brand-neon-soft px-3 py-1 text-[11px] leading-none font-medium whitespace-nowrap text-brand-neon-ink sm:min-h-8 sm:px-3.5 sm:text-xs">
               <SparklesIcon className="size-3.5 shrink-0" aria-hidden="true" />
               <span>
-                Free · Built for Indian competitive &amp; CBT exams · No API keys
+                Free ·{" "}
+                <span className="hidden sm:inline">
+                  Built for Indian competitive &amp;{" "}
+                </span>
+                <span className="sm:hidden">Indian </span>
+                CBT exams · No API keys
               </span>
             </p>
           </LandingStaggerItem>
           <LandingStaggerItem>
             <h1
               id="landing-title"
-              className="mt-4 font-heading text-4xl leading-[1.06] font-semibold tracking-tight text-balance text-foreground sm:text-5xl lg:text-[54px]"
+              className="mt-4 font-heading text-[30px] leading-[1.08] font-semibold tracking-tight text-balance text-foreground min-[390px]:text-[34px] sm:text-5xl lg:text-[54px]"
             >
               You can&apos;t track a whole exam
               <span className="block text-brand-neon-ink">
@@ -45,20 +50,23 @@ export function LandingHero() {
             </h1>
           </LandingStaggerItem>
           <LandingStaggerItem>
-            <p className="mt-4 max-w-2xl text-base leading-relaxed text-pretty text-muted-foreground">
+            <p className="mt-3.5 max-w-2xl text-sm leading-relaxed text-pretty text-muted-foreground sm:mt-4 sm:text-base">
               Chat with ChatGPT, Claude, or Gemini — Character Arc runs your
-              full Learn → Revise → Practice → Test loop with shared multi-exam
-              subjects, a reusable Question Bank, instant Practice Room, and a
-              TCS iON–style CBT exam room.
+              full{" "}
+              <span className="whitespace-nowrap font-medium text-foreground/90">
+                Learn → Revise → Practice → Test
+              </span>{" "}
+              loop with shared multi-exam subjects, a reusable Question Bank,
+              instant Practice Room, and a TCS iON–style CBT exam room.
             </p>
           </LandingStaggerItem>
-          <LandingStaggerItem className="w-full min-[420px]:w-auto">
-            <div className="mt-6 flex w-full flex-col justify-center gap-3 min-[420px]:w-auto min-[420px]:flex-row">
+          <LandingStaggerItem className="flex w-full justify-center sm:w-auto">
+            <div className="mt-5 grid w-full max-w-sm grid-cols-2 gap-2.5 sm:mt-6 sm:flex sm:w-auto sm:max-w-none sm:flex-row sm:justify-center sm:gap-3">
               <Link
                 href="/signup"
                 className={buttonVariants({
                   size: "lg",
-                  className: "min-h-11 px-6",
+                  className: "min-h-11 px-4 sm:px-6",
                 })}
               >
                 Start free
@@ -70,7 +78,7 @@ export function LandingHero() {
                   variant: "outline",
                   size: "lg",
                   className:
-                    "min-h-11 border border-border bg-card/90 px-6 hover:bg-card dark:border-border dark:bg-card/90",
+                    "min-h-11 border border-border bg-card/90 px-4 hover:bg-card sm:px-6 dark:border-border dark:bg-card/90",
                 })}
               >
                 See features
