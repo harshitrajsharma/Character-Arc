@@ -423,3 +423,15 @@ describe("normalizeLooseBoldDelimiters and RichContent loose bold", () => {
     expect(mathOut).not.toContain("<strong>")
   })
 })
+
+describe("RichContent image sizing and zoom integration", () => {
+  test("renders images without mounting a Dialog portal at rest", () => {
+    const output = renderRich(
+      "![Tall circuit diagram](https://example.com/circuit.png)"
+    )
+    expect(output).toContain("<img")
+    expect(output).toContain('src="https://example.com/circuit.png"')
+    expect(output).toContain('alt="Tall circuit diagram"')
+    expect(output).not.toContain('data-slot="dialog"')
+  })
+})

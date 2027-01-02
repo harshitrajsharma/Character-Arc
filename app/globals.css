@@ -692,11 +692,24 @@
 
   .rich-text img,
   .tiptap img {
+    display: block;
+    width: auto;
     max-width: 100%;
     height: auto;
+    max-height: min(26rem, 52vh);
+    object-fit: contain;
     border-radius: 0.75rem;
     border: 1px solid var(--border);
     margin-block: 0.5em;
+  }
+
+  .rich-text img {
+    cursor: zoom-in;
+  }
+
+  :is(label, button, a) .rich-text img,
+  .rich-text :is(label, button, a) img {
+    cursor: inherit;
   }
 
   .rich-text table,

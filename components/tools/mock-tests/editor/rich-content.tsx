@@ -1,10 +1,18 @@
 "use client"
 
-import React, { useLayoutEffect, useMemo, useRef } from "react"
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import DOMPurify from "isomorphic-dompurify"
 import { Marked } from "marked"
+import { XIcon } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 import {
   legacyMathToHtml,
@@ -886,8 +894,25 @@ export const RichContent = React.memo(
     deferOffscreenMath?: boolean
   }) {
     const rootRef = useRef<HTMLDivElement | null>(null)
+    const [zoomedImage, setZoomedImage] = useState<{
+      src: string
+      alt: string
+    } | null>(null)
     const isTipTap = useMemo(() => TIPTAP_HTML_PATTERN.test(html), [html])
     const segments = useMemo(() => parseRichContentSegments(html), [html])
+
+    const handleContentClick = (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target
+      if (!(target instanceof HTMLImageElement)) return
+      const src = target.getAttribute("src") || target.currentSrc || ""
+      if (!src) return
+      if (target.closest("label, button, a")) return
+      event.stopPropagation()
+      setZoomedImage({
+        src,
+        alt: target.getAttribute("alt")?.trim() || "Enlarged diagram",
+      })
+    }
 
     useLayoutEffect(() => {
       if (!isTipTap) return
@@ -912,43 +937,98 @@ export const RichContent = React.memo(
       renderMath()
     }, [html, isTipTap, deferOffscreenMath])
 
+    const zoomModal = zoomedImage ? (
+      <div
+        className="contents"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setZoomedImage(null)
+          }}
+        >
+          <DialogContent
+            showCloseButton={false}
+            className="w-fit max-w-[96vw] gap-0 overflow-visible border-0 bg-transparent p-0 shadow-none ring-0 backdrop-blur-none sm:max-w-[96vw]"
+          >
+            <DialogTitle className="sr-only">{zoomedImage.alt}</DialogTitle>
+            <div className="relative">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={zoomedImage.src}
+                alt={zoomedImage.alt}
+                className="block h-auto max-h-[88vh] w-auto max-w-[92vw] rounded-xl bg-background object-contain p-2"
+              />
+              <DialogClose
+                render={
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="icon-sm"
+                    aria-label="Close zoomed diagram"
+                    className="absolute top-2 right-2 size-9 rounded-full border border-border bg-background/95 text-foreground shadow-md hover:bg-muted sm:size-8"
+                  />
+                }
+              >
+                <XIcon aria-hidden="true" />
+                <span className="sr-only">Close</span>
+              </DialogClose>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+    ) : null
+
     if (segments.length === 1 && segments[0].type === "html") {
       return (
-        <div
-          ref={rootRef}
-          style={style}
-          className={cn("rich-text", className)}
-          // TipTap HTML is sanitized by Tiptap's schema on the way in;
-          // Markdown/plain text is parsed and sanitized by DOMPurify above.
-          dangerouslySetInnerHTML={{ __html: segments[0].html }}
-        />
+        <>
+          <div
+            ref={rootRef}
+            style={style}
+            className={cn("rich-text", className)}
+            onClick={handleContentClick}
+            // TipTap HTML is sanitized by Tiptap's schema on the way in;
+            // Markdown/plain text is parsed and sanitized by DOMPurify above.
+            dangerouslySetInnerHTML={{ __html: segments[0].html }}
+          />
+          {zoomModal}
+        </>
       )
     }
 
     return (
-      <div ref={rootRef} style={style} className={cn("rich-text", className)}>
-        {segments.map((segment, index) => {
-          if (segment.type === "mermaid") {
-            return <MermaidDiagram key={index} code={segment.code} />
-          }
-          if (segment.type === "svg") {
+      <>
+        <div
+          ref={rootRef}
+          style={style}
+          className={cn("rich-text", className)}
+          onClick={handleContentClick}
+        >
+          {segments.map((segment, index) => {
+            if (segment.type === "mermaid") {
+              return <MermaidDiagram key={index} code={segment.code} />
+            }
+            if (segment.type === "svg") {
+              return (
+                <figure
+                  key={index}
+                  className="my-3 max-w-full overflow-x-auto rounded-xl border border-border bg-card p-3 text-foreground [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
+                  dangerouslySetInnerHTML={{ __html: segment.svg }}
+                />
+              )
+            }
             return (
-              <figure
+              <div
                 key={index}
-                className="my-3 max-w-full overflow-x-auto rounded-xl border border-border bg-card p-3 text-foreground [&_svg]:mx-auto [&_svg]:h-auto [&_svg]:max-w-full"
-                dangerouslySetInnerHTML={{ __html: segment.svg }}
+                className="contents"
+                dangerouslySetInnerHTML={{ __html: segment.html }}
               />
             )
-          }
-          return (
-            <div
-              key={index}
-              className="contents"
-              dangerouslySetInnerHTML={{ __html: segment.html }}
-            />
-          )
-        })}
-      </div>
+          })}
+        </div>
+        {zoomModal}
+      </>
     )
   },
   (prev, next) =>

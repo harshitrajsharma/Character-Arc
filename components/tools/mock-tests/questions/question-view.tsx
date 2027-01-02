@@ -32,7 +32,10 @@ export function QuestionOptionContent({
   option: { key: string; content: string }
 }) {
   return hasRichContent(option.content) ? (
-    <RichContent html={option.content} className={contentClass} />
+    <RichContent
+      html={option.content}
+      className={cn(contentClass, "[&_img]:max-h-52")}
+    />
   ) : (
     <span className="text-sm text-muted-foreground">
       Option {option.key} is empty
@@ -95,7 +98,7 @@ export function QuestionStem({
       deferOffscreenMath={deferOffscreenMath}
       className={cn(
         contentClass,
-        compact && "line-clamp-2 overflow-hidden",
+        compact && "line-clamp-2 overflow-hidden [&_img]:max-h-24",
         className
       )}
     />
