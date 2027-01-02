@@ -8,6 +8,7 @@ import {
   normalizeQuestionTag,
   readQuestionMetadata,
 } from "./question-metadata"
+import { buildQuestionIdWhereClause } from "./question-id-search"
 
 export type BuilderQuestionBankPageData = Omit<
   QuestionBankPageData,
@@ -147,7 +148,9 @@ export async function getQuestionBankPage(
   }
   if (filters.q) {
     const contains = { contains: filters.q, mode: "insensitive" as const }
+    const idClause = buildQuestionIdWhereClause(filters.q)
     where.OR = [
+      ...(idClause ? [idClause] : []),
       { stem: contains },
       { options: { some: { content: contains } } },
       { solution: { is: { explanation: contains } } },

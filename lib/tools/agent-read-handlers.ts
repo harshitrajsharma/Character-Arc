@@ -22,6 +22,7 @@ import {
 } from "@/lib/tools/exam-prep/progress/policy"
 import { calculateSubjectTestProgress } from "@/lib/tools/exam-prep/calculations/test-records"
 import { readQuestionMetadata } from "@/lib/tools/mock-tests/question-metadata"
+import { buildQuestionIdWhereClause } from "@/lib/tools/mock-tests/question-id-search"
 
 export type AgentReadKind =
   | "exam.list"
@@ -947,15 +948,27 @@ export function createAgentReadExecutor(
               : null,
         }
       } else {
+        const cursorBoundary = blockBoundary(cursor(args.cursor, "block"))
+        const searchClause: Prisma.QuestionWhereInput | null = args.search
+          ? (() => {
+              const idClause = buildQuestionIdWhereClause(args.search)
+              const stemClause: Prisma.QuestionWhereInput = {
+                stem: { contains: args.search, mode: "insensitive" },
+              }
+              return idClause ? { OR: [idClause, stemClause] } : stemClause
+            })()
+          : null
+        const andFilters: Prisma.QuestionWhereInput[] = []
+        if (Object.keys(cursorBoundary).length > 0) {
+          andFilters.push(cursorBoundary)
+        }
+        if (searchClause) andFilters.push(searchClause)
         const rows = await tx.question.findMany({
           where: {
             workspaceId: input.workspaceId,
             authoredById: principal.actorId,
             status: { not: "ARCHIVED" },
-            ...blockBoundary(cursor(args.cursor, "block")),
-            ...(args.search
-              ? { stem: { contains: args.search, mode: "insensitive" } }
-              : {}),
+            ...(andFilters.length > 0 ? { AND: andFilters } : {}),
           },
           orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
           take: args.limit + 1,

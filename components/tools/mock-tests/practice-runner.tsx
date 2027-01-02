@@ -59,6 +59,7 @@ import {
   QuestionOptions,
   QuestionStem,
 } from "./questions/question-view"
+import { QuestionIdCopyButton } from "./questions/question-id-copy-button"
 import { QuestionSourceTags } from "./questions/question-source-tags"
 import { QuestionDifficultyBadge } from "./questions/question-difficulty-badge"
 import {
@@ -1251,6 +1252,10 @@ export function PracticeRunner({
                               · {compactKindLabel(q.kind)}
                             </span>
                           </span>
+                          <QuestionIdCopyButton
+                            questionId={q.id}
+                            className="hidden sm:inline-flex"
+                          />
                           <div className="hidden sm:flex">
                             <QuestionSourceTags
                               metadata={{
@@ -1305,10 +1310,11 @@ export function PracticeRunner({
                 }}
                 allocation={{ number: activeIndex + 1 }}
               />
+              <QuestionIdCopyButton questionId={activeQuestion.id} />
             </div>
 
             {/* Mobile ultra-slim single metadata row (< lg) */}
-            <div className="flex items-center justify-between gap-2 lg:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 lg:hidden">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="font-mono font-medium tabular-nums">
                   Q{activeIndex + 1}
@@ -1323,6 +1329,7 @@ export function PracticeRunner({
                   level={activeQuestion.difficulty}
                   className="px-2 py-0 text-[11px] font-medium"
                 />
+                <QuestionIdCopyButton questionId={activeQuestion.id} />
               </div>
 
               <button

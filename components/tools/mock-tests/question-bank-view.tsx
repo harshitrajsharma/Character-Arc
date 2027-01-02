@@ -47,6 +47,7 @@ import {
 import { PaginationControls } from "@/components/shared/pagination-controls"
 import { FilterSelectField } from "@/components/shared/filter-select-field"
 import { QuestionMetadata, QuestionStem } from "./questions/question-view"
+import { QuestionIdCopyButton } from "./questions/question-id-copy-button"
 import { QuestionSourceTags } from "./questions/question-source-tags"
 import { QuestionDifficultyBadge } from "./questions/question-difficulty-badge"
 import {
@@ -576,6 +577,12 @@ export function QuestionBankView({
                                 <time dateTime={item.updatedAt}>
                                   {formatDate(item.updatedAt)}
                                 </time>
+                              </dd>
+                            </div>
+                            <div className="flex items-center">
+                              <dt className="sr-only">Question ID</dt>
+                              <dd>
+                                <QuestionIdCopyButton questionId={item.id} />
                               </dd>
                             </div>
                           </dl>
