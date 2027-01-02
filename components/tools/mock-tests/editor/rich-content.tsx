@@ -569,6 +569,57 @@ function parseFencedBlock(
   return { lang, body }
 }
 
+const TIGHT_BOLD_PATTERN =
+  /(?<!\*)\*\*(?![ \t*])[^*\n](?:[^*\n]{0,118}(?<![ \t*]))?\*\*(?!\*)/g
+const LOOSE_BOLD_PATTERN =
+  /(?<!\*)\*\*([ \t]*)([^*\n]{1,120}?)([ \t]*)\*\*(?!\*)/g
+
+/**
+ * Normalizes single-line paired `** ... **` spans that have horizontal
+ * whitespace just inside the delimiters (e.g. scraped PYQ explanations like
+ * `and** (D) **are` or `**(C) **eliminated.`), while preserving already-valid
+ * tight bold spans, triple asterisks, unpaired `**`, and long spans (>120 chars).
+ * Expects code blocks/spans and math ranges to already be masked as sentinels.
+ */
+export function normalizeLooseBoldDelimiters(text: string): string {
+  if (!text.includes("**")) return text
+
+  const tightSentinel = pickSentinel(text, "CATIGHT")
+  const tightSpans: string[] = []
+  const masked = text.replace(TIGHT_BOLD_PATTERN, (match) => {
+    const idx = tightSpans.length
+    tightSpans.push(match)
+    return `${tightSentinel}${idx}\uE001`
+  })
+
+  const normalized = masked.replace(
+    LOOSE_BOLD_PATTERN,
+    (match, lead: string, core: string, trail: string, offset: number, source: string) => {
+      if (!lead && !trail) return match
+      if (lead.length + core.length + trail.length > 120) return match
+      const trimmed = core.trim()
+      if (!trimmed) return match
+
+      const prevChar = offset > 0 ? source[offset - 1] : undefined
+      const nextChar =
+        offset + match.length < source.length
+          ? source[offset + match.length]
+          : undefined
+      const before =
+        lead && prevChar !== undefined && !/[ \t\n]/.test(prevChar) ? lead : ""
+      const after =
+        trail && nextChar !== undefined && !/[ \t\n]/.test(nextChar) ? trail : ""
+      return `${before}**${trimmed}**${after}`
+    }
+  )
+
+  if (tightSpans.length === 0) return normalized
+  return normalized.replace(
+    new RegExp(`${escapeRegExp(tightSentinel)}(\\d+)\uE001`, "g"),
+    (_, idx) => tightSpans[Number(idx)] ?? ""
+  )
+}
+
 function renderMaskedMarkdownChunkToSafeHtml(
   codeMasked: string,
   codeBlocks: string[],
@@ -596,13 +647,15 @@ function renderMaskedMarkdownChunkToSafeHtml(
     "$1\n\n"
   )
 
+  const boldNormalized = normalizeLooseBoldDelimiters(separatedHtmlBlocks)
+
   const markedInput =
     codeBlocks.length > 0
-      ? separatedHtmlBlocks.replace(
+      ? boldNormalized.replace(
           new RegExp(`${escapeRegExp(codeSentinel)}(\\d+)\uE001`, "g"),
           (_, idx) => codeBlocks[Number(idx)] ?? ""
         )
-      : separatedHtmlBlocks
+      : boldNormalized
 
   // Step 3: Parse single-line options inline (no <p> margin) vs full block GFM
   const isSingleLineInline =

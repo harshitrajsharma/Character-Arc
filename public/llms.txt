@@ -1,20 +1,29 @@
 # Character Arc
 
-> Character Arc (https://www.characterarc.xyz) is a free, AI-first exam preparation workspace and TCS iON–style CBT (Computer-Based Test) mock exam platform built for Indian competitive and CBT-based exams (such as GATE, JEE, NEET, SSC, Banking/IBPS/SBI, CAT, CUET, Railways/RRB, and UPSC/State PSC). Connect the AI app you already use (ChatGPT, Claude, Gemini, etc.) via MCP — Character Arc serves as your persistent visual memory, progress tracker, and realistic CBT exam room while your AI handles the heavy lifting in chat.
+> Character Arc (https://www.characterarc.xyz) is free exam-prep software and structured memory for you and your AI agents — providing a persistent workspace, reusable Question Bank, Practice Room, and TCS iON–style CBT (Computer-Based Test) exam room built for Indian competitive and CBT-based exams (such as GATE, JEE, NEET, SSC, Banking/IBPS/SBI, CAT, CUET, Railways/RRB, and UPSC/State PSC). It does **not** come with pre-loaded study material, courses, or exam-specific question packs. Connect the AI app you already use (ChatGPT, Claude, Gemini, etc.) via MCP and bring your own trusted study sources — Character Arc serves as your visual memory, progress tracker, and realistic CBT exam room while your AI handles the heavy lifting in chat.
 
 ## How to Think About Character Arc
 
-You do **not** need to manually fill forms or manage spreadsheets inside Character Arc. Just talk naturally to your favorite AI assistant:
+Character Arc is purely exam-prep software and structured memory for you and your AI agents — it gives you the workspace, Question Bank, Practice Room, and CBT exam tools, **not** pre-loaded study material, courses, or exam-specific question packs. You do **not** need to manually fill forms or manage spreadsheets inside Character Arc; just talk naturally to your favorite AI assistant:
 
-- Your AI sets up your exam syllabus, marks High Yield topics, logs daily revisions and practice, generates timed TCS iON–style CBT mock tests, and analyzes your mistakes.
+- Your AI sets up your exam syllabus, marks High Yield topics, logs daily revisions and practice, saves questions from your own sources, builds timed TCS iON–style CBT mock tests, and analyzes your mistakes.
 - Character Arc stores everything permanently in a clean visual workspace so your progress, weak topics, and test history never get buried inside endless chat threads.
 - **100% Free, No In-App AI or API Keys Needed:** Character Arc has no built-in paid AI paywall, does not have an in-app AI chat, and does not have BYOK or API-key settings. AI integration works by connecting external AI apps you already use (ChatGPT, Claude, Gemini, etc.) directly to Character Arc via MCP (`https://www.characterarc.xyz/api/mcp`) using OAuth / workspace access controls.
+
+### Bring Your Own Study Sources (No Pre-Built Exam Material)
+
+Character Arc does not supply pre-built study content or question packs for any specific exam. Instead, candidates build their own personal Question Bank by sharing their trusted sources — **Previous Year Questions (PYQs), coaching DPPs/sheets/test series, standard textbook problems, PDFs, or source website links** — with their AI assistant (ChatGPT, Claude, Gemini, etc.).
+
+- Your AI parses those materials, tags them with source provenance and difficulty, links them to the right syllabus topics, and saves them into your Character Arc Question Bank via MCP.
+- That way, you practice relevant, exam-grade questions grounded in real references instead of generic AI-invented filler.
+- **The quality and relevance of your Question Bank depend directly on the sources you give your AI.**
 
 ## Real Features
 
 - **Exam Prep Workspace (Exam-Agnostic):** Organize any competitive or CBT-based exam (GATE, JEE, NEET, SSC, Banking/IBPS/SBI, CAT, CUET, Railways/RRB, UPSC/State PSC, or any custom syllabus) in an **Exam → Subject → Chapter → Topic** hierarchy.
 - **Standard vs High Yield Mastery Targets:** Mark core topics as High Yield (`important: true`) or Standard (`important: false`). By default, Standard topics track **3** revision and **3** practice reps while High Yield topics track **5** revision and **5** practice reps (targets are configurable per subject).
 - **Progress, Weak Topics & Test Planning:** Rep-based stage tracking (`learning`, `revision`, `practice`, `test`), weak-topic detection, deterministic priority recommendations, scheduled upcoming tests, external/offline test score logs, and dedicated exam-level, subject-level, and chapter-level test views.
+- **Reusable Question Bank & Instant Practice Room:** Store source-backed PYQ, coaching, and book questions once with KaTeX math, inline SVG/Mermaid diagrams, difficulty levels, tags, and syllabus topic links. Run untimed, instant-feedback Practice Room drills that automatically update syllabus practice progress on completion, or reuse the exact same questions inside timed CBT mock tests.
 - **TCS iON–Style CBT Mock Test Engine:** Realistic Indian CBT exam room with a question palette (**Answered**, **Not Answered**, **Marked for Review**, **Answered and Marked for Review**, **Not Visited**), countdown timer, section switching, optional on-screen scientific calculator, per-section question shuffling (`shuffleQuestions`), `SINGLE_CHOICE` (MCQ), `MULTIPLE_CHOICE` (MSQ), `TRUE_FALSE`, and `NUMERIC` (NAT) questions, negative marking, and auto-grading.
 - **Post-Test Analytics:** Attempt summary, **Question Performance Heatmap**, **Attempt Mastery Matrix**, section breakdown, and worked solutions (when enabled on the published version).
 - **Automatic Evidence Feedback Loop:** Evaluated CBT mock tests linked to Exam Prep exams, subjects, chapters, or topics automatically feed test progress and weak-topic analytics.
@@ -23,14 +32,15 @@ You do **not** need to manually fill forms or manage spreadsheets inside Charact
 
 1. **Create a free account** at https://www.characterarc.xyz.
 2. **Connect Character Arc to your AI app** (ChatGPT, Claude, Gemini, etc.) using the MCP endpoint `https://www.characterarc.xyz/api/mcp` with OAuth / workspace consent. (No API keys to copy or buy.)
-3. **Just chat with your AI** to build your syllabus, log daily study, or create a timed CBT mock test link. Open Character Arc whenever you want to view visual progress or sit a realistic CBT test.
+3. **Share your own study sources and chat with your AI** — hand over your syllabus PDF, PYQ PDFs, coaching DPPs/sheets, or source website links so your AI can build your syllabus, populate your Question Bank, log daily study, or launch a Practice Room drill or timed CBT mock test link. Open Character Arc whenever you want to view visual progress, practice, or sit a realistic CBT test.
 
 ### Example Prompts You Can Say to Your AI
 
-- *"Set up my GATE CS syllabus in Character Arc, mark high-weightage topics as High Yield, and show me my subjects."*
-- *"Aaj maine OS mein CPU Scheduling aur Deadlocks revise kiya aur 25 PYQs practice kiye — update my Character Arc progress."*
-- *"Make a 15-question timed TCS iON–style chapter mock test on Operating Systems Memory Management with +2 / -0.67 marking and give me the test link."*
-- *"Mera SSC CGL Quantitative Aptitude test ka result aa gaya: 38/50. Log this external test score in Character Arc."*
+- *"Here is a PDF / link of IBPS PO Prelims Data Interpretation PYQs and my coaching practice sheet — parse these into my Character Arc Question Bank linked to the Bar & Line Graphs topic under Quantitative Aptitude, then create a 15-question Practice Room drill."*
+- *"Set up my IBPS PO and SBI PO syllabus in Character Arc with shared Quantitative Aptitude, Reasoning Ability, and English subjects, mark high-weightage topics as High Yield, and show me my subjects."*
+- *"Aaj maine Reasoning Ability mein Floor & Flat Puzzles aur Syllogisms revise kiya aur 25 PYQs practice kiye — update my Character Arc progress."*
+- *"Make a 15-question timed TCS iON–style chapter mock test on Quantitative Aptitude Arithmetic & Commercial Maths with +1 / -0.25 marking and give me the test link."*
+- *"Mera SBI PO Prelims Quantitative Aptitude sectional test ka result aa gaya: 28/35. Log this external test score in Character Arc."*
 - *"I just submitted my last CBT mock test — analyze my mistakes, negative-marking loss, and weak topics, then tell me what to revise tomorrow."*
 - *"Based on my Character Arc progress, what should I study and test this week?"*
 

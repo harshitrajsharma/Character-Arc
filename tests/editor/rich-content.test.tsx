@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 
 import {
   DOMPURIFY_CONFIG,
+  normalizeLooseBoldDelimiters,
   parseRichContentSegments,
   RichContent,
 } from "@/components/tools/mock-tests/editor/rich-content"
@@ -371,5 +372,54 @@ describe("RichContent diagrams (svg & mermaid)", () => {
     expect(clean).toContain(">Node<")
     expect(clean).not.toContain("foreignobject")
     expect(clean).not.toContain("foreignObject")
+  })
+})
+
+describe("normalizeLooseBoldDelimiters and RichContent loose bold", () => {
+  test("normalizes scraped PYQ bold delimiters with internal spaces", () => {
+    expect(
+      normalizeLooseBoldDelimiters("So, **(A)** and** (D) **are eliminated.")
+    ).toBe("So, **(A)** and **(D)** are eliminated.")
+    expect(normalizeLooseBoldDelimiters("**(C) **eliminated.")).toBe(
+      "**(C)** eliminated."
+    )
+    expect(normalizeLooseBoldDelimiters("** (B) **")).toBe("**(B)**")
+
+    const out1 = renderRich("So, **(A)** and** (D) **are eliminated.")
+    expect(out1).toContain("<strong>(A)</strong>")
+    expect(out1).toContain("<strong>(D)</strong>")
+    expect(out1).not.toContain("**")
+
+    const out2 = renderRich("**(C) **eliminated.")
+    expect(out2).toContain("<strong>(C)</strong> eliminated.")
+    expect(out2).not.toContain("**")
+  })
+
+  test("preserves valid tight bold, unpaired C pointers, inline code, and math", () => {
+    expect(normalizeLooseBoldDelimiters("**Answer is (B).**")).toBe(
+      "**Answer is (B).**"
+    )
+    expect(normalizeLooseBoldDelimiters("int **ptr = &p;")).toBe(
+      "int **ptr = &p;"
+    )
+    expect(normalizeLooseBoldDelimiters("int **ptr = &p; and **bold**")).toBe(
+      "int **ptr = &p; and **bold**"
+    )
+    expect(normalizeLooseBoldDelimiters("***triple***")).toBe("***triple***")
+
+    const validOut = renderRich("**Answer is (B).**")
+    expect(validOut).toContain("<strong>Answer is (B).</strong>")
+
+    const ptrOut = renderRich("Use int **ptr = &amp;p; safely.")
+    expect(ptrOut).toContain("int **ptr")
+    expect(ptrOut).not.toContain("<strong>")
+
+    const codeOut = renderRich("Literal `**(C) **` stays code.")
+    expect(codeOut).toContain("<code>**(C) **</code>")
+    expect(codeOut).not.toContain("<strong>")
+
+    const mathOut = renderRich("Count pairs: $n * (n - 1)$")
+    expect(mathOut).toContain('class="katex"')
+    expect(mathOut).not.toContain("<strong>")
   })
 })

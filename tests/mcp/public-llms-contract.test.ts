@@ -91,4 +91,15 @@ describe("public llms.txt and agent skills contract", () => {
     expect(llmsContent).toContain("does not have an in-app AI chat")
     expect(llmsContent).toContain("BYOK")
   })
+
+  test("llms.txt explains structured memory without pre-built exam material and bring-your-own-sources workflow", () => {
+    const llmsContent = readFileSync(LLMS_PATH, "utf8")
+    expect(llmsContent).toContain("structured memory")
+    expect(llmsContent).toContain("Bring Your Own Study Sources")
+    expect(llmsContent).toContain("pre-loaded study material")
+    expect(llmsContent).toContain("Previous Year Questions (PYQs)")
+    expect(llmsContent).toContain("coaching DPPs/sheets/test series")
+    expect(llmsContent).toContain("source website links")
+    expect(llmsContent).toContain("Question Bank")
+  })
 })
