@@ -1,10 +1,12 @@
 "use client"
 
-import { useEffect, useState, type CSSProperties } from "react"
+import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
 import { CharacterArcMark } from "@/components/brand/character-arc-logo"
+import { useOptionalSidebar } from "@/components/ui/sidebar"
+import { cn } from "@/lib/utils"
 
 import { NavbarAccountMenu } from "./navbar-account-menu"
 import {
@@ -32,9 +34,30 @@ type NavbarProps = {
   memberships?: AppShellData
 }
 
+const SCROLL_BLUR_THRESHOLD_PX = 8
+
+function subscribeToWindowScroll(onChange: () => void) {
+  window.addEventListener("scroll", onChange, { passive: true })
+  return () => window.removeEventListener("scroll", onChange)
+}
+
+function getIsScrolledSnapshot() {
+  return window.scrollY > SCROLL_BLUR_THRESHOLD_PX
+}
+
+function getServerIsScrolledSnapshot() {
+  return false
+}
+
 export function Navbar({ user, memberships }: NavbarProps) {
   const pathname = usePathname()
   const breadcrumbs = useBreadcrumb()
+  const sidebar = useOptionalSidebar()
+  const isScrolled = useSyncExternalStore(
+    subscribeToWindowScroll,
+    getIsScrolledSnapshot,
+    getServerIsScrolledSnapshot
+  )
   const primaryWorkspaceSlug = resolveNavigationWorkspace(
     pathname,
     memberships ?? []
@@ -49,22 +72,57 @@ export function Navbar({ user, memberships }: NavbarProps) {
       ? `/workspace/${encodeURIComponent(primaryWorkspaceSlug)}`
       : "/workspace"
     : "/"
+  const desktopOffsetClass = user
+    ? sidebar?.state === "expanded" && !sidebar.isTablet
+      ? "md:left-(--sidebar-width)"
+      : "md:left-(--sidebar-width-icon)"
+    : "left-0"
 
   return (
-    <header className="glass-material fixed inset-x-0 top-0 z-30 w-full bg-transparent backdrop-blur-xl">
-      {user ? <NavbarDayBackdrop /> : null}
-      <div className="flex h-15 min-w-0 items-center gap-2 px-[min(1rem,4vw)] max-md:flex-wrap max-md:content-center max-md:gap-y-0 md:gap-3 md:px-4 lg:gap-6 xl:gap-14">
+    <>
+      <div
+        aria-hidden="true"
+        data-navbar-blur-veil=""
+        className={cn(
+          "pointer-events-none fixed inset-x-0 top-0 z-20 h-20 bg-transparent transition-opacity duration-200 ease-out motion-reduce:transition-none [mask-image:linear-gradient(to_bottom,black_55%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,black_55%,transparent_100%)]",
+          isScrolled
+            ? "opacity-100 backdrop-blur-xl"
+            : "opacity-0 backdrop-blur-none"
+        )}
+      />
+      <header
+        className={cn(
+          "fixed top-0 right-0 left-0 z-30 h-15 border-0 bg-transparent shadow-none transition-[left] duration-200 ease-linear motion-reduce:transition-none",
+          desktopOffsetClass
+        )}
+      >
+      <div
+        className={cn(
+          "flex h-full min-w-0 items-center gap-2 px-[min(1rem,4vw)] max-md:flex-wrap max-md:content-center max-md:gap-y-0 md:gap-3 lg:gap-6",
+          user ? "md:px-0" : "md:px-4"
+        )}
+      >
         <Link
           href={homeHref}
-          className="inline-flex shrink-0 items-center justify-self-start rounded-md outline-none focus-visible:ring-3 focus-visible:ring-brand-neon-line"
+          className={cn(
+            "inline-flex shrink-0 items-center justify-self-start rounded-md outline-none focus-visible:ring-3 focus-visible:ring-brand-neon-line",
+            user && "md:hidden"
+          )}
           aria-label={user ? "Character Arc workspace" : "Character Arc home"}
         >
           <CharacterArcMark className="size-8" />
         </Link>
 
         {user ? (
-          <div className="hidden min-w-0 items-center justify-start md:flex xl:pointer-events-none xl:absolute xl:inset-y-0 xl:left-1/2 xl:w-full xl:max-w-6xl xl:-translate-x-1/2 xl:px-16">
-            <div className="pointer-events-auto min-w-0">
+          <div
+            className={cn(
+              "hidden min-w-0 flex-1 items-center justify-start md:flex md:pl-[calc(max(0px,_(100%_-_72rem)_/_2)_+_1.5rem)]",
+              breadcrumbs?.segments.length
+                ? "xl:pl-[calc(max(0px,_(100%_-_72rem)_/_2)_+_2.5rem)]"
+                : "lg:pl-[calc(max(0px,_(100%_-_72rem)_/_2)_+_2rem)]"
+            )}
+          >
+            <div className="min-w-0 max-w-full">
               {breadcrumbs?.segments.length ? (
                 <NavbarBreadcrumbs pathname={pathname} state={breadcrumbs} />
               ) : (
@@ -77,7 +135,12 @@ export function Navbar({ user, memberships }: NavbarProps) {
           </div>
         ) : null}
 
-        <div className="ml-auto flex max-w-full min-w-0 items-center gap-1 text-muted-foreground max-md:shrink-0 max-md:[&>button:not([data-nav-clock]):not([data-nav-status])]:max-w-[12vw]">
+        <div
+          className={cn(
+            "ml-auto flex max-w-full min-w-0 items-center gap-1 text-muted-foreground max-md:shrink-0 md:shrink-0 max-md:[&>button:not([data-nav-clock]):not([data-nav-status])]:max-w-[12vw]",
+            user && "md:pr-4"
+          )}
+        >
           <NavOfflineBadge />
           <NavClock className="min-w-0 md:shrink-0" />
           {user ? (
@@ -100,10 +163,11 @@ export function Navbar({ user, memberships }: NavbarProps) {
         </div>
       </div>
     </header>
+    </>
   )
 }
 
-function NavbarDayBackdrop() {
+export function NavbarDayBackdrop() {
   const [now, setNow] = useState<Date | null>(null)
 
   useEffect(() => {
@@ -119,7 +183,7 @@ function NavbarDayBackdrop() {
     <div
       aria-hidden="true"
       className={[
-        "pointer-events-none absolute inset-x-0 top-0 -z-10 h-60 w-full",
+        "pointer-events-none fixed inset-x-0 top-0 -z-10 h-60 w-full",
         "transition-opacity duration-700 ease-out motion-reduce:transition-none",
         "[--navbar-start-mix:40%] [--navbar-end-mix:20%]",
         "dark:[--navbar-start-mix:20%] dark:[--navbar-end-mix:10%]",

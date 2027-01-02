@@ -49,14 +49,14 @@ export function NavbarAccountMenu({
         aria-label={`Open account menu for ${user.name}`}
         className={cn(
           buttonVariants({ variant: "ghost", size: "icon" }),
-          "size-9 rounded-full border border-border/80 p-0 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          "inline-flex size-8 items-center justify-center overflow-hidden rounded-full border-0 p-0 ring-1 ring-border/80 hover:ring-border focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         )}
       >
-        <Avatar className="size-8 max-md:max-h-full max-md:max-w-full">
+        <Avatar className="size-full after:hidden">
           {user.avatarUrl ? (
             <AvatarImage src={user.avatarUrl} alt={user.name} />
           ) : null}
-          <AvatarFallback className="text-xs font-semibold">
+          <AvatarFallback className="flex size-full items-center justify-center text-xs leading-none font-semibold">
             {user.initials || "CA"}
           </AvatarFallback>
         </Avatar>

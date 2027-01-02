@@ -18,7 +18,7 @@ export function NavbarPrimaryLinks({
   const destinations = getNavbarDestinations(workspaceSlug)
 
   return (
-    <nav aria-label="Primary navigation" className="flex items-center gap-1.5 rounded-full border border-border/40 bg-background/50 p-1 backdrop-blur-md">
+    <nav aria-label="Primary navigation" className="flex items-center gap-1.5 rounded-full border border-border/40 bg-background/25 p-1 backdrop-blur-md dark:bg-background/20">
       {destinations.map((item) => {
         const Icon = item.icon
         const isActive = active === item.key

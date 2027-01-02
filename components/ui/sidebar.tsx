@@ -53,8 +53,12 @@ type SidebarContextProps = {
 
 const SidebarContext = React.createContext<SidebarContextProps | null>(null)
 
+function useOptionalSidebar() {
+  return React.useContext(SidebarContext)
+}
+
 function useSidebar() {
-  const context = React.useContext(SidebarContext)
+  const context = useOptionalSidebar()
   if (!context) {
     throw new Error("useSidebar must be used within a SidebarProvider.")
   }
@@ -222,7 +226,7 @@ function Sidebar({
       <div
         data-slot="sidebar"
         className={cn(
-          "glass-material flex h-full w-(--sidebar-width) flex-col bg-transparent text-sidebar-foreground backdrop-blur-xl",
+          "flex h-full w-(--sidebar-width) flex-col border-0 bg-transparent text-sidebar-foreground shadow-none backdrop-blur-none",
           className
         )}
         {...props}
@@ -240,7 +244,7 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="w-(--sidebar-width)! bg-transparent p-0 text-sidebar-foreground shadow-none backdrop-blur-xl [&>button]:hidden"
+          className="w-(--sidebar-width)! bg-transparent p-0 text-sidebar-foreground shadow-none backdrop-blur-2xl [&>button]:hidden"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
@@ -293,13 +297,13 @@ function Sidebar({
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:-left-(--sidebar-width) data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:-right-(--sidebar-width) motion-reduce:transition-none md:flex",
+          "fixed inset-y-0 z-30 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear group-data-[collapsible=icon-hover]:z-40 group-data-[tablet-open=true]:z-40 data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:-left-(--sidebar-width) data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:-right-(--sidebar-width) motion-reduce:transition-none md:flex",
           collapsible === "icon" &&
-            "md:max-lg:group-data-[tablet-open=false]:w-(--sidebar-width-icon)! md:max-lg:group-data-[tablet-open=true]:bg-sidebar md:max-lg:group-data-[tablet-open=true]:shadow-lg",
+            "md:max-lg:group-data-[tablet-open=false]:w-(--sidebar-width-icon)!",
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
-            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-none group-data-[side=right]:border-l",
+            : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-none group-data-[side=right]:border-none",
           className
         )}
         {...props}
@@ -307,7 +311,7 @@ function Sidebar({
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
-          className="glass-material flex size-full flex-col bg-transparent backdrop-blur-xl group-data-[variant=floating]:rounded-2xl group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
+          className="flex size-full flex-col border-0 bg-transparent shadow-none backdrop-blur-none transition-[backdrop-filter] duration-200 ease-linear motion-reduce:transition-none group-data-[collapsible=icon-hover]:bg-transparent group-data-[collapsible=icon-hover]:backdrop-blur-2xl group-data-[tablet-open=true]:bg-transparent group-data-[tablet-open=true]:backdrop-blur-2xl group-data-[variant=floating]:rounded-2xl group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
         >
           {children}
         </div>
@@ -787,5 +791,6 @@ export {
   SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
+  useOptionalSidebar,
   useSidebar,
 }

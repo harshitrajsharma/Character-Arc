@@ -1,4 +1,4 @@
-import { Navbar } from "@/components/navigation/navbar"
+import { Navbar, NavbarDayBackdrop } from "@/components/navigation/navbar"
 import { MobileBottomBar } from "@/components/navigation/mobile-bottom-bar"
 import { SettingsProvider } from "@/components/settings/settings-provider"
 import { BreadcrumbProvider } from "@/components/navigation/breadcrumb-context"
@@ -47,12 +47,13 @@ export default async function AppLayout({
         <SidebarProvider
           defaultOpen={cookieStore.get("sidebar_state")?.value === "true"}
         >
+          <NavbarDayBackdrop />
           <Navbar user={userInfo} memberships={memberships} />
           <AppSidebar
             memberships={memberships}
             collapsible="icon"
             variant="sidebar"
-            className="top-15! z-40! h-[calc(100svh-3.75rem)]!"
+            className="top-0! h-svh!"
           />
           <SidebarInset className="bg-transparent pb-[calc(var(--mobile-nav-clearance)+0.75rem)] md:pb-0">
             {children}

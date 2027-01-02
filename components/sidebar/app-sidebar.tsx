@@ -1,8 +1,10 @@
 "use client"
 
 import { Suspense, useId, type ComponentProps } from "react"
+import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
 import { BookOpenIcon, SettingsIcon, WrenchIcon } from "lucide-react"
+import { CharacterArcMark } from "@/components/brand/character-arc-logo"
 import type { getAppShellData } from "@/lib/workspaces/workspace-access"
 import { workspaceRoutes } from "@/lib/routes/workspace-tools"
 import { isNativeLearningModule } from "@/lib/workspaces/native-modules"
@@ -160,6 +162,9 @@ export function AppSidebar({
   const { openSettings } = useSettings()
   const { isMobile, open, openMobile, dismissSidebarOverlay } = useSidebar()
   const workspace = resolveNavigationWorkspace(pathname, memberships)
+  const homeHref = workspace
+    ? `/workspace/${encodeURIComponent(workspace.slug)}`
+    : "/workspace"
   const destinations = (
     <SidebarDestinations pathname={pathname} workspace={workspace} />
   )
@@ -168,19 +173,25 @@ export function AppSidebar({
 
   return (
     <Sidebar {...props}>
-      <SidebarHeader className="gap-0 px-3.5 py-2 group-data-[collapsible=icon]:px-0">
-        <div className="flex h-9 min-w-0 items-center justify-between gap-2 group-data-[collapsible=icon]:justify-center">
-          <p
+      <SidebarHeader className="flex h-15 shrink-0 flex-row items-center justify-between gap-2 px-4 py-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+        <Link
+          href={homeHref}
+          aria-label={workspace?.name ?? "Character Arc workspace"}
+          className="inline-flex min-w-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-brand-neon-line"
+        >
+          <CharacterArcMark className="size-7 shrink-0" />
+          <span
             className="min-w-0 truncate text-sm font-semibold group-data-[collapsible=icon]:hidden"
             title={workspace?.name}
           >
             {workspace?.name ?? "Character Arc"}
-          </p>
-          <SidebarTrigger
-            aria-controls={navigationId}
-            aria-expanded={isMobile ? openMobile : open}
-          />
-        </div>
+          </span>
+        </Link>
+        <SidebarTrigger
+          aria-controls={navigationId}
+          aria-expanded={isMobile ? openMobile : open}
+          className="shrink-0 group-data-[collapsible=icon]:hidden"
+        />
       </SidebarHeader>
       <SidebarContent className="gap-1 group-data-[collapsible=icon]:overflow-y-auto">
         <nav id={navigationId} aria-label="Workspace navigation">
@@ -196,7 +207,7 @@ export function AppSidebar({
           )}
         </nav>
       </SidebarContent>
-      <SidebarFooter className="gap-1 border-t border-sidebar-border">
+      <SidebarFooter className="gap-1">
         {workspace ? (
           <SidebarMenu>
             <SidebarMenuItem>
