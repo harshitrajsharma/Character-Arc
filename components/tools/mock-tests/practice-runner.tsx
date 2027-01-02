@@ -101,6 +101,53 @@ function compactKindLabel(kind: PracticeSessionQuestionItem["kind"]): string {
 
 type CheckState = NonNullable<PracticeSessionQuestionItem["check"]>
 
+export type PracticeEnterTarget = {
+  tagName?: string
+  id?: string
+  isContentEditable?: boolean
+  inCalculator: boolean
+  inOptions: boolean
+}
+
+export function resolvePracticeEnterAction(args: {
+  target: PracticeEnterTarget
+  hasActiveCheck: boolean
+  isChoice: boolean
+  selectedKeysCount: number
+  answerText: string
+}): { action: "ignore" | "check" | "next"; preventDefault: boolean } {
+  if (args.target.inCalculator) {
+    return { action: "ignore", preventDefault: false }
+  }
+  const tag = args.target.tagName
+  const isNumericInput = args.target.id === "practice-numeric-answer"
+  const isOptionControl = args.target.inOptions
+  const isFormField =
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    Boolean(args.target.isContentEditable)
+
+  if (isFormField && !isNumericInput && !isOptionControl) {
+    return { action: "ignore", preventDefault: false }
+  }
+  if ((tag === "BUTTON" || tag === "A") && !isOptionControl) {
+    return { action: "ignore", preventDefault: false }
+  }
+
+  if (!args.hasActiveCheck) {
+    const hasAnswer = args.isChoice
+      ? args.selectedKeysCount > 0
+      : Boolean(args.answerText.trim())
+    if (hasAnswer) {
+      return { action: "check", preventDefault: true }
+    }
+    return { action: "ignore", preventDefault: isOptionControl }
+  }
+
+  return { action: "next", preventDefault: true }
+}
+
 export function PracticeRunner({
   workspaceSlug,
   initialSession,
@@ -562,9 +609,10 @@ export function PracticeRunner({
       if (event.ctrlKey || event.metaKey || event.altKey) return
 
       const target = event.target as HTMLElement | null
-      if (target?.closest('[data-tcs-calculator="true"]')) return
+      const inCalculator = Boolean(target?.closest('[data-tcs-calculator="true"]'))
+      if (inCalculator) return
       const tag = target?.tagName
-      const isNumericInput = target?.id === "practice-numeric-answer"
+      const isOptionControl = Boolean(target?.closest("[data-question-options]"))
       const isFormField =
         tag === "INPUT" ||
         tag === "TEXTAREA" ||
@@ -572,28 +620,25 @@ export function PracticeRunner({
         Boolean(target?.isContentEditable)
 
       if (event.key === "Enter") {
-        if (isFormField) {
-          if (isNumericInput && !activeCheck) {
-            const hasAnswer = Boolean(activeResponse.answerText.trim())
-            if (hasAnswer) {
-              event.preventDefault()
-              handleCheck()
-            }
-          }
-          return
-        }
-        if (tag === "BUTTON" || tag === "A") return
-        if (!activeCheck) {
-          const isChoice = isChoiceKind(activeQuestion.kind)
-          const hasAnswer = isChoice
-            ? activeResponse.selectedKeys.length > 0
-            : Boolean(activeResponse.answerText.trim())
-          if (hasAnswer) {
-            event.preventDefault()
-            handleCheck()
-          }
-        } else {
+        const result = resolvePracticeEnterAction({
+          target: {
+            tagName: tag,
+            id: target?.id,
+            isContentEditable: target?.isContentEditable,
+            inCalculator,
+            inOptions: isOptionControl,
+          },
+          hasActiveCheck: Boolean(activeCheck),
+          isChoice: isChoiceKind(activeQuestion.kind),
+          selectedKeysCount: activeResponse.selectedKeys.length,
+          answerText: activeResponse.answerText,
+        })
+        if (result.preventDefault) {
           event.preventDefault()
+        }
+        if (result.action === "check") {
+          handleCheck()
+        } else if (result.action === "next") {
           moveNext()
         }
         return

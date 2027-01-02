@@ -4,7 +4,7 @@ import { useEffect, useState, type CSSProperties } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 
-import { CharacterArcLogo } from "@/components/brand/character-arc-logo"
+import { CharacterArcMark } from "@/components/brand/character-arc-logo"
 
 import { NavbarAccountMenu } from "./navbar-account-menu"
 import {
@@ -19,6 +19,7 @@ import { NavbarBreadcrumbs } from "./navbar-breadcrumbs"
 import { useBreadcrumb } from "./breadcrumb-context"
 import { NavbarSearch } from "./navbar-search"
 import { NavClock } from "./nav-clock"
+import { NavOfflineBadge } from "./nav-offline-badge"
 import { DayPulse } from "./day-pulse"
 import { dayProgress, getDayPhase } from "./day-phase"
 
@@ -55,10 +56,10 @@ export function Navbar({ user, memberships }: NavbarProps) {
       <div className="flex h-15 min-w-0 items-center gap-2 px-[min(1rem,4vw)] max-md:flex-wrap max-md:content-center max-md:gap-y-0 md:gap-3 md:px-4 lg:gap-6 xl:gap-14">
         <Link
           href={homeHref}
-          className="min-w-0 justify-self-start rounded-md wrap-anywhere outline-none focus-visible:ring-3 focus-visible:ring-brand-neon-line"
+          className="inline-flex shrink-0 items-center justify-self-start rounded-md outline-none focus-visible:ring-3 focus-visible:ring-brand-neon-line"
           aria-label={user ? "Character Arc workspace" : "Character Arc home"}
         >
-          <CharacterArcLogo className="h-6 w-auto sm:h-7" />
+          <CharacterArcMark className="size-8" />
         </Link>
 
         {user ? (
@@ -76,7 +77,8 @@ export function Navbar({ user, memberships }: NavbarProps) {
           </div>
         ) : null}
 
-        <div className="ml-auto flex max-w-full min-w-0 items-center gap-1 text-muted-foreground max-md:shrink-0 max-md:[&>button:not([data-nav-clock])]:max-w-[12vw]">
+        <div className="ml-auto flex max-w-full min-w-0 items-center gap-1 text-muted-foreground max-md:shrink-0 max-md:[&>button:not([data-nav-clock]):not([data-nav-status])]:max-w-[12vw]">
+          <NavOfflineBadge />
           <NavClock className="min-w-0 md:shrink-0" />
           {user ? (
             <>

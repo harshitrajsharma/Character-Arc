@@ -22,14 +22,14 @@ export function CharacterArcLogo({ className }: CharacterArcLogoProps) {
   )
 }
 
-export function CharacterArcMark() {
+export function CharacterArcMark({ className }: CharacterArcLogoProps) {
   return (
     <Image
       src="/icon.svg"
       alt=""
       width={32}
       height={32}
-      className="size-8 shrink-0"
+      className={cn("size-8 shrink-0", className)}
     />
   )
 }
